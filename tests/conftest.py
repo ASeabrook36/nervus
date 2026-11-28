@@ -70,7 +70,7 @@ async def ssh_server(tmp_path):
 @pytest.fixture
 async def ca_ssh_server(tmp_path):
     """As ssh_server, and trusting a certificate authority of its own as well,
-    as a machine enrolled since ADR-0025 trusts nervus's: a read-only call,
+    as a machine enrolled since ADR-0025 trusts nervus': a read-only call,
     which offers only a certificate (ADR-0031), can log in to it. `ca_path`
     is the authority's private key."""
     from types import SimpleNamespace
@@ -237,7 +237,7 @@ def impostor(pki):
 
 @pytest.fixture(autouse=True)
 def _database_in_tmp(tmp_path, monkeypatch):
-    """nervus's default database is ./nervus.db. Every nervus a test starts, in
+    """nervus' default database is ./nervus.db. Every nervus a test starts, in
     this process or as a child process, keeps it in that test's own folder
     instead of wherever pytest runs, which may be the repository."""
     monkeypatch.setenv("NERVUS_DATABASE", str(tmp_path / "nervus.db"))
@@ -245,7 +245,7 @@ def _database_in_tmp(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _audit_log_in_tmp(tmp_path_factory, monkeypatch):
-    """nervus's default audit log is ./audit.jsonl, and every start now writes
+    """nervus' default audit log is ./audit.jsonl, and every start now writes
     to it (ADR-0027 question 6). Every nervus a test starts keeps it in a
     folder of its own, so no test's folder holds an extra file, and no start
     finds another test's log."""

@@ -18,7 +18,7 @@ network the owner does not trust. Deployed 2026-10-24; ADR-0026 Accepted the sam
 decisions 6 and 8 say what protects the record of which client did what, and that it holds with
 nothing configured elsewhere; the machine underneath nervus is named. Deployed 2026-10-28; ADR-0025 Accepted the same day.
 **Amended 2026-11-01** by ADR-0027 question 2, decided by the operator on 2026-10-28: decision 7,
-nervus's secrets leave it inside a backup locked to a recovery key nervus does not hold, and in no
+nervus' secrets leave it inside a backup locked to a recovery key nervus does not hold, and in no
 other way. Deployed 2026-11-01; ADR-0027 Accepted the same day.
 **Date:** 2026-09-18
 **Rewritten:** 2026-10-16, under ADR-0019 F, to name no installation. No decision changed.
@@ -64,7 +64,7 @@ does not defend are known rather than discovered.
 | | adversary | reaches | likelihood |
 |---|---|---|---|
 | A | **Untrusted content an agent reads**, steering it into tool calls | every tool the calling client is granted | routine |
-| B | **Another program running as the same user** as the client | that client's stored credential; nervus's own files if it runs as that user too | plausible |
+| B | **Another program running as the same user** as the client | that client's stored credential; nervus' own files if it runs as that user too | plausible |
 | C | **Someone on the same network** | the endpoint, and anything unencrypted on the wire | plausible on shared or guest networks |
 | D | **Someone on the internet**, if the endpoint is exposed | the endpoint, at unlimited rate | certain, once exposed |
 | E | **A malicious client app** the user installed | whatever it is granted, under a name it chose | possible |
@@ -88,7 +88,7 @@ nervus therefore promises *containment and accountability*, not *prevention*, ag
 this adversary — and the documentation must say exactly that. An agent with full access
 to a host can do anything the person could.
 
-**2. Adversary B is out of scope for client credentials, and in scope for nervus's own
+**2. Adversary B is out of scope for client credentials, and in scope for nervus' own
 secrets.** ADR-0006 settles the first half: on one machine under one user, a determined
 program can take another client's credential, and only OS-level isolation would stop it.
 
@@ -102,7 +102,7 @@ The second half is this ADR's to answer, and the answer is **where nervus runs**
 
 *Amended 2026-10-20 by ADR-0015 decision F:* the tiers are worded as ADR-0023 words them, by
 which computer hosts nervus. Tier 1 is a different physical computer from the everyday one, in
-any form; tier 2 the everyday computer, under nervus's own account; tier 3 the everyday computer
+any form; tier 2 the everyday computer, under nervus' own account; tier 3 the everyday computer
 where the user's own account can get in, which includes a VM or container that computer hosts.
 
 Tier 3 is what a default `docker compose up` produces, and on Linux, membership of the
@@ -170,10 +170,10 @@ through any MCP tool, not through `put`/`get`, whose confinement to the transfer
 directory already exists for this reason. A user who needs a key they can paste is
 choosing a different trust model and must be told no.
 
-*Amended 2026-11-01 by ADR-0027 question 2:* nervus's secrets leave it only inside a backup
+*Amended 2026-11-01 by ADR-0027 question 2:* nervus' secrets leave it only inside a backup
 encrypted to a recovery key nervus does not hold; never through an MCP tool, `put`/`get`, or in
 clear. nervus keeps the key's public half, which locks a backup but cannot open it; the person keeps
-the private half, never on nervus's machine.
+the private half, never on nervus' machine.
 
 **8. The audit log is append-only against clients, not against root.** Anyone with root
 on the nervus host can rewrite it; that is inherent to a log that lives on one machine,
@@ -182,22 +182,22 @@ and the targets' `sshd` journals are the cross-check.
 *Amended 2026-10-27 by ADR-0025 decision 5 and question 3:* what protects the record of
 which client did what, said plainly:
 
-- **nervus's audit log is the record, and it is out of every client's reach.** The intent
+- **nervus' audit log is the record, and it is out of every client's reach.** The intent
   record is written before anything reaches a machine (ADR-0001 s10), so a command cannot
   remove the record of itself, an attempt to tamper with logs included. No MCP tool reads or
-  writes it (ADR-0005 s4). No client reaches nervus's own machine as root (ADR-0024
+  writes it (ADR-0005 s4). No client reaches nervus' own machine as root (ADR-0024
   decision 6), and read-only or standard there cannot read the log's folder.
 - **This needs no copy anywhere.** A copy elsewhere (ADR-0009 decision 4, the forwarding
-  below) defends against root on nervus's machine, a compromised nervus or its operator, not
+  below) defends against root on nervus' machine, a compromised nervus or its operator, not
   against clients. Many people will never set one up, and nervus must not lean on it.
 - **Where a copy exists, no client may reach it** (ADR-0009 decision 4: pulled, not pushed,
   by a key that can only read). A copy on a machine enrolled at full access is not a copy.
 - **The machine underneath nervus is the exception.** ADR-0024 decision 6 refuses full access
   to the machine nervus runs on, by its machine id; a hypervisor or container host under
   nervus has another. A client with full access there, or a hypervisor connection that reaches
-  nervus's own guest, can stop nervus and rewrite its disk, the log included. nervus says so
+  nervus' own guest, can stop nervus and rewrite its disk, the log included. nervus says so
   wherever this guarantee is stated, and asks when full access is chosen for a machine; a
-  hypervisor connection, set up by hand, excludes nervus's own guest.
+  hypervisor connection, set up by hand, excludes nervus' own guest.
 
 **Where it lives, and how it is read:**
 
@@ -288,12 +288,12 @@ the review of procedure 056 went through this list:
 4. ADR-0024 verification 2: a write outside `~/.nervus` is refused by the machine, on each system
    tried (procedures 037, 054, 055 and 057). **Read as ADR-0024 built it:** the refusal is made by
    the machine's kernel, inside the read-only shell, so it shows in the command's own answer, which
-   nervus's audit log keeps as the call's result. The machine's own `sshd` journal holds the login,
+   nervus' audit log keeps as the call's result. The machine's own `sshd` journal holds the login,
    naming the client and the run (ADR-0025 verification 1, procedures 042 to 044); it holds no line
    for the refusal itself, as this item was first worded.
 5. Every route tried by procedure 056 was refused, and ADR-0025 verification 7 observed the same
    for the certificate key (procedures 042 and 043). **With the exception ADR-0013 asked to have
-   named here:** a token given root on the hypervisor under nervus's machine reaches everything in
+   named here:** a token given root on the hypervisor under nervus' machine reaches everything in
    that machine. ADR-0009 decision 3 grants that level knowingly, and decision 8 above, as ADR-0025
    amended it, names the machine underneath nervus.
 6. ADR-0010 verification 1, each part observed when that record was accepted (in tests, and at

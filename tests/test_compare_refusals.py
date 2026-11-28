@@ -37,7 +37,7 @@ def _free_port() -> int:
 
 @pytest.fixture
 def nervus(tmp_path):
-    """A real nervus, and a unit file naming its files and port as a deployed nervus's does."""
+    """A real nervus, and a unit file naming its files and port as a deployed nervus' does."""
     root = tmp_path / "opt"
     (root / "secrets").mkdir(parents=True)
     (root / "hosts.yaml").write_text(

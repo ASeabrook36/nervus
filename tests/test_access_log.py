@@ -1,6 +1,6 @@
 """MCP's request log (procedure 037, step 12): uvicorn writes each request
 line to the journal, so an enrollment code in a path would be there whole
-for anyone who reads the journal before the machine reports. nervus's
+for anyone who reads the journal before the machine reports. nervus'
 web servers write `/enroll/<code>` in its place, and every other line as it
 was. A real uvicorn server on loopback, built as nervus builds MCP's."""
 

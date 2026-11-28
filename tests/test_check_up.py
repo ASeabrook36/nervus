@@ -1,6 +1,6 @@
 """tools/check-up (ADR-0029 question 7): nervus counts as up only when its MCP endpoint refuses a
-call without a token in nervus's own words, and its web UI answers, both over HTTPS checked
-against nervus's own root. Served here by stand-ins over a certificate nervus's own tls-init made,
+call without a token in nervus' own words, and its web UI answers, both over HTTPS checked
+against nervus' own root. Served here by stand-ins over a certificate nervus' own tls-init made,
 so that what is checked is what an installation has."""
 
 import http.server
@@ -23,7 +23,7 @@ REFUSAL = ('event: message\ndata: {"jsonrpc":"2.0","id":1,"error":{"code":-32001
 
 
 def _tls(folder: Path) -> Path:
-    """nervus's TLS, as the installer makes it: its authority, and a certificate for this machine."""
+    """nervus' TLS, as the installer makes it: its authority, and a certificate for this machine."""
     (folder / "secrets").mkdir(parents=True)
     done = subprocess.run([str(NERVUS), "tls-init", "--bind-host", "0.0.0.0", "--name", "nervus.test"],
                           cwd=folder, capture_output=True, text=True, timeout=60)
@@ -59,7 +59,7 @@ class _Answers(http.server.BaseHTTPRequestHandler):
 
 
 def _serve(secrets: Path, mcp=None, ui=None, port=0) -> int:
-    """A server on 127.0.0.1 with nervus's certificate, answering as told; its port."""
+    """A server on 127.0.0.1 with nervus' certificate, answering as told; its port."""
     handler = type("Answers", (_Answers,), {k: v for k, v in (("mcp", mcp), ("ui", ui)) if v is not None})
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -101,10 +101,10 @@ def test_a_refusal_sent_as_an_http_error_is_nervus_answering_too(secrets):
 
 @pytest.mark.parametrize("mcp, says", [
     ((200, "application/json", '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"other"}}}'),
-     "not with nervus's refusal"),
-    ((503, "text/plain", "starting"), "not with nervus's refusal"),
+     "not with nervus' refusal"),
+    ((503, "text/plain", "starting"), "not with nervus' refusal"),
     ((200, "application/json", '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"unauthorized"}}'),
-     "not with nervus's refusal"),
+     "not with nervus' refusal"),
 ], ids=["something-else-answers", "not-ready", "another-error"])
 def test_an_mcp_endpoint_that_does_not_refuse_as_nervus_does_is_not_up(secrets, mcp, says):
     port = _serve(secrets, mcp=mcp)
@@ -180,7 +180,7 @@ def test_unless_told_otherwise_it_waits_a_minute():
 
 
 def test_only_nervus_can_answer_its_certificate_is_checked_against_its_own_root(secrets, tmp_path):
-    # Another nervus's root, as if something else held this port with a certificate of its own.
+    # Another nervus' root, as if something else held this port with a certificate of its own.
     other = _tls(tmp_path / "other")
     port = _serve(secrets)
     done = _check(other / "tls-root.crt", port, port)
@@ -189,7 +189,7 @@ def test_only_nervus_can_answer_its_certificate_is_checked_against_its_own_root(
 
 def test_a_root_that_cannot_be_read_says_so(tmp_path):
     done = _check(tmp_path / "missing.crt", _closed_port(), _closed_port())
-    assert done.returncode == 1 and "cannot read nervus's root certificate" in done.stderr, done.stderr
+    assert done.returncode == 1 and "cannot read nervus' root certificate" in done.stderr, done.stderr
 
 
 def test_it_needs_only_the_standard_library(secrets):
@@ -227,11 +227,11 @@ def test_a_real_nervus_starting_on_its_own_tls_is_up(tmp_path):
 
 
 def test_a_pipe_at_the_root_certificate_is_said_and_not_waited_on(tmp_path):
-    """The root sits in a folder nervus's own account owns. Given its name, the TLS library opened
+    """The root sits in a folder nervus' own account owns. Given its name, the TLS library opened
     it itself: a pipe put there held this, and the upgrade that was judging nervus up, for ever."""
     root = tmp_path / "tls-root.crt"
     os.mkfifo(root)
     done = subprocess.run([sys.executable, "-I", str(TOOL), "--wait", "0", str(root), "1", "2"],
                           capture_output=True, text=True, timeout=10)
     assert done.returncode == 1, done.stdout + done.stderr
-    assert "cannot read nervus's root certificate" in done.stderr and "is a pipe, not a file" in done.stderr
+    assert "cannot read nervus' root certificate" in done.stderr and "is a pipe, not a file" in done.stderr

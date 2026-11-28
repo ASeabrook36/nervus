@@ -1,10 +1,10 @@
 """The Proxmox API client behind the `proxmox` tool (ADR-0009 decision 2).
 
 One call takes any API request -- method, path, parameters -- and sends it
-with nervus's scoped API token. The boundary is Proxmox's own permission
+with nervus' scoped API token. The boundary is Proxmox's own permission
 system, not a list of operations here: that is ADR-0001 s5 (no command
 filtering) applied to a new target. So this module does only what has to be
-done on nervus's side:
+done on nervus' side:
 
 - trust exactly one certificate authority, Proxmox's own "PVE Cluster
   Manager CA", and nothing else -- not the system trust store;
@@ -78,7 +78,7 @@ class ProxmoxResponse:
 
 
 def load_config(path: Path) -> ProxmoxConfig:
-    """Load nervus's Proxmox settings: API address, token id, secret, CA.
+    """Load nervus' Proxmox settings: API address, token id, secret, CA.
 
     The file holds the scoped token's secret, so it must be 0600 like the
     token file. `ca_file` may be relative, meaning relative to this file.
@@ -163,7 +163,7 @@ def encode_params(params: dict[str, Any] | None) -> str:
     """Form-encode parameters the way Proxmox expects: booleans as 1/0,
     numbers and strings as text. A list of strings is the key repeated, which
     is how Proxmox takes an array such as the guest agent's `command`; the
-    `proxmox` tool's own parameters cannot carry one, so only nervus's own
+    `proxmox` tool's own parameters cannot carry one, so only nervus' own
     calls send it (ADR-0016). Anything else nested is refused, not guessed at."""
     pairs: list[tuple[str, str]] = []
     for key, value in (params or {}).items():
@@ -184,7 +184,7 @@ def encode_params(params: dict[str, Any] | None) -> str:
 # Proxmox's whole-node bulk actions check the privilege on the node, then act on
 # every guest with no per-guest check, so the NoAccess nervus sets on its own
 # container (tools/proxmox-access) does not stop them: a VM-capable token could
-# stop nervus's own container along with the rest. nervus acts on specific guests,
+# stop nervus' own container along with the rest. nervus acts on specific guests,
 # never all at once, so these are refused here (procedure 056, finding 4).
 BULK_ENDPOINTS = frozenset({"startall", "stopall", "suspendall", "migrateall"})
 
@@ -200,7 +200,7 @@ def check_request(method: str, path: str, params: dict[str, Any] | None) -> str:
     action = path.rstrip("/").rsplit("/", 1)[-1].lower()
     if action in BULK_ENDPOINTS:
         raise ProxmoxError(f"nervus does not allow the whole-node bulk action {action!r}: it acts on every guest, "
-                           "nervus's own container included, past the access limit set on it")
+                           "nervus' own container included, past the access limit set on it")
     encode_params(params)
     return method
 

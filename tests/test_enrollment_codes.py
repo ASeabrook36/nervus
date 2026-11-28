@@ -2,7 +2,7 @@
 machine's name, address and level; only a hash kept; good for 15 minutes; the
 script fetched with it any number of times in that time, the report back
 accepted once; what became of it kept for the UI to show. A code made from
-nervus's page also keeps the account it logs in as and the host key that
+nervus' page also keeps the account it logs in as and the host key that
 answered (ADR-0026 step 1), never a password."""
 
 import sqlite3

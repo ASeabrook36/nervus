@@ -1,4 +1,4 @@
-# ADR-0026: adding a machine from nervus's page, with an admin login its owner gives once
+# ADR-0026: adding a machine from nervus' page, with an admin login its owner gives once
 
 **Status:** **Accepted 2026-10-24, at the operator's word** ("mark ADR-0015 and ADR-0026 Accepted"):
 verification items 1 to 11 observed by procedure 040 on throwaway machines, but plain HTTP, which the
@@ -13,7 +13,7 @@ step of the order of work done; deployed 2026-10-24 (procedure 041).
 **Question 10 added 2026-11-15**, from a finding of procedure 040's trial left open since, and **decided by the
 operator the same day, as recommended** ("Install curl itself (Recommended)").
 **Date:** 2026-10-22
-**Asked for by:** the operator, 2026-10-22: from nervus's web page, give a machine's "IP address or
+**Asked for by:** the operator, 2026-10-22: from nervus' web page, give a machine's "IP address or
 the host name … and nervus would just reach out to that machine and attempt to make a connection
 over SSH … if the host challenges them for a login, they could supply credentials with root access
 and then nervus takes over … and we obviously wouldn't store them", with "a little loading box"
@@ -40,8 +40,8 @@ owner's own keys; this ADR borrows none (question 3).
 
 ADR-0024 enrolls a machine with a script nervus writes for one code. Today the owner carries it to
 the machine: they run two lines as root there, the first fetching the script from nervus over HTTPS
-pinned to nervus's key, the second showing it and running it. The script makes `agent` and its
-level, writes nervus's key last, and sends the machine's own host keys and machine id back over the
+pinned to nervus' key, the second showing it and running it. The script makes `agent` and its
+level, writes nervus' key last, and sends the machine's own host keys and machine id back over the
 same pinned connection. nervus then logs in as `agent` with only those keys pinned, checks the
 level, and only then adds the machine.
 
@@ -62,7 +62,7 @@ Three things, stated so they are chosen knowingly.
 
 1. **Who vouches that the address is the machine.** With the two lines, the owner runs them on the
    machine; its host keys come from the machine itself, over a connection pinned to nervus, and
-   nothing on the network can stand in for it. From nervus's page, nervus first meets the machine
+   nothing on the network can stand in for it. From nervus' page, nervus first meets the machine
    over the network, and the first host key it is shown is its only evidence. This is *trust on
    first use*: the first key seen is believed, and later ones must match it. `ssh` works this way
    on a first login, and so did the owner's own first login to that machine. Against someone on the
@@ -102,7 +102,7 @@ asyncssh SSH servers on loopback in the drafting session (a prototype, not kept)
 - **The host key can be fetched before anything is sent** (`get_server_host_key`), and a login
   pinned to that key alone is refused by any other server before authentication begins: in the
   prototype, a server at that address with another key received no password.
-- **nervus's own account must lend nothing.** By default asyncssh offers the running account's keys
+- **nervus' own account must lend nothing.** By default asyncssh offers the running account's keys
   and its SSH agent, and reads its `~/.ssh/config`, which could send the connection elsewhere.
   `client_keys=None`, `agent_path=None` and `config=None` stop all three; in the prototype a
   hostile `~/.ssh/config` in the account's home was ignored by both calls.
@@ -118,24 +118,24 @@ script's temporary copy is removed on every way out was not tried there; step 3'
 
 ### How the page can show progress
 
-No script runs on nervus's pages: every response carries `default-src 'none'` (ADR-0012). A page
+No script runs on nervus' pages: every response carries `default-src 'none'` (ADR-0012). A page
 can still reload itself, with `<meta http-equiv="refresh">`, which that policy does not govern
 (from the standard; step 4 sees it in a browser). So the "loading box" is a page that reloads every
-two seconds and lists each step: nervus's own (connecting, logged in, root) and each line the script
-reports ("installing bubblewrap", "agent has nervus's key").
+two seconds and lists each step: nervus' own (connecting, logged in, root) and each line the script
+reports ("installing bubblewrap", "agent has nervus' key").
 
 ### Names and the household's DNS
 
 nervus keeps the name or address typed, and its own machine's resolver looks a name up at every
-connection, as it already does for every enrolled machine. Whatever DNS the household uses, nervus's
-machine uses too. A `.local` name resolves only where nervus's machine runs mDNS (on Debian,
+connection, as it already does for every enrolled machine. Whatever DNS the household uses, nervus'
+machine uses too. A `.local` name resolves only where nervus' machine runs mDNS (on Debian,
 `avahi-daemon` with `libnss-mdns`), and the page says so when a name does not resolve.
 
 ## Questions
 
 ### 1. Which way is the default
 
-- **a. From nervus's page, by admin login: the add form's first button, "Connect".** The two lines
+- **a. From nervus' page, by admin login: the add form's first button, "Connect".** The two lines
   stay, as a second button on the same form ("Advanced: two lines to run on the machine yourself"),
   and the page offers them wherever logging in cannot work: a machine that takes only keys, or one
   where only `su` reaches root.
@@ -154,7 +154,7 @@ takes only keys no way in from the page.
   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The login is then pinned to exactly that key,
   so the password goes to nothing else. Afterwards, the enrollment route refuses the report if that
   key is not among the host keys the machine itself sends through the script. An interceptor that
-  relayed to the real machine is caught there; the script takes nervus's key back off, as for any
+  relayed to the real machine is caught there; the script takes nervus' key back off, as for any
   refusal; and the page says the password may have been seen and should be changed.
 - b. As a, and the fingerprint must be pasted to go on. Exact, but the owner must have it to hand,
   and by then the two lines are as quick.
@@ -182,7 +182,7 @@ a network you do not trust, use the two lines. c is refused by ADR-0007 decision
 - **a. The account name, and never the password.** The account name goes into the audit record and
   beside the code: the machine's own journal records it anyway, and matching the two needs it. The
   password is held in memory for that one enrollment only. It is never written to the database, the
-  audit log or nervus's journal; never put back into a page, a refused form included; and anything
+  audit log or nervus' journal; never put back into a page, a refused form included; and anything
   the machine prints is shown with it replaced, in case something there echoes it. Python cannot
   promise memory is wiped at once, so the docs say "not kept", not "erased".
 - b. Nothing of the login, the account name included.
@@ -265,7 +265,7 @@ more to compare for no more safety, since the comparison after the script covers
 ### 10. A machine without `curl`
 
 *Added 2026-11-15, found by procedure 040 (steps 3 and 11) and left open since.* The two lines fetch
-nervus's script with `curl`, so nervus's root command does too. On a machine without `curl` that
+nervus' script with `curl`, so nervus' root command does too. On a machine without `curl` that
 command failed as an unreachable nervus does, and the owner was told "this machine could not reach
 nervus": true, and not the cause. Two of that trial's three machines had no `curl`. The script
 itself says "curl is not installed", but it cannot be fetched to say so.
@@ -286,7 +286,7 @@ login needs an SSH server, and `curl` only for the two lines.
 - **The address is required** this way: nervus must know where to connect. ADR-0024 decision 4a's
   blank address, the one the report comes from, stays for the two lines.
 - **What ADR-0024 refuses is refused here too, by the same code:** plain HTTP, lockdown, a name in
-  `hosts.yaml`, full access to nervus's own machine (the script stops before changing anything), a
+  `hosts.yaml`, full access to nervus' own machine (the script stops before changing anything), a
   machine that is not its level. ADR-0024 question 8's question about tokens is asked before the
   login page, as before the two lines.
 - **What cannot be audited does not happen** (ADR-0001 s10): the login is recorded before nervus
@@ -295,7 +295,7 @@ login needs an SSH server, and `curl` only for the two lines.
   (ADR-0011 question B); from nervus to the machine it is SSH, to the key shown.
 - **The machine's own journal records the login and `sudo`'s use**, the independent witness
   ADR-0005 chose push for.
-- **The code is never shown on nervus's page.** nervus makes one for the enrollment, as for the two
+- **The code is never shown on nervus' page.** nervus makes one for the enrollment, as for the two
   lines, so the route, the report and the record are the same; it stops working when the enrollment
   ends, however it ends. It does appear on the machine, in the command nervus runs there and so in
   `sudo`'s log, as it appears in the root shell's history with the two lines; by the time anyone
@@ -321,7 +321,7 @@ login needs an SSH server, and `curl` only for the two lines.
    script, the store and the check are unchanged.
 3. **For ADR-0025:** nothing more. Its change to the script's line, and its question 3 at full
    access, land on what both ways share.
-4. **For the threat model:** a password in nervus's memory for one enrollment, and trust on first
+4. **For the threat model:** a password in nervus' memory for one enrollment, and trust on first
    use at first contact, both said on the page, in `docs/install.md`, and in the README's non-goals.
 5. **Not changed:** machines enrolled before, `hosts.yaml`'s machines, and VMs.
 
@@ -367,7 +367,7 @@ ordinary user where possible.
      the one transaction `make()` already opens. `make()`'s purge of old codes also runs
      `DELETE FROM enrollment_login WHERE code_id NOT IN (SELECT id FROM enrollment_code)`.
    - `login_of(code_id: str) -> CodeLogin | None`.
-   - The docstring's "What it holds to" gains: a code made from nervus's page keeps the account it
+   - The docstring's "What it holds to" gains: a code made from nervus' page keeps the account it
      logs in as and the host key that answered, never a password.
    - Tests: a code made with a login keeps the account and the key, the key as `host_keys` keeps it;
      a code made without one has none; one of the two without the other is refused and nothing is
@@ -387,13 +387,13 @@ ordinary user where possible.
      ```
      with the constant
      ```python
-     NOT_ITS_OWN = ("the key that answered nervus's login at {address} is not one of this machine's own "
+     NOT_ITS_OWN = ("the key that answered nervus' login at {address} is not one of this machine's own "
                     "host keys, so something between nervus and the machine may have answered instead and "
                     "seen {login}'s password. nervus did not add the machine. Change that password, then add "
                     "the machine with the two lines.")
      ```
    - Nothing else in the route changes. The refusal reaches the script as a status that is not 200,
-     so the script's existing `undo` takes nervus's key off, and the existing
+     so the script's existing `undo` takes nervus' key off, and the existing
      `codes.finish(code.id, f"refused: {exc.message}")` records it.
    - "What the route holds to" gains one bullet saying this.
    - Tests: a code made with a login whose key is among those reported is enrolled; one whose key is
@@ -406,7 +406,7 @@ ordinary user where possible.
    caught. Differences from the text below, none a design choice: a password holding a line break is refused
    before anything is attempted; a pin must have the shape of one (`sha256//` and a key's hash), so a missing pin
    cannot make `curl` skip its check; the machine's output is read in pieces of bounded size, not by line, so one
-   endless line cannot fill nervus's memory; a failed `id` or `sudo` says which command did not answer. A server
+   endless line cannot fill nervus' memory; a failed `id` or `sudo` says which command did not answer. A server
    whose host key is of another type than the one pinned fails the key exchange before any login; it said
    `cannot log in … (KeyExchangeFailed …)` until question 8 (decided 2026-10-23: a) gave it the "another key" words.
    - Constants: `TOOL = "enroll"` (the route's, so the audit viewer shows both together);
@@ -448,9 +448,9 @@ ordinary user where possible.
      - `async host_key(address) -> str`: `asyncio.wait_for(asyncssh.get_server_host_key(address,
        self.port, config=None), self.connect_seconds)`; returns the key as `host_keys` keeps it
        (type and base64). Each failure becomes `LoginRefused`, checked in this order, since each is a
-       kind of the next: `socket.gaierror`: "nervus's machine cannot find {address}: its DNS does not
+       kind of the next: `socket.gaierror`: "nervus' machine cannot find {address}: its DNS does not
        know that name. Give the machine's address, or, for a .local name, install avahi-daemon and
-       libnss-mdns on nervus's machine."; `ConnectionRefusedError`: "nothing answers SSH at
+       libnss-mdns on nervus' machine."; `ConnectionRefusedError`: "nothing answers SSH at
        {address}, port {port}: is its SSH server running?"; `TimeoutError`: "{address} did not answer
        within {n} seconds"; any other `OSError`: "cannot reach {address}: {exc}" (cut to 120
        characters); `asyncssh.Error`: "{address} did not answer as an SSH server ({exc.reason})"; a
@@ -490,7 +490,7 @@ ordinary user where possible.
           127 or "not found": "{login} is not root, and this machine has no sudo: give root's login,
           or add it with the two lines from a root shell"; anything else: "{login} cannot use sudo
           with that password (sudo said: {its last line})".
-       4. "running nervus's enrollment script for {level} as root; the machine fetches it from
+       4. "running nervus' enrollment script for {level} as root; the machine fetches it from
           {shown}". `conn.create_process(login_command(root_command(url, pin, shown),
           sudo=not root))`; with sudo, write `password + "\n"` to its standard input; then
           `write_eof()`. Read its output and its errors at once, line by line, each line first
@@ -508,7 +508,7 @@ ordinary user where possible.
           `codes.finish(code_id, outcome)`; `audit.record_result(run_id, TOOL, {"enrolled",
           "outcome", "exit_status"})` if the intent was written; `finished_at`; drop the password.
           On the timeout the outcome is "did not finish within {run_seconds // 60} minutes. nervus stopped waiting,
-          and the code no longer works, so if the script still reaches nervus it takes nervus's key
+          and the code no longer works, so if the script still reaches nervus it takes nervus' key
           off again". An unexpected exception is "nervus failed ({type})", printed to standard
           error, scrubbed.
      - **Scrubbing:** every text that reaches a step line, the tail, the outcome, the code's record,
@@ -598,7 +598,7 @@ ordinary user where possible.
      account (root, or one that can use sudo)"; `<input type="password" name="password"
      autocomplete="off">`; a button "Enroll". Then: "nervus logs in once, becomes root, directly or
      with sudo and this password, and runs its enrollment script: it makes the account agent with
-     nervus's key and sets up the level. nervus keeps no password. Whoever controls this nervus right
+     nervus' key and sets up the level. nervus keeps no password. Whoever controls this nervus right
      now could see it; if you would rather nervus never saw it, or you do not trust this network,
      use the two lines." And a second form, posting `action=add` with the name, address and level:
      "Advanced: two lines to run on the machine yourself instead".
@@ -653,7 +653,7 @@ ordinary user where possible.
      - Advanced still makes the two lines, and every test in `tests/test_ui_machines.py` passes.
    - **Seen working in a browser**, as ADR-0024 step 4 was: the UI against a scratch database and a
      loopback SSH server playing the machine, in a real browser, to see that the progress page
-     reloads itself under nervus's content security policy and stops when done. The policy's effect
+     reloads itself under nervus' content security policy and stops when done. The policy's effect
      on `refresh` is from the standard until then.
 
 5. ~~**The words.** `docs/install.md`, `preview/README.md`, `src/nervus/pages.py` (`NON_GOALS`), the
@@ -661,8 +661,8 @@ ordinary user where possible.
    below, the docs tested as written. One difference: `ssh-keygen` finds `~` from the account's password entry,
    not from `HOME`, so the test gives `-lF` its `known_hosts` with `-f`, the file it reads by default.
    - `docs/install.md` step 3: name and level as now; the address, "the name or address nervus
-     connects to; nervus's machine looks a name up in your network's DNS; a .local name needs mDNS
-     on nervus's machine"; **Connect**, nervus showing the key the machine answered with and the two
+     connects to; nervus' machine looks a name up in your network's DNS; a .local name needs mDNS
+     on nervus' machine"; **Connect**, nervus showing the key the machine answered with and the two
      commands that check it, under a marker `<!-- install:fingerprint -->`; **log in once**, as root
      or an account that can use `sudo`, nervus doing the rest and showing each step, the machine
      then in the list; what nervus keeps (the account name, never the password). Then a heading
@@ -688,13 +688,13 @@ ordinary user where possible.
    throwaway nervus installed from a clone, against at least a VM with a `sudo` account (standard),
    a container allowing root's password (read-only), and a machine that takes only keys; the
    fingerprint against `ssh-keygen -lf` on the machine; a server with another key at the address
-   between Connect and the login, whose own log shows no password offered; nervus's own machine at
-   full; and nervus's state folder, journal and audit log searched for the password.
+   between Connect and the login, whose own log shows no password offered; nervus' own machine at
+   full; and nervus' state folder, journal and audit log searched for the password.
 
    **The trial done 2026-10-24** (procedure 040): verification 1 to 11 observed on throwaway machines but plain
    HTTP, which the tests show. It found question 9's fault, decided and built the same day. **Deployed
    2026-10-24** (procedure 041), with ADR-0015's first-run setup, and shown on that installation with one
-   throwaway machine. It found that asyncssh's own log wrote a run's code into nervus's journal; fixed the same
+   throwaway machine. It found that asyncssh's own log wrote a run's code into nervus' journal; fixed the same
    day at the operator's word, to ship with the next release.
 
 ## Verification
@@ -706,15 +706,15 @@ ordinary user where possible.
 2. Root's password, on a machine that allows it, enrolls a machine the same way, without `sudo`.
 3. Each level is the machine's own, as ADR-0024 verification 2 and 3 say, whichever way the machine
    was enrolled.
-4. The password is in none of nervus's database, audit log or journal, nor in a page served after
+4. The password is in none of nervus' database, audit log or journal, nor in a page served after
    the login; the account name is in the audit record; the machine's own journal shows the login.
 5. A server answering at the address with a key other than the one shown is given no password.
 6. A report whose host keys do not include the key that answered the login is refused, saying the
-   password may have been seen, and the script takes nervus's key off again.
+   password may have been seen, and the script takes nervus' key off again.
 7. A wrong password, an account that cannot use `sudo`, a machine that takes only keys, root refused
-   by `PermitRootLogin`, a name nervus's machine cannot resolve, and a machine that cannot reach
+   by `PermitRootLogin`, a name nervus' machine cannot resolve, and a machine that cannot reach
    nervus each end saying which, with nothing changed on the machine.
-8. Full access to nervus's own machine by login is refused before anything there changes; read-only
+8. Full access to nervus' own machine by login is refused before anything there changes; read-only
    is allowed.
 9. Leaving the progress page does not stop an enrollment, and the Machines page shows its outcome;
    the code made for it works for nothing once the enrollment ends.

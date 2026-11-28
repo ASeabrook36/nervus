@@ -30,7 +30,7 @@ TIERS = (1, 2, 3)
 # The setup page says each in full (ADR-0023's wording, decision F).
 TIER_WORDS = {
     1: "Tier 1: a separate computer",
-    2: "Tier 2: your everyday computer, nervus's own account",
+    2: "Tier 2: your everyday computer, nervus' own account",
     3: "Tier 3: your everyday computer, your account can get in",
 }
 

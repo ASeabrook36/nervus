@@ -371,7 +371,7 @@ async def test_accept_keys_accepts_a_key_replaced_on_purpose_once_named(first):
     before = first.tree()
     rc, out = await first.ctl("accept-keys", ask=lambda _: "ssh_ca_key")
     assert rc == 1 and "not confirmed" in out and first.tree() == before
-    assert "nervus's SSH key: recorded SHA256:" in out and "costs nothing" in out
+    assert "nervus' SSH key: recorded SHA256:" in out and "costs nothing" in out
     rc, out = await first.ctl("accept-keys", ask=lambda _: "ssh_key")
     assert rc == 0, out
     record = first.records()[-1]
@@ -451,7 +451,7 @@ async def test_an_upgrade_tried_again_keeps_its_new_backup_in_place_of_the_earli
     (("keep", "0.3", "nervus-backup-20261028T163000Z.tar.gz.age"), "not a release's name"),
     (("keep", NEXT, "notes.txt"), "not a backup's name"),
     (("keep", NEXT, "nervus-backup-20261028T163000Z.tar.gz.age"), "cannot keep"),  # no such backup here
-    (("keep", NEXT, "/etc/nervus-backup-20261028T163000Z.tar.gz.age"), "not in nervus's backup folder"),
+    (("keep", NEXT, "/etc/nervus-backup-20261028T163000Z.tar.gz.age"), "not in nervus' backup folder"),
     (("only", "0.3"), "not a release's name"),
     (("drop", NEXT, "nervus-backup-20261028T163000Z.tar.gz.age"), "takes a release alone"),
 ])
@@ -592,7 +592,7 @@ def _swap_piece(members, manifest):
 
 
 def _add_piece(members, manifest):
-    members["pieces/extra"] = b"not nervus's"
+    members["pieces/extra"] = b"not nervus'"
 
 
 def _break_database(members, manifest):
@@ -626,7 +626,7 @@ async def test_a_backup_that_opens_but_is_not_whole_fails_the_check_and_is_never
 
 
 async def test_the_uis_button_makes_the_backup_nervus_ctl_makes(first):
-    """restore.backup_now, which nervus's backups page calls: the same pieces,
+    """restore.backup_now, which nervus' backups page calls: the same pieces,
     the same row, its record the UI's."""
     from nervus import restore
     await first.ctl("backup")
@@ -725,9 +725,9 @@ def _with_proxmox(nervus: Installation, ca_file: str) -> None:
 @pytest.mark.parametrize("named", ["absolute", "climbing"])
 async def test_restore_refuses_a_proxmox_ca_the_settings_name_outside_the_secrets_folder(
         first, second, key, systemctl, tmp_path, named):
-    # The Proxmox settings are nervus's account's to edit. Pointed at a file root reads,
+    # The Proxmox settings are nervus' account's to edit. Pointed at a file root reads,
     # the CA's destination must not be honoured: restore would move that file aside and
-    # write the CA there, owned by nervus's account (procedure 056, C20).
+    # write the CA there, owned by nervus' account (procedure 056, C20).
     _with_proxmox(first, "pve-root-ca.pem")
     await first.ctl("backup")
     backup = first.backups()[0]
@@ -738,7 +738,7 @@ async def test_restore_refuses_a_proxmox_ca_the_settings_name_outside_the_secret
     before = second.tree()
     rc, out = await second.ctl("restore", str(backup), ask=lambda _: "restore")
     assert rc == 1 and "Nothing changed" in out and "secrets folder" in out, out
-    assert outside.read_text() == "# root's\n", "restore wrote the Proxmox CA where nervus's settings named it"
+    assert outside.read_text() == "# root's\n", "restore wrote the Proxmox CA where nervus' settings named it"
     assert systemctl == [] and second.tree() == before
 
 
@@ -758,7 +758,7 @@ def _kept_in(out: str) -> Path:
 
 async def test_restore_never_follows_a_link_planted_at_a_replaced_folder_name(first, second, key, systemctl, tmp_path):
     # The folder that keeps what a restore replaces is made beside the database, in a
-    # folder nervus's account owns. Named by the second, it could be guessed: a link
+    # folder nervus' account owns. Named by the second, it could be guessed: a link
     # planted at every name for the next minutes made root create folders in, and chmod,
     # whatever the link named (procedure 058, trial A).
     await first.ctl("backup")
@@ -781,7 +781,7 @@ async def test_restore_never_follows_a_link_planted_at_a_replaced_folder_name(fi
 
 async def test_restore_refuses_when_its_kept_folder_is_swapped_for_a_link(first, second, key, systemctl, tmp_path,
                                                                         monkeypatch):
-    # nervus's account may also swap the folder for a link between its making and its
+    # nervus' account may also swap the folder for a link between its making and its
     # use. Restore opens it without following a link before anything is moved, so the
     # swap is refused, nothing is replaced, and nervus is started again.
     from nervus import restore
@@ -807,7 +807,7 @@ async def test_restore_refuses_when_its_kept_folder_is_swapped_for_a_link(first,
 
 # --- root acts through handles, never by path, where another account can change a folder ----
 #
-# nervus's account owns the folders restore writes into: its secrets, its state, its log's
+# nervus' account owns the folders restore writes into: its secrets, its state, its log's
 # folder. Inside them it can make any name a link, or swap one name for another while restore
 # waits for the operator. Root must follow none of it (procedure 058; ADR-0027, 2026-11-13).
 
@@ -861,8 +861,8 @@ def _with_renewal(nervus: Installation) -> None:
 
 async def test_restore_follows_no_link_in_a_folder_another_account_can_change(first, second, key, systemctl,
                                                                            tmp_path):
-    # The renewal's folder sits inside nervus's state folder. A link planted at its name would
-    # have root write the renewal, as nervus's own file, into any folder the link names.
+    # The renewal's folder sits inside nervus' state folder. A link planted at its name would
+    # have root write the renewal, as nervus' own file, into any folder the link names.
     _with_renewal(first)
     await first.ctl("backup")
     backup = first.backups()[0]

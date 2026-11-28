@@ -1,16 +1,16 @@
 #!/opt/nervus/.venv/bin/python
-"""set-hosts -- add one host to named tokens' allowlists in nervus's token file.
+"""set-hosts -- add one host to named tokens' allowlists in nervus' token file.
 
 Run on the nervus machine (inside its container, if it has one), as root, with
-nervus's own venv:
+nervus' own venv:
 
     /opt/nervus/.venv/bin/python /opt/nervus/releases/<release>/tools/set-hosts [--check] <host> <token-id>...
 
 Each named token's `hosts:` line gains <host>, and nothing else in the file
 changes: not the values, not the other fields, not the comments or layout. The
-line must be a one-line list, `hosts: [host-a, host-b]`, which is how nervus's token
+line must be a one-line list, `hosts: [host-a, host-b]`, which is how nervus' token
 file is written; anything else stops it. The result is loaded with
-nervus's own load_tokens and compared with the original before it replaces it,
+nervus' own load_tokens and compared with the original before it replaces it,
 so a failure at any point leaves the original untouched. The swap is atomic;
 ownership and mode 0600 are kept. Nothing it prints contains a token value.
 
@@ -40,7 +40,7 @@ HOSTS_LINE = re.compile(r"^(\s*(?:-\s+)?hosts:\s*\[)([^\]\n]*)(\].*)$")
 
 def read_plain(path: Path) -> str:
     """The text of the file at `path`, opened without waiting and read only if it is a file.
-    nervus's own account owns the folder, and can put a pipe where the file was: a plain read
+    nervus' own account owns the folder, and can put a pipe where the file was: a plain read
     of a pipe waits for a writer that never comes, and whatever ran this waits with it. As
     nervus.plainfile.read_text, which this cannot use: a deploy runs this
     from the tree it is about to install, with the nervus still installed, which may have none."""

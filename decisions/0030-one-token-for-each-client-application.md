@@ -24,7 +24,7 @@ alone, kept in the keystore); ADR-0013 (the audit log viewer); ADR-0014 (tokens 
 UI, their hosts fixed when issued); ADR-0016 and ADR-0020 (exports and uploads kept per token).
 **Evidence:** the first installation's tokens, their use and its clients' settings, read on
 2026-11-19 from this repository, the installation's own copy of its audit log and the client
-machine. Kept in the deployment record (deployment note 0030); nothing was read off nervus's own
+machine. Kept in the deployment record (deployment note 0030); nothing was read off nervus' own
 machine, whose connection was refused to the drafting session.
 **Written to the policy of ADR-0019:** this record names no system.
 
@@ -32,7 +32,7 @@ machine, whose connection was refused to the drafting session.
 
 ### What a token per client and project was for
 
-Every client reaches a machine as the same account, so nervus's audit log is the only thing that
+Every client reaches a machine as the same account, so nervus' audit log is the only thing that
 tells one client's work from another's (ADR-0001 s4 and s10). ADR-0001 s6 therefore gave each pair
 of client and project a token of its own: Claude Code in project A, Claude Code in project B and
 Codex in project A are three tokens, and the log names the pair on every call.
@@ -132,7 +132,7 @@ What this closes off, said plainly:
    anything.
 2. **A different allowlist for each project of one application.** One token, one allowlist. A
    project that needs otherwise is given a token of its own.
-3. **The log naming a project on nervus's own word.** It records what the client said. It never
+3. **The log naming a project on nervus' own word.** It records what the client said. It never
    could do more.
 4. **Exports and uploads apart for each project.** They are kept per token (ADR-0016, ADR-0020), so
    an application's projects share one set of request keys: a key one project used is taken, for
@@ -143,7 +143,7 @@ And what it gives:
 
 5. **One secret for an application, not one for each project**, to issue, store, deliver and
    replace.
-6. **A new project needs nothing from nervus's owner:** its settings name the application's
+6. **A new project needs nothing from nervus' owner:** its settings name the application's
    variable and its own name.
 
 ## Order of work

@@ -5,9 +5,9 @@
 # would, so a green line here means those apps will work too. Adds no endpoint
 # and no attack surface to nervus itself.
 #
-#   NERVUS_URL            required: nervus's MCP endpoint, e.g. https://<nervus>:8000/mcp.
+#   NERVUS_URL            required: nervus' MCP endpoint, e.g. https://<nervus>:8000/mcp.
 #                         <nervus> is a name, an IPv4 address, or an IPv6 one in brackets
-#   NERVUS_CACERT         for https://, the certificate file to trust nervus by: nervus's root,
+#   NERVUS_CACERT         for https://, the certificate file to trust nervus by: nervus' root,
 #                         as tools/nervus-trust saves it (ADR-0021). Unset, the system's roots,
 #                         as for a certificate from a public authority. Certificate checking is
 #                         never turned off
@@ -22,7 +22,7 @@
 set -uo pipefail
 
 URL=${NERVUS_URL:-}
-[ -n "$URL" ] || { echo "nervus-status: set NERVUS_URL to nervus's MCP endpoint, e.g. https://<nervus>:8000/mcp" >&2; exit 2; }
+[ -n "$URL" ] || { echo "nervus-status: set NERVUS_URL to nervus' MCP endpoint, e.g. https://<nervus>:8000/mcp" >&2; exit 2; }
 CA=${NERVUS_CACERT:-}
 ROOTS="the system's roots"
 SOURCE=${NERVUS_TOKEN:+NERVUS_TOKEN}
@@ -89,8 +89,8 @@ if [ "$scheme" = https ]; then
     ok "TLS        certificate checked against ${CA:-$ROOTS}"
   else
     err=${err%%$'\n'*}; err=${err#curl: }; err=${err#\(*\) }   # its first line, without "(60) "
-    if [ -n "$CA" ]; then bad "TLS        $err -- is $CA nervus's root?"
-    else bad "TLS        $err -- set NERVUS_CACERT to nervus's root, saved by tools/nervus-trust"; fi
+    if [ -n "$CA" ]; then bad "TLS        $err -- is $CA nervus' root?"
+    else bad "TLS        $err -- set NERVUS_CACERT to nervus' root, saved by tools/nervus-trust"; fi
     exit 1
   fi
 else

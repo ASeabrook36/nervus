@@ -148,7 +148,7 @@ def test_the_guide_s_two_lines_are_the_ones_the_clients_page_shows():
     def block(name, language):
         found = re.search(rf"<!-- laptop:{name} -->\n *```{language}\n *(.*?)\n *```", guide, re.S)
         assert found, f"docs/clients.md has no laptop:{name} block"
-        return (found.group(1).strip().replace("<nervus's key>", PIN[len("sha256//"):])
+        return (found.group(1).strip().replace("<nervus' key>", PIN[len("sha256//"):])
                 .replace("<nervus>", "nervus.example").replace("<one-time code>", "C0DE"))
     shown = laptop_line(laptop_url("nervus.example", 8000, "C0DE"), PIN)
     assert shlex.split(block("sh", "bash")) == shlex.split(shown)

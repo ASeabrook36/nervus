@@ -2,7 +2,7 @@
 
 **This is an early preview.** There is no container image yet (ADR-0005 decision 1). One line, from
 the repository's latest release page, downloads nervus, checks it, and runs its installer on
-nervus's machine; then, in its web UI, you choose where it runs, give it the machines it reaches, and
+nervus' machine; then, in its web UI, you choose where it runs, give it the machines it reaches, and
 set up each client's computer with one line more (ADR-0032). Nothing is cloned anywhere. Plan on
 half an hour. The steps are written to
 be followed by a person or by their own AI agent, and say at each what should be true before the
@@ -15,11 +15,11 @@ clients off and read the audit log, and a backup of itself once a day that only 
 
 ## Where nervus may run
 
-Choose this first: it decides how safe nervus is, and you declare it in nervus's setup.
+Choose this first: it decides how safe nervus is, and you declare it in nervus' setup.
 
 **The one question.** Think of your **everyday computer**: the one where you run Claude Code or
 Codex, and where any program you run might turn out to be hostile. **Can a program there get
-inside nervus without going through nervus's front door?** The answer is nervus's **tier**
+inside nervus without going through nervus' front door?** The answer is nervus' **tier**
 (ADR-0007 decision 2):
 
 - **Tier 1, recommended: nervus lives on a different physical computer from your everyday one.**
@@ -49,24 +49,24 @@ So **which computer hosts nervus decides the tier**, not whether it is a VM or a
 | where | tier | in this preview |
 |---|---|---|
 | Linux on a separate computer: a VM or container on a hypervisor host, or a small box | 1 | **yes, recommended** |
-| Linux on your everyday computer, under nervus's own account | 2 | yes |
+| Linux on your everyday computer, under nervus' own account | 2 | yes |
 | Linux in a VM your everyday computer hosts | 3 | yes; declare it as tier 3 |
 | macOS natively | 2 or 3 | not yet: on a Mac with nothing else, run Linux in a VM the Mac hosts, tier 3 |
 | Windows | 3 | not yet: the container image will cover it (ADR-0032 question 12); until then, run nervus on a separate computer |
 | a container image | 1 or 3 | not yet (ADR-0005 decision 1) |
 
-**Never give nervus root on the machine it runs on.** If nervus's own machine is also one of the
-machines it reaches, with root (full access: nervus's read-write account and its `sudo`, step 3), then any agent can, through
-nervus itself, read nervus's SSH key, its tokens and its audit log, and reach every other machine
+**Never give nervus root on the machine it runs on.** If nervus' own machine is also one of the
+machines it reaches, with root (full access: nervus' read-write account and its `sudo`, step 3), then any agent can, through
+nervus itself, read nervus' SSH key, its tokens and its audit log, and reach every other machine
 as nervus. So do not put nervus on a server you also want agents to work on, unless that server is
-not one of nervus's hosts, or is added read-only or standard: nervus refuses full access to its own
+not one of nervus' hosts, or is added read-only or standard: nervus refuses full access to its own
 machine (ADR-0024).
 
 **Nor full access to the machine underneath nervus.** If nervus runs as a VM or container, the
 machine that hosts it can stop it and rewrite its disk, the audit log included. nervus cannot tell
 which machine that is, so it cannot refuse: the Machines page asks you when you choose full access.
-Add the host read-only or standard, and keep any hypervisor connection away from nervus's own guest,
-as the `proxmox` tool does. nervus's audit log is out of every client's reach without that, and
+Add the host read-only or standard, and keep any hypervisor connection away from nervus' own guest,
+as the `proxmox` tool does. nervus' audit log is out of every client's reach without that, and
 needs no copy anywhere else (ADR-0007 decision 8, as ADR-0025 amended it).
 
 ## What you need
@@ -86,14 +86,14 @@ needs no copy anywhere else (ADR-0007 decision 8, as ADR-0025 amended it).
   instead. Linux with an SSH server; nervus installs what else the level needs, `tmux` for
   background jobs, and, by the login, `curl` where the machine has none. After that nervus needs
   no password anywhere, and keeps none.
-- **SSH from nervus's machine to each of them.**
+- **SSH from nervus' machine to each of them.**
 - **A client:** Claude Code, Codex or Cursor (`docs/clients.md`).
-- **A place to keep the recovery key**, which opens nervus's backups: a password manager, or paper.
+- **A place to keep the recovery key**, which opens nervus' backups: a password manager, or paper.
 
-Commands below marked **on nervus** run on nervus's machine; **on a host**, as root on a machine
+Commands below marked **on nervus** run on nervus' machine; **on a host**, as root on a machine
 nervus will reach.
 
-## 1. Make nervus's machine
+## 1. Make nervus' machine
 
 **Tier 2, on your everyday Linux computer:** nothing to make; the installer gives nervus its own
 account there. Go on to "Decide how clients will reach it".
@@ -105,10 +105,10 @@ or systemd 257 inside it starts degraded and the service's sandboxing fails with
 Make sure it starts on boot.
 
 **Decide how clients will reach it, before step 2: by a name, or by its address.** Clients reach
-nervus over HTTPS, which checks that nervus's certificate is for the name or address they asked
+nervus over HTTPS, which checks that nervus' certificate is for the name or address they asked
 for. The certificate holds the names the installer is given, and its issuer can vouch for no
-other DNS name, so a name must be chosen first. An address can be added later (see "If nervus's
-address changes"). Whichever you choose, **reserve nervus's address in your router** (a fixed DHCP
+other DNS name, so a name must be chosen first. An address can be added later (see "If nervus'
+address changes"). Whichever you choose, **reserve nervus' address in your router** (a fixed DHCP
 lease), so it stays put.
 
 - **By name, where your network can give it one.** A new machine taking an address by DHCP
@@ -117,16 +117,16 @@ lease), so it stays put.
   `/etc/hosts` on each client machine (macOS or Linux), replacing the address and name:
 
   ```bash
-  sudo sh -c 'printf "%s %s\n" "<nervus's address>" "<nervus's name>" >> /etc/hosts'
+  sudo sh -c 'printf "%s %s\n" "<nervus' address>" "<nervus' name>" >> /etc/hosts'
   ```
 
-  Check from each client machine: `dscacheutil -q host -a name <nervus's name>` on macOS, or
-  `getent hosts <nervus's name>` on Linux, prints nervus's address.
+  Check from each client machine: `dscacheutil -q host -a name <nervus' name>` on macOS, or
+  `getent hosts <nervus' name>` on Linux, prints nervus' address.
 - **By address, where nothing answers for a name.** Nothing to set up on any client: use
-  `https://<nervus's address>:8000/mcp` wherever this guide and `docs/clients.md` say
-  `<nervus's name>`. The installer names the machine's own addresses in the certificate.
+  `https://<nervus' address>:8000/mcp` wherever this guide and `docs/clients.md` say
+  `<nervus' name>`. The installer names the machine's own addresses in the certificate.
 
-Only nervus's own machine needs either: the VMs and hosts it reaches are reached through nervus,
+Only nervus' own machine needs either: the VMs and hosts it reaches are reached through nervus,
 never by name from a client.
 
 ## 2. Run the installer
@@ -155,7 +155,7 @@ the question; from a clone, in its folder:
 
 <!-- install:installer -->
 ```bash
-cd <your copy of this repository> && sudo ./install.sh --address <nervus's address> --name <nervus's name>
+cd <your copy of this repository> && sudo ./install.sh --address <nervus' address> --name <nervus' name>
 ```
 
 Leave out `--name` if your network gives nervus none; `--name` may be given more than once. With
@@ -173,11 +173,11 @@ Leave out `--name` if your network gives nervus none; `--name` may be given more
   addresses, its service, and its off switch, with no hosts and no tokens yet. Then it starts it.
 - It makes **the recovery key** every backup of nervus is locked to (ADR-0027), and prints its
   private half **once**, after "nervus is installed and running". Keep it in a password manager or
-  on paper, never on nervus's machine and never on a machine a client reaches at full access. It is
+  on paper, never on nervus' machine and never on a machine a client reaches at full access. It is
   the only thing that opens a backup: nervus keeps the public half, which can lock a backup but not
   open one. Lose it and every backup is lost with it; "Backups" below says how to make a new one.
 - It sets up a backup once a day (`nervus-backup.timer`).
-- It ends by printing **nervus's key**, as `sha256//…`: the Machines and Clients pages show it
+- It ends by printing **nervus' key**, as `sha256//…`: the Machines and Clients pages show it
   above each line they give, and you check there that it is this one before you run a line. Keep
   it, with **the root certificate's SHA-256**, which a clone's `tools/nervus-trust` compares. It also
   prints a sign-in link for the web UI.
@@ -191,7 +191,20 @@ serving on port 8000 (clients) and 8443 (web UI).
 works once, within 5 minutes; **on nervus**, `/opt/nervus/.venv/bin/nervus-ctl signin` prints
 another.
 
-**Choose nervus's tier** on the setup page, the first page you see (ADR-0015). Until you do, every
+**Then make a passkey**, so that signing in takes the address and one touch (ADR-0033). A passkey
+needs two things a link does not:
+- **A name for nervus**, not a bare address: the one its `--ui-url` gives, which the installer's
+  `--name` sets. Where `--ui-url` is an address, the pages offer no passkey.
+- **A browser that trusts nervus' root**: a browser turns passkeys off on a page whose certificate
+  it does not trust. `tools/nervus-trust` and the laptop's line (see "Connect your clients") each
+  print the one command that makes your account trust it, and the command that undoes it.
+
+Signed in at that name, open **Passkeys** at the top of any page, name the passkey, and press
+**Make a passkey**. From then on, **Sign in with a passkey** on the signed-out page is all it takes.
+The link still works, and is the way back in if the passkey is lost; Remove, beside each passkey,
+asks once more before it removes it.
+
+**Choose nervus' tier** on the setup page, the first page you see (ADR-0015). Until you do, every
 other page waits; your clients are not held back. The page says first what nervus does not defend
 against, then asks which tier this installation is ("Where nervus may run"). nervus takes your word
 for it and shows the tier at the top of every page, in its log at every start, and in `nervus-ctl
@@ -225,13 +238,13 @@ Then, for each machine, on the UI's **Machines** page (ADR-0024, ADR-0026):
    client is then read-only or read-write there, chosen when you issue its token (step 4). At
    read-only, the read-only account alone. The page fills in both names; you may give others,
    such as an account that is there already, and the page asks first: **such an account is used as
-   it is, and its own SSH keys are replaced by nervus's line**, so whoever logged in to it with a
+   it is, and its own SSH keys are replaced by nervus' line**, so whoever logged in to it with a
    key, you too, no longer can. nervus never uses root or one of the machine's own system accounts.
    Where the read-only account's sandbox cannot start (no bubblewrap, or no user namespaces), a
    machine at standard or full is added with its read-write account alone, and the script and the
    page say why; no client can be read-only there until you add it again.
-2. **Give the address**: the name or address nervus connects to. nervus's machine looks a name up
-   in your network's DNS, as your other machines do; a `.local` name works only where nervus's
+2. **Give the address**: the name or address nervus connects to. nervus' machine looks a name up
+   in your network's DNS, as your other machines do; a `.local` name works only where nervus'
    machine runs mDNS (on Debian, `avahi-daemon` and `libnss-mdns`). On a network that hands out
    addresses, give the machine a name or a reserved address first; if it moves, the page lets you
    change it.
@@ -253,7 +266,7 @@ Then, for each machine, on the UI's **Machines** page (ADR-0024, ADR-0026):
    answering at that address.
 4. **Log in once**, as root or as an account that can use `sudo`, with its password. nervus logs
    in, becomes root, directly or with `sudo` and that password, and runs its enrollment script
-   there, the same script the line below runs: nervus's accounts, each with exactly nervus's
+   there, the same script the line below runs: nervus' accounts, each with exactly nervus'
    line, the level, and the machine's SSH host keys sent back to nervus, which logs in as each
    account, checks it, and only then adds the machine. A page shows each step as it happens, then the outcome, and the machine
    is in the list. Leaving that page does not stop it; Machines shows what became of it.
@@ -276,17 +289,17 @@ the one the machine reaches nervus from. The page shows one line, once. **On the
 
 <!-- install:enroll -->
 ```bash
-curl -fsSk --pinnedpubkey 'sha256//<nervus's key>' 'https://<nervus>:8000/enroll/<one-time code>' | sudo sh
+curl -fsSk --pinnedpubkey 'sha256//<nervus' key>' 'https://<nervus>:8000/enroll/<one-time code>' | sudo sh
 ```
 
-In a root shell, as on a machine with no `sudo`, end it with `| sh` instead. It fetches nervus's
-enrollment script, refusing any server whose key is not nervus's (`-k` only stops curl asking the
-machine's own certificate authorities, which do not know nervus's), and runs it as root. The page
-shows the key the line checks: it is the one the installer printed as nervus's key, so if they
+In a root shell, as on a machine with no `sudo`, end it with `| sh` instead. It fetches nervus'
+enrollment script, refusing any server whose key is not nervus' (`-k` only stops curl asking the
+machine's own certificate authorities, which do not know nervus'), and runs it as root. The page
+shows the key the line checks: it is the one the installer printed as nervus' key, so if they
 differ, stop. Beneath the line, the page shows the script itself, for you to read first if you
 want to. Nothing in it runs until all of it has arrived: everything below its values is one
-function, called on its last line, so a download cut partway changes nothing. It makes nervus's accounts, each
-with exactly nervus's line, sets up the level (installing bubblewrap for the read-only account, and
+function, called on its last line, so a download cut partway changes nothing. It makes nervus' accounts, each
+with exactly nervus' line, sets up the level (installing bubblewrap for the read-only account, and
 `sudo` for full, with `apt-get` if missing, and `tmux` for background jobs at every level), and
 sends the machine's SSH host keys back to nervus. Where the machine's AppArmor keeps bubblewrap from
 making user namespaces, as Ubuntu 24.04's does (26.04 lets it through, by a profile of Ubuntu's own),
@@ -298,7 +311,7 @@ The line works once, within 15 minutes; the script checks its code first, so a u
 changes nothing, and curl says the URL returned error 404. If anything fails, the script says why, and
 you make a new line. If nervus does not add the machine, or the script stops before it is done (Ctrl-C
 included), it puts back everything it changed as it was: each account's SSH keys and sudoers line,
-nervus's read-only shell, and its copy of bubblewrap. It deletes the accounts it made, and leaves the
+nervus' read-only shell, and its copy of bubblewrap. It deletes the accounts it made, and leaves the
 packages it installed. So a failed attempt to change a machine's level leaves nervus the access it
 had there (ADR-0031 question 12). At full, on the machine nervus runs on, it refuses before changing
 anything.
@@ -311,7 +324,7 @@ SSH (OpenSSH's `PermitRootLogin`), so an account with `sudo` is the usual one. A
 rather set up yourself is done by hand ("By hand: a machine nervus reaches"); a Mac is not covered
 yet.
 
-**This needs nervus over HTTPS**, as the installer sets it up: the machine checks nervus's key
+**This needs nervus over HTTPS**, as the installer sets it up: the machine checks nervus' key
 before it runs anything nervus sends. Over plain HTTP the page says so, and neither connects nor
 makes commands.
 
@@ -320,16 +333,16 @@ makes commands.
   line. Don't remove it first: the tokens that name it keep reaching it. If the change gives
   tokens something new (a higher level, or a name a removed machine had), the page lists them and
   asks you to type the name. **A machine added before 0.3.0** has one account, `agent`, and no
-  read-only one; adding it again gives it both, and takes nervus's line, and its sudoers line, off
+  read-only one; adding it again gives it both, and takes nervus' line, and its sudoers line, off
   `agent`.
-- **A machine described by hand**, in nervus's inventory rather than added here, gains a read-only
-  account from the Machines page too: beside it, give the account's name, or keep nervus's, and
+- **A machine described by hand**, in nervus' inventory rather than added here, gains a read-only
+  account from the Machines page too: beside it, give the account's name, or keep nervus', and
   the page shows a line like the one above, to run on it. It makes the read-only
   account alone and change nothing else there, not the account the machine is described with and
   not `sudo`; nervus then logs in as it, checks it is read-only, and records it. **Forget it** on
   the same page takes it away from nervus and shows the commands that take it off the machine.
 - **To remove a machine**, use Remove on the Machines page. nervus forgets it at once, and the page
-  shows the commands to run on the machine as root, which take nervus's accounts and key off it; for
+  shows the commands to run on the machine as root, which take nervus' accounts and key off it; for
   a machine whose two accounts nervus made, these:
 
   <!-- install:remove -->
@@ -346,7 +359,7 @@ makes commands.
   again under others included: nervus remembers them until the machine is removed (ADR-0031
   question 13). An account that was there before nervus, named when the machine was added, is not
   deleted: the
-  page shows instead a line that takes nervus's line off it, run as that account, and its sudoers
+  page shows instead a line that takes nervus' line off it, run as that account, and its sudoers
   file goes; the account, its home and its own keys stay. So do the accounts of a machine added
   before 0.3.0, `agent`, since nervus cannot tell whether it made them. The page also lists the
   tokens that still name the machine; revoke them on the Clients page if a machine given that name
@@ -360,12 +373,12 @@ makes commands.
   nothing is chosen for you, and the token is not issued until each has a choice.
 - **On the computer the client runs on**, run the line the next page gives, as yourself, once you
   have checked that the key it shows is the one the installer printed: one for macOS and Linux, one
-  for Windows PowerShell. It saves nervus's root there, fetches the token by a one-time code and
+  for Windows PowerShell. It saves nervus' root there, fetches the token by a one-time code and
   keeps it where only you can read it, and prints the commands that tell the client to use nervus,
   which you run. The token is never shown (`docs/clients.md`, "Set up the computer your client runs
   on"). With a clone, `tools/nervus-trust` and `tools/nervus-status` still do it by hand
   (`docs/clients.md`).
-- **Check it:** start a new session of the client and ask it to call nervus's `hosts` tool; find
+- **Check it:** start a new session of the client and ask it to call nervus' `hosts` tool; find
   the call in the UI's audit log under its token id.
 
 ## 5. Check that your recovery key opens a backup
@@ -380,7 +393,7 @@ saved:
 sudo /opt/nervus/.venv/bin/nervus-ctl backup --check <the backup's name>
 ```
 
-"the check passed" means the key opens it, it is whole, and its audit log is the start of nervus's.
+"the check passed" means the key opens it, it is whole, and its audit log is the start of nervus'.
 It changes nothing. Do it again after each upgrade; the Backups page shows when one last passed.
 
 It reads the key from the terminal whenever there is one, even when the key is piped in, so at a
@@ -396,9 +409,9 @@ running as a container on that same host. Three scripts do the root work, each r
 Proxmox host**, each saying at its top what it does and stopping at the first thing that is not as
 expected:
 
-- `tools/proxmox-access`: nervus's scoped API user, role and token, kept out of nervus's own
+- `tools/proxmox-access`: nervus' scoped API user, role and token, kept out of nervus' own
   container, and written into it as `secrets/proxmox.yaml`.
-- `tools/proxmox-accounts`: the `observer` and `agent` accounts, each trusting nervus's certificate
+- `tools/proxmox-accounts`: the `observer` and `agent` accounts, each trusting nervus' certificate
   authority alone, as a machine added on the Machines page does (ADR-0025), and the host's keys pinned
   in nervus. It asks for the authority's fingerprint, read somewhere other than this host so a
   wrong one stops it: `ssh-keygen -lf ~nervusagent-readonly/.ssh/authorized_keys` on a machine
@@ -416,30 +429,30 @@ has written `secrets/proxmox.yaml`:
 
 <!-- install:installer-proxmox -->
 ```bash
-cd <your copy of this repository> && sudo ./install.sh --proxmox --address <nervus's address>
+cd <your copy of this repository> && sudo ./install.sh --proxmox --address <nervus' address>
 ```
 
-It adds two flags to nervus's drop-in and restarts it: `--proxmox`, and `--upload-pull-url`, which
+It adds two flags to nervus' drop-in and restarts it: `--proxmox`, and `--upload-pull-url`, which
 is where a VM fetches a file a client uploads to it, at network speed: by the address the installer
-put in the certificate, checked against nervus's root, which nervus hands the VM with each file
+put in the certificate, checked against nervus' root, which nervus hands the VM with each file
 (ADR-0022). Without it, every file goes through Proxmox's guest agent, at about 0.17 MB/s and at
 most 32 MiB. If you serve MCP over plain HTTP ("By hand", the service), make the address `http://`
 in the drop-in by hand.
 
-## If nervus's address changes
+## If nervus' address changes
 
 Clients that reach nervus by name need nothing, once the name points to the new address. For
-clients and VMs that use the address, add the new one to nervus's certificate **on nervus**. It is
+clients and VMs that use the address, add the new one to nervus' certificate **on nervus**. It is
 re-issued from the same issuer, so every client keeps the root it saved, and a running nervus
 loads it by itself; a browser asks once more:
 
 <!-- install:tls-reissue -->
 ```bash
-cd /opt/nervus && runuser -u nervus -- .venv/bin/nervus tls-reissue --name <nervus's new address>
+cd /opt/nervus && runuser -u nervus -- .venv/bin/nervus tls-reissue --name <nervus' new address>
 ```
 
 Then change the address in each client's URL, and in your drop-in's `--upload-pull-url`, and
-restart nervus for the drop-in. Only an address can be added this way: a name nervus's issuer was
+restart nervus for the drop-in. Only an address can be added this way: a name nervus' issuer was
 not made for can never be vouched for.
 
 ## Backups
@@ -460,18 +473,18 @@ which it is. Each carries the
 whole audit log, so they grow with it; `nervus-ctl status` says how much space they take. A day
 without a new backup is a warning on every page of the web UI and in `nervus-ctl status`.
 
-**Where to keep copies.** A backup beside nervus survives a mistake on nervus's machine, not the
+**Where to keep copies.** A backup beside nervus survives a mistake on nervus' machine, not the
 machine itself. Since each is locked to the recovery key, a copy can go anywhere; only the key needs
 a careful home:
 
-| nervus's tier | a backup beside nervus survives | keep copies |
+| nervus' tier | a backup beside nervus survives | keep copies |
 |---|---|---|
-| 1 | a mistake on nervus's machine | on your everyday computer, or anywhere: download one from the Backups page now and then |
+| 1 | a mistake on nervus' machine | on your everyday computer, or anywhere: download one from the Backups page now and then |
 | 2 or 3 | a mistake on nervus, **not losing your computer** | on another disk, or storage elsewhere |
 
-**A backup of nervus's whole machine**, by its hypervisor or anything else, carries the backups
-folder too. As it comes, though, it also holds every secret of nervus's **unlocked**, and its
-records: whoever can read it can act as nervus. Leave out nervus's secrets and records, and the
+**A backup of nervus' whole machine**, by its hypervisor or anything else, carries the backups
+folder too. As it comes, though, it also holds every secret of nervus' **unlocked**, and its
+records: whoever can read it can act as nervus. Leave out nervus' secrets and records, and the
 files passing through it, each folder by its contents, so the folders stay, owned and permissioned,
 for a restore to write into. Its records include its own log, in the system's journal: which
 machines nervus reached and when, and the paths of files clients sent or fetched, but not a client's
@@ -487,11 +500,11 @@ command. A restore needs none of it.
 /var/lib/nervus/uploads/*   clients' files in passing
 /var/lib/nervus/replaced-*  what a restore replaced: secrets in clear
 /var/log/nervus/*           the audit log
-/var/log/journal/*          the system's journal: nervus's own log
+/var/log/journal/*          the system's journal: nervus' own log
 ```
 
 Where the system also copies its journal into files, as `rsyslog` does into `/var/log/syslog` or
-`/var/log/messages`, leave those out too. What stays is the rest of the system, nervus's code, its
+`/var/log/messages`, leave those out too. What stays is the rest of the system, nervus' code, its
 inventory and off switch, and its backups, each locked to the recovery key. A machine brought back
 from such a copy holds a nervus that refuses to start, for want of its secrets, until `nervus-ctl
 restore` puts one of those backups in place with the recovery key, as on the same machine (below).
@@ -501,7 +514,7 @@ Keep the copy out of every client's reach all the same.
 
 <!-- install:vzdump-leaves-out -->
 ```bash
-vzdump <nervus's container> --tmpdir <its scratch folder> --exclude-path '/opt/nervus/secrets/*' --exclude-path '/opt/nervus/transfer/*' --exclude-path '/var/lib/nervus/nervus.db*' --exclude-path '/var/lib/nervus/tls/*' --exclude-path '/var/lib/nervus/exports/*' --exclude-path '/var/lib/nervus/uploads/*' --exclude-path '/var/lib/nervus/replaced-*' --exclude-path '/var/log/nervus/*' --exclude-path '/var/log/journal/*'
+vzdump <nervus' container> --tmpdir <its scratch folder> --exclude-path '/opt/nervus/secrets/*' --exclude-path '/opt/nervus/transfer/*' --exclude-path '/var/lib/nervus/nervus.db*' --exclude-path '/var/lib/nervus/tls/*' --exclude-path '/var/lib/nervus/exports/*' --exclude-path '/var/lib/nervus/uploads/*' --exclude-path '/var/lib/nervus/replaced-*' --exclude-path '/var/log/nervus/*' --exclude-path '/var/log/journal/*'
 ```
 
 Proxmox writes its dumps readable by every account on the host, so keep them in a folder only root
@@ -529,18 +542,18 @@ acts for no client until you have looked and lifted it, on the Clients page or w
 unlock --all`. A client you had switched off stays off. Machines added and tokens issued after the
 backup was made are not in it: the Machines page says so until the next backup; add them again.
 
-**Restoring onto a new machine**, when nervus's machine is lost. Make the new one as in step 1,
+**Restoring onto a new machine**, when nervus' machine is lost. Make the new one as in step 1,
 **at the same name**: clients trust nervus by its name. Its address may change. Then, in place of
 step 2, give the installer the backup, copied onto the new machine:
 
 <!-- install:installer-restore -->
 ```bash
-cd <your copy of this repository> && sudo ./install.sh --restore <the backup> --address <nervus's address> --name <nervus's name>
+cd <your copy of this repository> && sudo ./install.sh --restore <the backup> --address <nervus' address> --name <nervus' name>
 ```
 
 It installs as step 2 does but makes no keys: it runs the restore above, which asks for the
 recovery key. Your clients and machines then trust the restored nervus as before. If clients reach
-it by an address the old one did not have, add it ("If nervus's address changes").
+it by an address the old one did not have, add it ("If nervus' address changes").
 
 **If nervus will not start**, it says why, in its journal (`journalctl -u nervus -n 20 --no-pager`).
 After a restore that left a piece out, or a mistake, it refuses rather than start as someone else:
@@ -560,7 +573,7 @@ keep them, and check a backup made after.
 machine with `age` and the recovery key in a file, `age -d -i <key file> <backup> | tar -xz` gives
 `manifest.json`, which says where each piece lived, its mode and its SHA-256, and `pieces/`, each
 piece by its role. Put each back by hand, owned by `nervus`, with that mode, and delete the key file
-and what you unpacked once you are done: they hold every secret of nervus's.
+and what you unpacked once you are done: they hold every secret of nervus'.
 
 **What a backup is not for:** recovering from a compromised nervus. A backup brings back the same
 keys, and so whatever an attacker took with them. That needs new keys and every machine and client
@@ -568,15 +581,15 @@ enrolled again.
 
 ## Upgrading
 
-A newer release goes over the one you have with one command, and keeps everything of yours: nervus's
+A newer release goes over the one you have with one command, and keeps everything of yours: nervus'
 address, keys, tokens and machines, its database and its audit log. No client's configuration
 changes. Any release goes to any newer one in one upgrade, so you may skip some (ADR-0029). This is
 shown by tests and by a trial on throwaway machines.
 
 **First, read what changed.** `CHANGES.md`, at the top of this repository, says for each release
-what you will see, what each client must do, and what the upgrade does on nervus's machine.
+what you will see, what each client must do, and what the upgrade does on nervus' machine.
 
-**Then bring the newer release to nervus's machine**, as you brought the first:
+**Then bring the newer release to nervus' machine**, as you brought the first:
 
 - **From the release page:** its upgrade line downloads the newer release into a folder of its own,
   checks its SHA-256, and runs the upgrade from there, all in one line, the same as the install
@@ -589,7 +602,7 @@ what you will see, what each client must do, and what the upgrade does on nervus
 
   An installation made from a release upgrades from a release, and one made from a clone from a
   clone; the installer takes either.
-- **A clone:** `git pull` in it. On tier 1 that needs your access to this repository from nervus's
+- **A clone:** `git pull` in it. On tier 1 that needs your access to this repository from nervus'
   machine, as cloning it did.
 - **An archive**, made on your own computer and copied over ("By hand", The code): unpack it in a
   folder of its own, not over the old copy. Check its SHA-256 before you unpack it, since the upgrade
@@ -613,7 +626,7 @@ As at install, in a root shell leave `sudo` off. Then:
   installed already ("nothing to do"); if your clone has uncommitted changes; if something it needs
   is missing with no `apt-get` to install it; if this installer did not install nervus here; if its
   drop-in has been changed by hand (it says where); if the database is newer than this release
-  knows; or if nervus's off switch cannot be read, since nervus refuses every client then, and only
+  knows; or if nervus' off switch cannot be read, since nervus refuses every client then, and only
   you can say what the file should hold.
 - It shows what it will do and waits for `yes`: which release to which, each by the name of its
   folder and, from a clone, its commit; each release's section of `CHANGES.md` in between; the
@@ -632,7 +645,7 @@ As at install, in a root shell leave `sudo` off. Then:
 - It checks that nervus is up as its clients need it, not merely running: steady under systemd,
   answering MCP and its web UI over HTTPS checked against its own root, within a minute of starting,
   and saying nothing at its start about refusing clients.
-  **If it is not, it goes back to the release before by itself**, says why with nervus's last lines,
+  **If it is not, it goes back to the release before by itself**, says why with nervus' last lines,
   and leaves the new release's folder and its journal for reading. So it does if a step after the
   stop fails, or the run is interrupted, by Ctrl-C or a dropped connection. The audit log records the
   upgrade's start and how it ended.
@@ -657,7 +670,7 @@ forward. **It is refused once a release has raised the database's version**, as 
 says one is about to, since the older release could not read it: only the backup made before the
 upgrade holds a database it can use, and restoring that loses everything done since ("Backups").
 That backup is kept until the next upgrade, and the refusal names it. It
-is refused too while nervus's off switch cannot be read, since every release refuses every client then.
+is refused too while nervus' off switch cannot be read, since every release refuses every client then.
 
 Never install a newer tree over an installation in any other way: its release's folder would then
 hold other code than its name says, which the upgrade relies on.
@@ -665,7 +678,7 @@ hold other code than its name says, which the upgrade relies on.
 ## Rough edges in this preview
 
 - No container image.
-- Each client machine saves nervus's root once (`tools/nervus-trust`); the connector that would
+- Each client machine saves nervus' root once (`tools/nervus-trust`); the connector that would
   remove even that step is later work (ADR-0008). Cursor is not yet tested with it.
 - The machines nervus reaches must be Linux: a Mac is not covered, from the UI or by hand.
   Read-only is tried on Debian 13, on Ubuntu 24.04, whose AppArmor has nervus give its own copy of
@@ -692,7 +705,7 @@ git archive --format=tar.gz -o nervus.tar.gz HEAD
 shasum -a 256 nervus.tar.gz
 ```
 
-Copy `nervus.tar.gz` to nervus's machine however you copy files there, and check that the same
+Copy `nervus.tar.gz` to nervus' machine however you copy files there, and check that the same
 SHA-256 comes out there. Then, **on nervus:**
 
 <!-- install:by-hand-code -->
@@ -738,11 +751,11 @@ run left, the block would put a second copy of the tree inside the release's fol
 error.
 
 Check: `readlink /opt/nervus/.venv` prints `releases/<release>/.venv`, and
-`/opt/nervus/.venv/bin/nervus --help` prints nervus's options.
+`/opt/nervus/.venv/bin/nervus --help` prints nervus' options.
 
-### nervus's SSH key
+### nervus' SSH key
 
-The one credential that reaches your machines. It lives on nervus's machine and nowhere an agent
+The one credential that reaches your machines. It lives on nervus' machine and nowhere an agent
 can read it (ADR-0001 s3). **On nervus:**
 
 ```bash
@@ -762,7 +775,7 @@ cat /opt/nervus/secrets/nervus_ca_ed25519.pub
 Machines trust the certificate authority's public line, not the key's: keep it for "By hand: a
 machine nervus reaches"; enrolling from the UI puts it in the script itself. Revoking nervus later
 is removing that line from each machine's `authorized_keys` (or the key's own line, on a machine
-not yet moved: "Moving a machine to nervus's certificate authority").
+not yet moved: "Moving a machine to nervus' certificate authority").
 
 ### An empty inventory and token file
 
@@ -786,38 +799,38 @@ tokens:
 
 Make each value with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
 
-### nervus's TLS certificate, once
+### nervus' TLS certificate, once
 
 Off loopback nervus serves HTTPS (ADR-0010), with a certificate from a small certificate authority
-of its own (ADR-0021): a root, an issuer that can vouch for no DNS name but nervus's own (it does
-not limit addresses; `docs/clients.md`, "Trust nervus's certificate", says what that means), and
-nervus's certificate under it. Each client machine trusts the root, one file, once ("Connect your clients"). Making them is
+of its own (ADR-0021): a root, an issuer that can vouch for no DNS name but nervus' own (it does
+not limit addresses; `docs/clients.md`, "Trust nervus' certificate", says what that means), and
+nervus' certificate under it. Each client machine trusts the root, one file, once ("Connect your clients"). Making them is
 a deliberate act: nervus never makes them by itself, and the root's own key is never saved, so
 nothing can ever sign with it again. **On nervus**, naming every name clients and browsers will
 use to reach it (a name cannot be added later), and its address:
 
 <!-- install:tls-init -->
 ```bash
-cd /opt/nervus && runuser -u nervus -- .venv/bin/nervus tls-init --bind-host 0.0.0.0 --name <nervus's name> --name <nervus's address>
+cd /opt/nervus && runuser -u nervus -- .venv/bin/nervus tls-init --bind-host 0.0.0.0 --name <nervus' name> --name <nervus' address>
 ```
 
 - It needs at least one DNS name. The machine's hostname counts; `--name` adds the one your
   clients use, whether it is in DNS, in `/etc/hosts` or a `.local` name. It never names
   `localhost`.
 - It also names the machine's own addresses, as `ip address` shows them, and prints every name and
-  address it used. `--name <nervus's address>` makes sure the one your clients and VMs use is among
+  address it used. `--name <nervus' address>` makes sure the one your clients and VMs use is among
   them: VMs fetch files from nervus by it (see "A Proxmox host"), so they need no name.
-- It writes five files in `secrets/`: nervus's key and certificate, the issuer's key and
+- It writes five files in `secrets/`: nervus' key and certificate, the issuer's key and
   certificate, and the root, `tls-root.crt`.
 - It prints two fingerprints. **Keep the root's, "root certificate SHA-256", with your tokens:**
   each client machine compares it once ("Connect your clients"), and `nervus tls-fingerprint` prints it again here.
   The other, the public key's, is what a connector will compare (ADR-0008).
-- A browser shows a third value, nervus's own certificate's fingerprint; `nervus-ctl signin`
+- A browser shows a third value, nervus' own certificate's fingerprint; `nervus-ctl signin`
   ("Connect your clients") prints that one.
 
 **Installed before ADR-0021?** If `tls-init` made a single self-signed certificate,
-`runuser -u nervus -- .venv/bin/nervus tls-init --upgrade --name <nervus's name>` puts it under
-nervus's own authority and keeps its key. Browsers that accepted the old certificate ask once
+`runuser -u nervus -- .venv/bin/nervus tls-init --upgrade --name <nervus' name>` puts it under
+nervus' own authority and keeps its key. Browsers that accepted the old certificate ask once
 more; a running nervus loads the new one by itself.
 
 ### The service
@@ -832,8 +845,8 @@ install -d -m 0755 /etc/systemd/system/nervus.service.d
 ```
 
 Then `/etc/systemd/system/nervus.service.d/instance.conf`, mode `0644` since each backup reads it as
-nervus's account: `[Service]`, an empty `ExecStart=`, and the unit's whole `ExecStart` again with your
-flags added, at least `--ui-url https://<nervus's name>:8443`, where sign-in links point.
+nervus' account: `[Service]`, an empty `ExecStart=`, and the unit's whole `ExecStart` again with your
+flags added, at least `--ui-url https://<nervus' name>:8443`, where sign-in links point.
 
 **MCP is HTTPS.** As the unit has it, MCP and the UI are both served over HTTPS with the
 certificate above, and a client trusts it once its machine has saved the root.
@@ -874,7 +887,7 @@ systemctl daemon-reload && systemctl enable --now nervus-backup.timer
 <!-- install:proxmox-flags -->
 ```
     --proxmox /opt/nervus/secrets/proxmox.yaml \
-    --upload-pull-url https://<nervus's address>:8000/upload-pull
+    --upload-pull-url https://<nervus' address>:8000/upload-pull
 ```
 
 ## By hand: a machine nervus reaches
@@ -883,11 +896,11 @@ For a machine you would rather set up yourself, instead of step 3's Machines pag
 nervus full access there. The commands are Linux's; a Mac needs the same account, key and sudoers
 line made with its own tools, which this preview does not cover.
 
-What to put on each is nervus's certificate authority, not its key (ADR-0025): the machine then
+What to put on each is nervus' certificate authority, not its key (ADR-0025): the machine then
 admits only the short certificates nervus signs for each call, and its own log names the client
 behind every login. Its public line, **on nervus**: `cat /opt/nervus/secrets/nervus_ca_ed25519.pub`.
 
-nervus logs in as `agent`: locked password, one line trusting nervus's certificate authority, and passwordless sudo
+nervus logs in as `agent`: locked password, one line trusting nervus' certificate authority, and passwordless sudo
 (`sudo` must be installed; `visudo` below comes with it),
 which makes it root-equivalent, named as such (ADR-0001 s4). Every client shares it; the audit
 log, not the account, tells them apart. **On a host**, keeping a root session open until the last
@@ -928,7 +941,7 @@ runuser -u nervus -- ssh -F /dev/null -i /opt/nervus/secrets/nervus_ed25519 \
   agent@<address> 'id -un; sudo -n id -un'; rm -rf "$d"
 ```
 
-It must print `agent`, then `root`, with no prompt. nervus's key without the certificate must be
+It must print `agent`, then `root`, with no prompt. nervus' key without the certificate must be
 refused: the same `ssh` line without `CertificateFile` says `Permission denied`.
 
 **Then the inventory, on nervus:** describe each machine in `/opt/nervus/hosts.yaml`, as
@@ -938,14 +951,14 @@ refused: the same `ssh` line without `CertificateFile` says `Permission denied`.
 systemctl restart nervus
 ```
 
-**Never one of these with root: nervus's own machine** ("Where nervus may run").
+**Never one of these with root: nervus' own machine** ("Where nervus may run").
 
 A machine described here keeps full access, and the Machines page does not change it; a name in
 `hosts.yaml` cannot also be enrolled there.
 
-## Moving a machine to nervus's certificate authority
+## Moving a machine to nervus' certificate authority
 
-A machine given nervus's key itself, by hand or enrolled before ADR-0025, still works: nervus offers
+A machine given nervus' key itself, by hand or enrolled before ADR-0025, still works: nervus offers
 its key after the certificate. But that machine's log cannot tell one client from another. Moving it
 changes one line, and needs a nervus that signs certificates (this version on); before that, the
 machine would refuse nervus.
@@ -970,4 +983,4 @@ printf 'cert-authority,restrict,command="/usr/local/lib/nervus/readonly-shell" %
 ```
 
 Its log then names the client and the run behind every nervus login, as
-`ID token=<id> run=<run>`; the run finds the call in nervus's audit log.
+`ID token=<id> run=<run>`; the run finds the call in nervus' audit log.

@@ -247,7 +247,7 @@ def test_main_builds_and_runs_server_on_valid_config(tmp_path, monkeypatch):
     assert machines.codes is enrollment.codes and machines.store is enrollment.store
     assert machines.port == 8123 and machines.pin() is None and machines.nervus_host == ""
     assert machines.by_hand == sorted(calls["settings"].hosts)
-    # Added by an admin login given once (ADR-0026 step 4): the same codes and audit log, SSH on the port nervus's
+    # Added by an admin login given once (ADR-0026 step 4): the same codes and audit log, SSH on the port nervus'
     # other connections use, and the same lockdown switch the route reads.
     login = machines.login
     assert login is not None and login.codes is machines.codes and login.audit.path == enrollment.audit.path
@@ -317,7 +317,7 @@ def test_main_passes_a_proxmox_client_when_configured(tmp_path, monkeypatch, pki
     assert calls["exporter"].vm_api.max_response_bytes == VM_RESPONSE_BYTES
     assert calls["exporter"].vm_api.config == calls["proxmox"].config
     # VMs named by id go through the proxmox tool's client, and are given
-    # nervus's own public key, from its private key (ADR-0022 3a).
+    # nervus' own public key, from its private key (ADR-0022 3a).
     # The key is read when a VM is first enrolled, so a key nervus cannot read
     # does not stop it starting: this test's is not a key.
     vms = calls["vms"]
@@ -325,7 +325,7 @@ def test_main_passes_a_proxmox_client_when_configured(tmp_path, monkeypatch, pki
     assert vms.enroller.store is vms.store
     # Exports and uploads reach VMs over SFTP through the same (ADR-0022 7a).
     assert calls["exporter"].vm_connect == vms.connect
-    # Enrolling writes nervus's CA, not its key (ADR-0025 decision 4).
+    # Enrolling writes nervus' CA, not its key (ADR-0025 decision 4).
     ca = CertificateAuthority(Path(os.environ["NERVUS_SSH_CA_KEY"]))
     assert vms.enroller.public_key() == ca.public_key()
 
@@ -516,7 +516,7 @@ def test_tls_init_makes_the_pair_once(secrets, capsys):
     made = capsys.readouterr().err
     assert FINGERPRINT.findall(made) == [fingerprint((secrets / "tls.crt").read_bytes())]
     before = {p.name: p.read_bytes() for p in secrets.iterdir()}
-    assert sorted(before) == ["tls-issuer.crt", "tls-issuer.key", "tls-root.crt", "tls.crt", "tls.key"]  # ADR-0021: nervus's own authority, no root key
+    assert sorted(before) == ["tls-issuer.crt", "tls-issuer.key", "tls-root.crt", "tls.crt", "tls.key"]  # ADR-0021: nervus' own authority, no root key
     root = ROOT_FINGERPRINT.findall(made)
     assert root == [certificate_fingerprint((secrets / "tls-root.crt").read_bytes())]
 
@@ -603,7 +603,7 @@ def test_tls_fingerprint_prints_what_tls_init_and_every_start_print(secrets, cap
 
 
 def test_tls_fingerprint_prints_the_roots_beside_the_keys(secrets, capsys):
-    """ADR-0021 E2: on nervus's machine, the reference a user compares
+    """ADR-0021 E2: on nervus' machine, the reference a user compares
     tools/nervus-trust's value with, labelled apart from the key's."""
     _init(secrets)
     made = ROOT_FINGERPRINT.findall(capsys.readouterr().err)
@@ -800,7 +800,7 @@ def test_over_https_a_client_trusting_only_nervuss_own_certificate_gets_the_usua
         assert "serverInfo" in _jsonrpc(body)["result"]
         conn.close()
 
-        # Controls. A client that trusts another certificate refuses nervus's...
+        # Controls. A client that trusts another certificate refuses nervus'...
         other = tmp_path / "other"
         other.mkdir()
         generate_self_signed(other / "tls.crt", other / "tls.key", ["localhost"])
@@ -832,7 +832,7 @@ def test_the_console_shows_the_served_certificates_fingerprint_at_every_start(tm
     assert "made a" not in first.text()  # starting never makes a key
     assert printed == [_key_fp(served)] == FINGERPRINT.findall(made.stderr)
     on_disk = (secrets / "tls.crt").read_bytes()
-    # The file is nervus's certificate with its chain after it (ADR-0021 E2); the
+    # The file is nervus' certificate with its chain after it (ADR-0021 E2); the
     # first is the one served. PEM_cert_to_DER_cert reads exactly one.
     first = on_disk.decode().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n"
     assert printed == [_key_fp(ssl.PEM_cert_to_DER_cert(first))]
@@ -987,7 +987,7 @@ def test_on_loopback_with_no_certificate_nervus_serves_plain_http_without_a_warn
 @pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.0.2.7", "nervus.example"])
 def test_off_loopback_with_no_certificate_nervus_refuses_and_names_both_ways_out(
         tmp_path, monkeypatch, capsys, no_serving, host):
-    monkeypatch.chdir(tmp_path)  # nervus's own pair would be ./secrets/tls.*
+    monkeypatch.chdir(tmp_path)  # nervus' own pair would be ./secrets/tls.*
     assert main([*_config_args(tmp_path), "--bind-host", host]) == 1
     err = capsys.readouterr().err
     assert "nervus tls-init" in err and "--insecure-plain-http" in err
@@ -1011,7 +1011,7 @@ def test_off_loopback_nervus_serves_https_with_a_given_certificate(tmp_path, sec
 
 
 def test_plain_http_off_loopback_needs_the_flag_and_warns(tmp_path, monkeypatch, capsys, served):
-    monkeypatch.chdir(tmp_path)  # the UI's certificate is nervus's own, ./secrets/tls.*
+    monkeypatch.chdir(tmp_path)  # the UI's certificate is nervus' own, ./secrets/tls.*
     (tmp_path / "secrets").mkdir(mode=0o700)
     assert main(["tls-init"]) == 0
     capsys.readouterr()
@@ -1041,7 +1041,7 @@ UNIT = REPO / "deploy" / "nervus.service"
 
 
 def _unit_exec_start() -> list[str]:
-    """nervus's arguments from the generic unit, read as nervus-ctl reads it."""
+    """nervus' arguments from the generic unit, read as nervus-ctl reads it."""
     from nervus.ctl import exec_start
 
     return exec_start(UNIT)[1:]
@@ -1064,7 +1064,7 @@ def test_the_generic_unit_is_secure_by_default_and_names_no_installation():
 def test_the_unit_names_every_path_and_its_state_directory():
     """ADR-0011 consequence 2 and ADR-0012 decision 3: under ProtectSystem=strict
     nervus can write only where the unit lets it; StateDirectory=nervus is
-    /var/lib/nervus, made by systemd, nervus's, and writable."""
+    /var/lib/nervus, made by systemd, nervus', and writable."""
     unit = UNIT.read_text()
     assert "\nStateDirectory=nervus\n" in unit
     assert "\nStateDirectoryMode=0700\n" in unit
@@ -1167,7 +1167,7 @@ def test_the_unit_reloads_by_sighup():
 
 
 def _expire_in_ten_days(cert_path, issuer_key):
-    """Replace nervus's certificate with the same one, 10 days from expiry,
+    """Replace nervus' certificate with the same one, 10 days from expiry,
     issued as nervus issues its own (ADR-0021 A1): by its issuer, with the
     issuer and root after it."""
     from cryptography import x509
@@ -1561,7 +1561,7 @@ def test_a_start_with_another_ca_key_is_refused_before_anything_is_served(tmp_pa
     monkeypatch.setenv("NERVUS_SSH_CA_KEY", str(other))
     capsys.readouterr()
     assert _start(tmp_path, monkeypatch) == (1, None)
-    assert "nervus's SSH certificate authority key" in capsys.readouterr().err
+    assert "nervus' SSH certificate authority key" in capsys.readouterr().err
 
 
 def test_a_start_with_no_database_where_nervus_has_run_is_refused_and_makes_none(tmp_path, monkeypatch, capsys):
@@ -1587,13 +1587,13 @@ def test_a_start_with_nervuss_own_tls_records_its_issuer(tmp_path, monkeypatch, 
 
 @pytest.mark.parametrize("argv, expected", [
     ([], None),  # loopback, plain HTTP
-    (["--bind-host", "0.0.0.0"], "secrets/tls.key"),  # nervus's own
+    (["--bind-host", "0.0.0.0"], "secrets/tls.key"),  # nervus' own
     (["--bind-host", "0.0.0.0", "--insecure-plain-http"], "secrets/tls.key"),  # the UI keeps HTTPS
     (["--insecure-plain-http"], None),
     (["--tls-cert", "a.crt", "--tls-key", "a.key"], "a.key"),  # given
 ])
 def test_the_key_nervus_serves_with_is_named_as_tls_certificate_chooses_it(argv, expected):
-    """nervus-ctl reads nervus's issuer beside this key (ADR-0027 step 3), so it
+    """nervus-ctl reads nervus' issuer beside this key (ADR-0027 step 3), so it
     must be the one main() serves with."""
     assert main_module.served_key(parse_args(argv)) == expected
 

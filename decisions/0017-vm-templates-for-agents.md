@@ -2,7 +2,7 @@
 
 **Status:** **Accepted 2026-10-16, at the operator's word**, every verification item observed on
 the first installation's Proxmox host except two halves the operator accepted on stated grounds
-instead, each recorded at its item: item 7's restart of nervus's container, on the code reading,
+instead, each recorded at its item: item 7's restart of nervus' container, on the code reading,
 and item 8's `long-lived` run, as the same steps without the destroy. Built and verified by
 procedure 025 (the first template) and procedure 005 step 6 (the client recipe). (It was Proposed: accepted when the verification below is observed.)
 **Decided by the operator on 2026-10-15**, in a Claude Code session: questions A to L, each as the
@@ -16,15 +16,15 @@ gives its clones the host's own processor model, and what a clone carries over f
 is said in the `proxmox` tool's own description.
 **Date:** 2026-10-15
 **Rewritten:** 2026-10-17, under ADR-0019 F, to name no installation. No decision changed; the
-clone's sizes are nervus's defaults. The original, with the first installation's host and
+clone's sizes are nervus' defaults. The original, with the first installation's host and
 template, is deployment note 0017.
 **Decided by:** the operator, 2026-10-15
-**Lifts:** ADR-0009 decision 8's deferral of new VMs joining nervus's SSH inventory, in direction
+**Lifts:** ADR-0009 decision 8's deferral of new VMs joining nervus' SSH inventory, in direction
 only (J1); how enrollment works is a later ADR
 **Builds on:** ADR-0001 s5 (the boundary is the target's, not a filter in nervus); ADR-0005 s2 and
 s5 (agentless; a restriction enforced by the target is a boundary, one nervus applies to itself is
 a policy); ADR-0007 decision 1 and 9 (adversary A, and the single trust domain); ADR-0009
-decisions 2, 6 and 8 (the scoped Proxmox token, nervus's own container kept off the shared thin
+decisions 2, 6 and 8 (the scoped Proxmox token, nervus' own container kept off the shared thin
 pool, new VMs not in the SSH inventory); ADR-0011 (enrollment is a command the user runs as root on the new
 machine); ADR-0016 (a VM is an `export` source through the guest agent)
 **Asked for by:** the operator, 2026-10-15, as item 1 of "Next, in order" in `CURRENT_STATE.md`.
@@ -70,14 +70,14 @@ Perishable (rule 2); what was read, with run ids, is in deployment note 0017. Wh
 questions:
 
 - **The host had no templates and no pools.** Its storages were Proxmox's defaults: `local-lvm`,
-  the thin pool, and `local`, a directory on the host's own root filesystem, plus nervus's own
+  the thin pool, and `local`, a directory on the host's own root filesystem, plus nervus' own
   (ADR-0009 decision 6). There was no unallocated space for another fixed-size storage.
 - **Its VMs sit on one bridge, `vmbr0`, on the home network.**
 - `genisoimage` is installed with Proxmox (it makes cloud-init drives). `xorriso`,
   `cloud-localds`, `virt-customize` and `guestfish` are not.
 
 **What the scoped token holds** (ADR-0009 decision 2): `NervusScoped` on `/` for both the user
-`nervus@pve` and its token, 34 privileges; `NoAccess` on nervus's own container and storage. It
+`nervus@pve` and its token, 34 privileges; `NoAccess` on nervus' own container and storage. It
 includes `VM.Allocate`, `VM.Clone`, `VM.Config.*`, `VM.GuestAgent.*`, `Pool.Allocate`,
 `Datastore.AllocateSpace`, `Datastore.AllocateTemplate` and `Sys.AccessNetwork`. So it can already
 fetch an image from the internet onto `local` (`download-url`, whose permission note names exactly
@@ -169,7 +169,7 @@ an enrolled VM:
 | a 60-second command | start, then poll: 5 calls | `exec_bg`, then `job`: 4 calls |
 | write a 4 KB file | 1 call, the text in it | 1 call, the text in it |
 | 32 MiB out, by `export` | 1 call, **38.6 s (0.87 MB/s)** | 1 call, **1.4 s (24.5 MB/s)** |
-| make the VM reachable by SSH | 3 calls, 9 s (read nervus's public key, create `agent` with it, read the host key) | — |
+| make the VM reachable by SSH | 3 calls, 9 s (read nervus' public key, create `agent` with it, read the host key) | — |
 
 What that means for tokens:
 - **Each command costs one extra call** through the guest agent: the start returns only a process
@@ -177,7 +177,7 @@ What that means for tokens:
 - **Output is cut only by accident.** SSH `exec` returns at most 32 KiB and keeps the rest on the
   host. A guest-agent poll returns everything, and the `proxmox` tool refuses any response over
   256 KiB outright, so a command with large output returns either a lot or nothing. **A real
-  client's use of a VM over nine days** (nervus's log; deployment note 0017): about 2.2 calls a
+  client's use of a VM over nine days** (nervus' log; deployment note 0017): about 2.2 calls a
   command; status results under a kilobyte at the median, but one in ten over 170 KB (roughly
   40,000 tokens each), most of it file content moved before `export` existed.
 - **Files move 28 times faster over SSH**, for the same one call.
@@ -187,15 +187,15 @@ What that means for tokens:
 
 ### Found while reading, outside this ADR's question
 
-- **nervus's own container had no `protection`.** The LXC version of the restore route above
+- **nervus' own container had no `protection`.** The LXC version of the restore route above
   exists too: `PVE/API2/LXC.pm` accepts pool `VM.Allocate` for a restore over an existing
   container. Two things stop it today: the container must be stopped first, and
   only nervus holds the scoped token, so the token can only be used while nervus runs. That is a
   coincidence, not a boundary. Question K.
 - **`local` is the host's own root filesystem** (`/var/lib/vz`, on `pve-root`, Proxmox's default
   layout). The scoped token can fill it with downloads and backups. ADR-0009 decision 6 moved
-  nervus's disk off the thin pool; it did not cover this. Filling the host's root filesystem would
-  not fill nervus's disk, but it would disturb the host nervus runs on. Question K.
+  nervus' disk off the thin pool; it did not cover this. Filling the host's root filesystem would
+  not fill nervus' disk, but it would disturb the host nervus runs on. Question K.
 
 ## Questions
 
@@ -277,7 +277,7 @@ Cloud images go out of date, and a template never runs, so it never updates itse
 
 ### E. How the template is protected from agents
 
-The scoped token holds `VM.Allocate` on every VM but nervus's own, so without protection any client
+The scoped token holds `VM.Allocate` on every VM but nervus' own, so without protection any client
 could destroy or change the template. Context lists what Proxmox's code does.
 
 1. **A role `NervusTemplateUse` with exactly `VM.Audit` and `VM.Clone`, granted on
@@ -289,7 +289,7 @@ could destroy or change the template. Context lists what Proxmox's code does.
 3. `NoAccess` on the template. It stops cloning too.
 4. A pool. Pools only add rights (Context).
 
-*Recommended: 1.* It is ADR-0009's pattern for nervus's own container (an entry on the path, enforced by
+*Recommended: 1.* It is ADR-0009's pattern for nervus' own container (an entry on the path, enforced by
 Proxmox), narrowed from "nothing" to "look and copy". When root destroys a template to retire it,
 Proxmox removes that path's entries with it, so a template id reused later starts unprotected; the
 procedure sets them again, and the verification checks them.
@@ -299,7 +299,7 @@ procedure sets them again, and the verification checks them.
 A clone may live for a minute or for years (Context), so the defaults assume neither.
 
 1. **Small, credential-free, and patched for as long as it lives**, set in the template so a plain
-   clone inherits it, as nervus's defaults: 2 vCPU, 2 GiB memory, a 16 GiB disk, the guest agent,
+   clone inherits it, as nervus' defaults: 2 vCPU, 2 GiB memory, a 16 GiB disk, the guest agent,
    a serial console, Proxmox's cloud-init drive with `ip=dhcp`, `onboot=0`, on the host's default
    bridge (`vmbr0`, settable when the template is built). **No user, password or SSH
    key.** The build makes sure Debian's automatic security updates (`unattended-upgrades`, in the
@@ -351,7 +351,7 @@ network's own egress rules, not here.
    `local-lvm`); Proxmox refuses a
    different storage for a linked clone ("parameter 'storage' not allowed for linked clones").
    Template ids from **9000** by default, clones from Proxmox's next free id.
-   Which client made which clone is in nervus's audit log (the `clone` call and its result);
+   Which client made which clone is in nervus' audit log (the `clone` call and its result);
    Proxmox's own task log shows only `nervus@pve!nervus` for every client. Every agent-made VM
    goes here whatever its lifetime, tagged with what was intended (question I); a production VM
    can be moved to a pool of its own by whoever owns it.
@@ -368,9 +368,9 @@ pool and memory, and none for a separate fixed store (deployment note 0017).
 
 1. **No limit beyond the machine's, with small defaults (F) and a stated expectation** in the
    client instructions: destroy what you make, and don't start more than you need. Running out
-   costs agents' and other VMs, not nervus: nervus's disk is on its own storage (ADR-0009
+   costs agents' and other VMs, not nervus: nervus' disk is on its own storage (ADR-0009
    decision 6). If memory runs out, Linux's out-of-memory killer ends the process using the most,
-   which would be a VM, not nervus's small container; that is general Linux behaviour, from memory, not
+   which would be a VM, not nervus' small container; that is general Linux behaviour, from memory, not
    tested here.
 2. A ceiling counted by nervus, refusing clones past it. That is nervus filtering calls, which
    ADR-0001 s5 rejects, and an agent could still allocate by other API calls.
@@ -393,7 +393,7 @@ pool and memory, and none for a separate fixed store (deployment note 0017).
 *Recommended: 1 now, 2 considered after real use.* An expiry is easy to add later; a sweep that
 destroys the wrong VM is not easy to undo.
 
-### J. Which channel agents use inside a VM, and VMs joining nervus's inventory
+### J. Which channel agents use inside a VM, and VMs joining nervus' inventory
 
 Measured (Context): through the guest agent each command costs one more call than over SSH, output
 comes back uncut up to 256 KiB and is refused beyond it, files move 28 times slower, and there are
@@ -404,8 +404,8 @@ nervus machine.
 
 1. **Both, each for what it is good at.** The guest agent is how every VM starts and how a broken
    one is recovered, and it is enough for a short test. A VM that will do more than a handful of
-   commands, move files, or live is **enrolled into nervus's SSH inventory through the guest
-   agent**: an `agent` account with nervus's public key, and the VM's host key pinned from the
+   commands, move files, or live is **enrolled into nervus' SSH inventory through the guest
+   agent**: an `agent` account with nervus' public key, and the VM's host key pinned from the
    guest agent's answer, never from the network. It is then a host like any other, with `exec`,
    `exec_bg`, `job`, `put`, `get` and `export` at network speed. This lifts ADR-0009 decision 8's
    deferral, which was "without conditions". **How enrollment works is its own ADR, the next one**:
@@ -415,16 +415,16 @@ nervus machine.
    OpenSSH installed and running, and no account that would clash with `agent`.
 2. Guest agent only, as the first draft had it. Every command costs an extra call; files move at
    under 1 MB/s; a production VM is never a first-class nervus host.
-3. SSH only, with nervus's key built into the template. Every clone, a 60-second test included,
-   would carry nervus's key from birth, and nervus would have to know about VMs that live a minute.
+3. SSH only, with nervus' key built into the template. Every clone, a 60-second test included,
+   would carry nervus' key from birth, and nervus would have to know about VMs that live a minute.
 
 *Recommended: 1.* Enrolling costs about three calls; the guest agent costs one extra call per
 command. So enrollment pays for itself after about three commands, before counting files and long
 jobs, and sooner once it is one nervus action. For a short test, the guest agent wins.
 
-### K. The two findings: nervus's own container's `protection`, and `local`
+### K. The two findings: nervus' own container's `protection`, and `local`
 
-1. **Set `protection: 1` on nervus's container in the same root procedure; record the `local` exposure and
+1. **Set `protection: 1` on nervus' container in the same root procedure; record the `local` exposure and
    change nothing there yet.** Protection closes the container restore route by Proxmox's own
    check, rather than by the coincidence that nervus is the token's only user. It does not stop
    starting, stopping or rebooting the container, and the deploy scripts do none of what it blocks (it
@@ -435,11 +435,11 @@ jobs, and sooner once it is one nervus action. For a short test, the guest agent
 3. Act on both now.
 
 *Recommended: 1.* One line in a procedure already being written, against a route that ends at
-nervus's own container.
+nervus' own container.
 
 ### L. Making "clone, use, destroy" easy, and how far to generalise beyond Proxmox
 
-nervus's principle is that it passes requests through to the target's own permission system
+nervus' principle is that it passes requests through to the target's own permission system
 rather than curating operations: ADR-0001 s5 for SSH, ADR-0009 decision 2 for Proxmox, which
 rejected curated `proxmox_*` tools. Other hypervisors have the same pieces, under other names:
 
@@ -499,7 +499,7 @@ host.
 
 1. Any client with the scoped entry in its allowlist can make, use and destroy a VM with no root, no SSH
    into the guest and no new credential: the API call is the whole of it, and every step is in
-   nervus's audit log and Proxmox's task log.
+   nervus' audit log and Proxmox's task log.
 2. **The guest agent is root inside every clone, and the scoped token reaches every clone's
    agent.** Any client can run anything in any other client's clone. That was already true of
    every VM (ADR-0009 consequence 1); clones only make more VMs. It is ADR-0007 decision 10's
@@ -540,15 +540,15 @@ Each step waits for the operator (rule 1).
    step's state read first: fetch the Debian image and check it against Debian's published
    SHA-512; make the seed disc; create the role; build, boot and check the builder VM through
    its agent; clear it; make it the template; set the entry and `protection`; set `protection` on
-   nervus's container (if K1). Nothing here restarts nervus or touches other VMs.~~
+   nervus' container (if K1). Nothing here restarts nervus or touches other VMs.~~
 3. ~~**Verification** (below), through the scoped token, as an agent would.~~ **Steps 2 and 3 done
-   2026-10-15** by procedure 025: the first template, and protection on nervus's container; items 1 to 6 and item
+   2026-10-15** by procedure 025: the first template, and protection on nervus' container; items 1 to 6 and item
    7's first half observed. Found: a clone inherits the template's `protection: 1` and description,
    which the recipe deals with (step 4).
 4. ~~**The recipe** in procedure 005, tested as written.~~ **Done 2026-10-15**: step 6 of
    procedure 005, run as written for an `ephemeral` VM (item 8).
 5. The next session clones the template to measure uploads (CURRENT_STATE, item 2).
-6. **An ADR for enrolling VMs into nervus's inventory** (J1), before or beside uploads, at the
+6. **An ADR for enrolling VMs into nervus' inventory** (J1), before or beside uploads, at the
    operator's choice of order.
 
 ## Verification
@@ -558,7 +558,7 @@ nervus, not asserted:
 
 1. Through the `proxmox` tool (the scoped token, which every client shares): clone the template
    into `agents`, start it, see the agent answer, run `id -u` through the agent and get `0`, and
-   destroy it, with no root, SSH or credential at any step. Each step is in nervus's audit log.
+   destroy it, with no root, SSH or credential at any step. Each step is in nervus' audit log.
    **Observed 2026-10-15** (procedure 025 step 4).
 2. The clone's agent answers again after the clone reboots. (Already seen on procedure 024's
    Debian VM, whose agent is started by the device appearing.) **Observed 2026-10-15** on a clone
@@ -574,15 +574,15 @@ nervus, not asserted:
    permission entry; adding it to a pool; restoring a backup over it through a pool; deleting its
    disk; attaching its disk to another VM. The refusals that cannot be tried without risk if the
    protection were wrong (restore, delete) are tried against a disposable protected test
-   template made for the purpose, not the real one. Each refusal is in nervus's audit log.
+   template made for the purpose, not the real one. Each refusal is in nervus' audit log.
    **Observed 2026-10-15** (procedure 025 step 6), each with the reason predicted. The restore
    through a pool passed the permission check and was stopped by `protection`, as the Context
    says.
 6. A template retired by root leaves a running linked clone of it working. **Observed 2026-10-15**
    on a disposable template (procedure 025 step 7).
-7. If K1: `pct config <nervus's id>` shows `protection: 1`, and the container still stops and
+7. If K1: `pct config <nervus' id>` shows `protection: 1`, and the container still stops and
    starts by the operator's hand. The restore route is accepted on the code reading above, as
-   ADR-0009 accepted the backup of nervus's container it could not safely prove. **First half
+   ADR-0009 accepted the backup of nervus' container it could not safely prove. **First half
    observed 2026-10-15** (procedure 025 step 3); the operator's restart (step 8) not done. **The second half accepted by the operator on
    2026-10-16 on the code reading**: Proxmox checks `protection` on a container only when restoring
    over it or destroying it (`PVE/API2/LXC.pm`), never when starting or stopping it.

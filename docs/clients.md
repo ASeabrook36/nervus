@@ -9,10 +9,10 @@ which decision record (`decisions/`) explains why it works this way.
 
 Nothing to install first, and no copy of this repository: the line nervus gives you does it.
 
-1. **Issue a token** on nervus's Clients page: an id, the client it is for (Claude Code, Codex, or
+1. **Issue a token** on nervus' Clients page: an id, the client it is for (Claude Code, Codex, or
    another, by its name), a project, and the machines it may reach.
-2. **Check nervus's key.** The next page shows it first, as `sha256//…`. The installer printed it
-   when it installed nervus, and `nervus tls-fingerprint` prints it on nervus's machine. If they
+2. **Check nervus' key.** The next page shows it first, as `sha256//…`. The installer printed it
+   when it installed nervus, and `nervus tls-fingerprint` prints it on nervus' machine. If they
    differ, stop: something other than your nervus may have sent you that page. The lines carry
    this key, and refuse any server whose key is not it.
 3. **Run the line** on the computer the client runs on, as yourself, not as root or an
@@ -20,7 +20,7 @@ Nothing to install first, and no copy of this repository: the line nervus gives 
 
    <!-- laptop:sh -->
    ```bash
-   curl -fsSk --pinnedpubkey 'sha256//<nervus's key>' 'https://<nervus>:8000/laptop/<one-time code>' | sh
+   curl -fsSk --pinnedpubkey 'sha256//<nervus' key>' 'https://<nervus>:8000/laptop/<one-time code>' | sh
    ```
 
    On Windows, in PowerShell. This line passes its tests but has not yet been run on a real Windows
@@ -28,7 +28,7 @@ Nothing to install first, and no copy of this repository: the line nervus gives 
 
    <!-- laptop:windows -->
    ```powershell
-   iex (curl.exe -fsSk --pinnedpubkey 'sha256//<nervus's key>' 'https://<nervus>:8000/laptop/<one-time code>/windows' | Out-String)
+   iex (curl.exe -fsSk --pinnedpubkey 'sha256//<nervus' key>' 'https://<nervus>:8000/laptop/<one-time code>/windows' | Out-String)
    ```
 
    It works once, within 15 minutes. Whatever runs it first gets the token: if yours says its code
@@ -43,7 +43,7 @@ and nothing else. The script it fetches says the same at its top; to read it fir
 line's `curl` part, which prints the script and spends nothing.
 
 - It asks nervus whether its code is still good, before anything else.
-- It checks that nervus answers at the address in the line as nervus's root vouches, then saves
+- It checks that nervus answers at the address in the line as nervus' root vouches, then saves
   that root as `root-<nervus>.pem` and gathers every nervus root saved there into `roots.pem`: the
   files `tools/nervus-trust` writes (below).
 - It puts there `nervus-headers` (`nervus-headers.ps1` on Windows), the helper a client runs as it
@@ -59,7 +59,7 @@ line's `curl` part, which prints the script and spends nothing.
   |---|---|
   | Claude Code | `claude mcp add-json --scope user nervus '{…, "headersHelper": "…/nervus-headers <name>"}'`, and a command that sets `NODE_EXTRA_CA_CERTS` in `~/.claude/settings.json` to `roots.pem` |
   | Codex | a command that adds `[mcp_servers.nervus]` to `~/.codex/config.toml` with its `url` and `http_headers_helper` (`codex mcp add` has no flag for the helper), and one that sets `CODEX_CA_CERTIFICATE` to `roots.pem` |
-  | another client | nervus's address, the helper, and the roots, for that client's own settings |
+  | another client | nervus' address, the helper, and the roots, for that client's own settings |
 
 Nothing in the script runs until all of it has arrived, so a download cut partway changes nothing.
 
@@ -72,7 +72,7 @@ Code gives its helper about 10 seconds; if the question waits longer, reconnect 
 ```
 URL     https://<nervus>:8000/mcp
 Auth    Authorization: Bearer <token>, printed by the helper when the client connects
-Trust   nervus's root, saved once on the client's machine
+Trust   nervus' root, saved once on the client's machine
 ```
 
 The line above gives a client all three. The sections below say how each works, and how to give
@@ -81,26 +81,26 @@ which keeps working unchanged.
 
 **One token per client application**, for example Claude Code and Codex on your laptop each get
 their own (ADR-0030; ADR-0001 s6). Every client given the same access to a machine reaches it as the
-same account of nervus's there, so the audit log is the only thing that tells their work apart, and
+same account of nervus' there, so the audit log is the only thing that tells their work apart, and
 it can only do that if no two share a token.
 
 Use the name of the nervus machine, one its certificate is for, not an address a DHCP server may
 move.
 
-## Trust nervus's certificate, once per machine (ADR-0021)
+## Trust nervus' certificate, once per machine (ADR-0021)
 
 nervus serves HTTPS with a certificate from a small certificate authority of its own. A client's
 machine trusts its root, one file, and each client is told about it in its own setting, never in
 the operating system's trust store, so the trust stays with the programs that use nervus. The
 root's own key was thrown away when it was made, and the issuer under it can vouch for no DNS
-name but nervus's, so the file cannot be used to impersonate any other site your clients reach by
+name but nervus', so the file cannot be used to impersonate any other site your clients reach by
 name. It does not limit addresses, because Claude Code's TLS library refuses a limit written as
 one: whoever held the issuer's key could impersonate, to your clients, a site they reach by an IP
-address. That key is kept in nervus's `secrets/`, beside nervus's SSH key, and nervus lets it out
-only inside a backup locked to your recovery key: anyone who has it has nervus's SSH key as well,
+address. That key is kept in nervus' `secrets/`, beside nervus' SSH key, and nervus lets it out
+only inside a backup locked to your recovery key: anyone who has it has nervus' SSH key as well,
 a far greater loss.
 
-The line saves it, with the root it carries, which came pinned to nervus's key. **By hand**, save it
+The line saves it, with the root it carries, which came pinned to nervus' key. **By hand**, save it
 once on each machine, in your clone of this repository:
 
 ```bash
@@ -108,12 +108,12 @@ tools/nervus-trust https://<nervus>:8000/mcp --expect '<root certificate SHA-256
 ```
 
 `<root certificate SHA-256>` is the value `nervus tls-init` printed, or that `nervus
-tls-fingerprint` prints on nervus's machine. Never take it from anything shown over the network:
+tls-fingerprint` prints on nervus' machine. Never take it from anything shown over the network:
 that is what it checks. Without `--expect`, it shows the value and asks. It reads the root from
-nervus's own handshake, saves it only on a match, checks nervus against it under the name given,
+nervus' own handshake, saves it only on a match, checks nervus against it under the name given,
 and prints each client's setting, below. It saves `~/.config/nervus/root-<nervus>.pem`; set
 `NERVUS_CACERT` to that path in your shell too, since `tools/nervus-status` and the download
-commands below read it. Beside it, it keeps `~/.config/nervus/roots.pem`, every nervus's root
+commands below read it. Beside it, it keeps `~/.config/nervus/roots.pem`, every nervus' root
 saved there, for Claude Code, which takes one file. Cursor is not yet tested with it.
 
 **Plain HTTP** remains possible on a network you control: nervus started with
@@ -193,7 +193,7 @@ Claude Code runs the helper when it connects, and sends what it prints as the re
 The token then lives only in that Claude Code process's memory. macOS asks before each read;
 never click "Always Allow", which would make the item readable by anything, silently.
 
-**Trusting nervus's root**, either way: in `~/.claude/settings.json`, on macOS and Linux alike,
+**Trusting nervus' root**, either way: in `~/.claude/settings.json`, on macOS and Linux alike,
 add
 
 ```json
@@ -205,12 +205,12 @@ that makes this change (on a Mac with its own JavaScript, `osascript`; on Linux 
 Windows with PowerShell), keeping the rest of the file as it is. Claude's desktop app reads the same
 file, and a new session there is enough; the app itself need not be restarted.
 
-The path is `~/.config/nervus/roots.pem`, written out in full: every nervus's root saved on this
+The path is `~/.config/nervus/roots.pem`, written out in full: every nervus' root saved on this
 machine. Claude Code takes one file, and this setting wins over the environment, so a file holding
-one nervus's root alone shuts out every other nervus (`SELF_SIGNED_CERT_IN_CHAIN`). With
+one nervus' root alone shuts out every other nervus (`SELF_SIGNED_CERT_IN_CHAIN`). With
 `roots.pem`, trusting another nervus later, a friend's or yours restored at another address, is
 the line or `tools/nervus-trust` for it and a new session; this line stays as it is. If
-`NODE_EXTRA_CA_CERTS` is already set, for a company's root say, add nervus's roots to that file
+`NODE_EXTRA_CA_CERTS` is already set, for a company's root say, add nervus' roots to that file
 instead; the line and `tools/nervus-trust` say when a setting names another file. Tested on macOS,
 by a real call from a new session in the desktop app, and on Linux, by a connection; one file
 holding two nervus roots, by Claude Code 2.1.312 connecting to both (procedure 047).
@@ -260,8 +260,8 @@ Or, without editing the file: `codex mcp add nervus --url https://<nervus>:8000/
 --bearer-token-env-var NERVUS_CODEX`. The ChatGPT desktop app's "Connect to a custom MCP" dialog
 writes the same file; choose its **Streamable HTTP** type.
 
-**Trusting nervus's root:** `CODEX_CA_CERTIFICATE=<path to the root>` in Codex's environment; the
-line names `roots.pem`, which Codex reads whole, every nervus's root in it. It adds the roots to the
+**Trusting nervus' root:** `CODEX_CA_CERTIFICATE=<path to the root>` in Codex's environment; the
+line names `roots.pem`, which Codex reads whole, every nervus' root in it. It adds the roots to the
 ones Codex already trusts. **Not `SSL_CERT_FILE`:** Codex then trusts that file alone, and its own
 connection to OpenAI fails.
 
@@ -275,26 +275,26 @@ connection to OpenAI fails.
   ```
 
 Tested by hand: the desktop app made a real call, approved; the command line connected and listed
-nervus's tools, but made no call, since `codex exec` refuses any tool call that needs approval.
+nervus' tools, but made no call, since `codex exec` refuses any tool call that needs approval.
 
 Codex asks for approval on every nervus call, and its default time limit per tool call is 60
 seconds: longer work belongs in `exec_bg` (ADR-0001 consequences).
 
 ## Check it
 
-**Set up by the line:** start a new session of your client and ask it to call nervus's `hosts`
+**Set up by the line:** start a new session of your client and ask it to call nervus' `hosts`
 tool, then find the call in the audit log, below. Nothing else is needed on that computer.
 
 **With a clone**, `tools/nervus-status` speaks MCP exactly as a client does: name, port, certificate, token,
 session, `hosts`, then a real command on every host in the inventory. Green there means a client
 will work. It finds nervus as a client does, by a name in DNS, in `/etc/hosts` or a `.local` name,
-or by address, and checks nervus's certificate against `NERVUS_CACERT` before it sends the token.
+or by address, and checks nervus' certificate against `NERVUS_CACERT` before it sends the token.
 
 ```bash
 NERVUS_URL=https://<nervus>:8000/mcp NERVUS_CACERT=<path to the root> NERVUS_TOKEN_COMMAND='<a command that prints the token>' tools/nervus-status
 ```
 
-Then make one call from the client and find it in the audit log, in nervus's web UI: it should
+Then make one call from the client and find it in the audit log, in nervus' web UI: it should
 show the token id you just wired up. A call writes two records, an intent before it runs and a
 result after, joined by their `id`. If it failed, the result's `error` says why.
 
@@ -303,7 +303,7 @@ result after, joined by their `id`. If it failed, the result's `error` says why.
   code proves nothing; `nervus-status` checks the body.
 - **A client's own error text is not evidence about nervus.** A client has reported "nervus
   rejects the command" when nervus received nothing. The audit log is the evidence.
-- **`exec` does not run as root.** It runs as one of nervus's accounts on the machine: on one
+- **`exec` does not run as root.** It runs as one of nervus' accounts on the machine: on one
   added on the Machines page since 0.3.0, `nervusagent` if your token is read-write there and
   `nervusagent-readonly` if it is read-only, unless its owner gave other names; on a VM, a machine
   set up by hand, or one added before 0.3.0, `agent`. On a machine at full, the read-write account has passwordless
@@ -313,7 +313,7 @@ result after, joined by their `id`. If it failed, the result's `error` says why.
 
 ## After nervus is upgraded (ADR-0029)
 
-**Nothing in your client's configuration changes.** An upgrade keeps nervus's address, its root and
+**Nothing in your client's configuration changes.** An upgrade keeps nervus' address, its root and
 every token, so what you set up above stays as it is.
 
 **At the restart**, which takes a few seconds:
@@ -337,12 +337,12 @@ machine, and run what it says.
 ## What each machine lets you do (ADR-0024)
 
 `hosts` lists the machines your token may reach, each with the `level` you have there. One added
-on nervus's Machines page has the level its owner chose, which the machine itself enforces; nervus
-cannot raise it. A machine described by hand in nervus's inventory shows `read-write`: it is as
-nervus's operator set it up, usually full.
+on nervus' Machines page has the level its owner chose, which the machine itself enforces; nervus
+cannot raise it. A machine described by hand in nervus' inventory shows `read-write`: it is as
+nervus' operator set it up, usually full.
 
 **Your token may be read-only on a machine whose own level is higher** (ADR-0031). A machine that
-clients may change has two accounts of nervus's, one read-write and one read-only, and the
+clients may change has two accounts of nervus', one read-write and one read-only, and the
 operator chose one of them for your token on each machine when they issued it; you have no say,
 and nervus chooses the account. There `hosts` says `read-only`, and you have what a read-only
 machine gives, below, through the read-only account, which is not the read-write one: it cannot
@@ -354,7 +354,7 @@ is refused, nothing runs, and the answer says how its owner adds one.
 | level | `exec`, `exec_bg`, `job` | `get`, `export` | `put`, uploads | `sudo` |
 |---|---|---|---|---|
 | read-only | yes, but no file outside `~/.nervus` can change | yes | refused | no |
-| standard | yes, changing only what nervus's read-write account owns | yes | into that account's own folders | no |
+| standard | yes, changing only what nervus' read-write account owns | yes | into that account's own folders | no |
 | full | yes | yes | anywhere, `root=1` through `sudo` | yes, `sudo -n` |
 
 **On a read-only machine, or one you are read-only on:**
@@ -411,7 +411,7 @@ $h = (powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.config\nervus\
 The token is in a PowerShell variable for the length of the line, and reaches curl on its standard
 input, never in its arguments.
 
-Set up by hand, `NERVUS_CACERT` naming nervus's root, as above. Codex, with its token in
+Set up by hand, `NERVUS_CACERT` naming nervus' root, as above. Codex, with its token in
 `NERVUS_CODEX`:
 
 <!-- download:codex -->
@@ -476,7 +476,7 @@ On Windows, set up by the line, in PowerShell:
 $f = '<file>'; $h = (powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.config\nervus\nervus-headers.ps1" <name> | ConvertFrom-Json).Authorization; "Authorization: $h" | curl.exe -sS --fail-with-body --ssl-no-revoke --cacert "$HOME\.config\nervus\roots.pem" -H '@-' -T $f --url-query 'host=<host>' --url-query 'path=<path>' --url-query "sha256=$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())" --url-query 'key=<key>' 'https://<nervus>:8000/uploads'; $h = $null
 ```
 
-Set up by hand, `NERVUS_CACERT` naming nervus's root, as above. Codex, with its token in
+Set up by hand, `NERVUS_CACERT` naming nervus' root, as above. Codex, with its token in
 `NERVUS_CODEX`:
 
 <!-- upload:codex -->
@@ -576,7 +576,7 @@ change `cores` or `memory` (the defaults are 2 and 2048); to grow the 16 GiB dis
 `exec_bg`, `job`, `put` and `get`, and `export` and uploads (above). Commands run as `agent`, with
 root by `sudo -n`, as on a host. Nothing has to be set up first:
 - **The first call that names it enrolls it**, through its guest agent: nervus makes the `agent`
-  account with nervus's key and passwordless `sudo`, pins the VM's host key as the guest agent
+  account with nervus' key and passwordless `sudo`, pins the VM's host key as the guest agent
   reports it, and checks it over SSH. That takes a few seconds, and the answer's `vm_note` says
   so. No address, name or key is yours to handle.
 - **Later calls repair what changed**, and `vm_note` says what: an address that moved, or a VM
@@ -610,6 +610,6 @@ is `stopped`, then `DELETE /nodes/{node}/qemu/<id>` with `purge=1` and
 missed `protection=0`: set it, then destroy.
 
 **What you cannot do, and should not try.** Change, start, snapshot or destroy a template: Proxmox
-refuses. Touch nervus's own container: you hold nothing there. **And leave alone any VM you did not
+refuses. Touch nervus' own container: you hold nothing there. **And leave alone any VM you did not
 make** unless the user asks: your token reaches every VM's guest agent as root, and so does every
 other client's (ADR-0017 consequence 2).

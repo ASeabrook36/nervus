@@ -1,11 +1,11 @@
-"""A pipe put where one of nervus's files was is refused by name, and never waited on.
+"""A pipe put where one of nervus' files was is refused by name, and never waited on.
 
-nervus's files sit in folders its own account owns. nervus-ctl reads the same
+nervus' files sit in folders its own account owns. nervus-ctl reads the same
 names as root, and the audit copy's reader as an account of its own. Whoever
 owns a folder can put a named pipe where a file was, and a plain open of a pipe
 waits for a writer that never comes: the off switch's commands stopped
 answering, and so did every page and command that reads the audit log
-(procedures 058 and 060). So nervus's own code opens its files through
+(procedures 058 and 060). So nervus' own code opens its files through
 nervus.plainfile, hands another program the file already read or already open
 instead of its name wherever that program will take it (procedure 062), and
 the last tests here keep it that way."""
@@ -188,7 +188,7 @@ def test_a_pipe_at_nervus_s_ssh_key_is_refused_before_any_connection(tmp_path):
 
 def test_a_pipe_at_known_hosts_is_refused_and_does_not_hold_nervus(tmp_path):
     """The SSH library read known_hosts itself, by name, once a machine had answered with its
-    key: inside nervus's one loop, so a pipe there held every client's call, not this one's."""
+    key: inside nervus' one loop, so a pipe there held every client's call, not this one's."""
     key = _ssh_key(tmp_path / "nervus_ed25519")
     known_hosts = pipe(tmp_path / "known_hosts")
 
@@ -297,13 +297,13 @@ def test_a_missing_file_is_missing_as_it_always_was(tmp_path):
 
 # --- and nothing opens a file any other way --------------------------------------------
 
-# Where nervus's own code still opens a file by pathlib or the built-in open, and why
-# that file is not one nervus's account can put a pipe at.
+# Where nervus' own code still opens a file by pathlib or the built-in open, and why
+# that file is not one nervus' account can put a pipe at.
 NOT_ITS_ACCOUNTS = {
     ("ctl.py", "_effective"): "the unit file and its drop-ins, which are root's",
     ("restore.py", "place"): "the unit's drop-ins, which are root's",
-    ("host_enrollment.py", "enroll_script"): "a file of nervus's own package",
-    ("laptop.py", "_helper"): "the laptop's scripts and helpers, files of nervus's own package (ADR-0032)",
+    ("host_enrollment.py", "enroll_script"): "a file of nervus' own package",
+    ("laptop.py", "_helper"): "the laptop's scripts and helpers, files of nervus' own package (ADR-0032)",
     ("host_enrollment.py", "own_machine_id"): "the system's machine id, which is root's",
 }
 
@@ -332,13 +332,13 @@ def _opens_by_name(module: Path) -> set[tuple[str, str]]:
 
 
 def test_nervus_opens_its_files_no_other_way():
-    """A new read_text() of one of nervus's files would wait on a pipe again. os.open and
+    """A new read_text() of one of nervus' files would wait on a pipe again. os.open and
     a name handed to another program are the two tests below."""
     found = set().union(*(_opens_by_name(module) for module in sorted(SRC.glob("*.py"))))
     assert found == set(NOT_ITS_ACCOUNTS)
 
 
-# Where nervus's own code calls os.open without one of the three flags that cannot wait on a
+# Where nervus' own code calls os.open without one of the three flags that cannot wait on a
 # pipe: O_NONBLOCK (it is opened, then seen not to be a file), O_DIRECTORY (refused at once)
 # and O_EXCL (the name is made new).
 OPENED_OTHERWISE = {
@@ -370,7 +370,7 @@ def test_nervus_s_os_opens_cannot_wait_either():
     assert found == set(OPENED_OTHERWISE)
 
 
-# Where nervus's own code still gives a file's name to another program or library to open.
+# Where nervus' own code still gives a file's name to another program or library to open.
 NAMES_HANDED_ON = {
     ("tls.py", "load"): "the TLS library takes its certificate and key by name only; both are read "
                         "as plain files on the lines before, and only the account that serves "
@@ -433,7 +433,7 @@ def test_a_tool_s_own_reader_refuses_a_pipe_and_reads_a_file(tmp_path, name):
 
 # Where one of those tools, or tools/compare-refusals, still opens a file by pathlib or the built-in open.
 TOOLS_NOT_ITS_ACCOUNTS = {
-    ("compare-refusals", "address"): "nervus's unit file, which is root's",
+    ("compare-refusals", "address"): "nervus' unit file, which is root's",
 }
 
 

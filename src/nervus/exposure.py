@@ -85,7 +85,7 @@ class Exposure:
             return ""
         named = ", ".join(str(a) for a in self.public)
         return (f"nervus listens on {named}, public in form and in no range declared internal: if the internet "
-                f"can reach it, it can reach nervus's sign-in and MCP. Public exposure is not supported "
+                f"can reach it, it can reach nervus' sign-in and MCP. Public exposure is not supported "
                 f"(ADR-0007 decision 4): reach nervus from outside through an overlay network. If this network is "
                 f"not reachable from the internet, declare its range internal at setup.")
 
@@ -138,7 +138,7 @@ def read_interface_addresses(run: Callable[..., subprocess.CompletedProcess] = s
 
 
 def resolve_ipv4(name: str) -> list[str]:
-    """What a bind name means to nervus's web server, which binds a name as
+    """What a bind name means to nervus' web server, which binds a name as
     IPv4 (uvicorn's `Config.bind_socket`)."""
     return [info[4][0] for info in socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_STREAM)]
 

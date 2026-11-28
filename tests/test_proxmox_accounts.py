@@ -96,7 +96,7 @@ elif name == "pct":
         print(f"arch: amd64\nrootfs: fast:{ct}/vm-{ct}-disk-0.raw,size=8G")
     elif args[0] == "exec":
         cmd = rest[1:]
-        ca = state_dir / "nervus_ca_ed25519"  # nervus's CA, in the container
+        ca = state_dir / "nervus_ca_ed25519"  # nervus' CA, in the container
         nervus = cmd[:4] == ["runuser", "-u", "nervus", "--"]  # run as nervus inside the container
         command = cmd[4:] if nervus else cmd
         if command[:1] == ["timeout"]:  # a read given a time: what is timed is what answers
@@ -126,13 +126,13 @@ elif name == "pct":
             pass
         elif command[0] == "stat":
             print("600 nervus")
-        elif nervus:  # nervus's ssh login: user@host is the last but one argument
+        elif nervus:  # nervus' ssh login: user@host is the last but one argument
             user, host = cmd[-2].split("@")
             cert = any(a.startswith("CertificateFile=") for a in cmd)
             with open(os.environ["LOG"], "a") as log:
                 log.write(f"login {user} {host} {'certificate' if cert else 'key alone'}\n")
             if not cert and not os.environ.get("PLAIN_KEY_OPENS"):
-                sys.exit(255)  # the account trusts nervus's CA alone
+                sys.exit(255)  # the account trusts nervus' CA alone
             if user == "agent":
                 print("agent\nroot")
             else:
@@ -194,8 +194,8 @@ def test_it_runs_through_and_uses_only_the_names_it_is_given(host):
     done = run(host, **names)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "done. Nothing reaches these accounts" in done.stdout
-    assert "agent: logs in with a certificate nervus's CA signed, strict host check; 'sudo -n id -un' is root" in done.stdout
-    assert "agent and observer refuse nervus's key without a certificate" in done.stdout
+    assert "agent: logs in with a certificate nervus' CA signed, strict host check; 'sudo -n id -un' is root" in done.stdout
+    assert "agent and observer refuse nervus' key without a certificate" in done.stdout
     calls = log(host)
     assert "useradd" in calls and "-G adm,systemd-journal observer" in calls
     assert "pct config 123" in calls and "pvesm path fast:123/vm-123-disk-0.raw" in calls
@@ -204,7 +204,7 @@ def test_it_runs_through_and_uses_only_the_names_it_is_given(host):
     assert "signed by /opt/nervus/secrets/nervus_ca_ed25519 for observer,agent -5m:+5m" in calls
     sudoers = (tmp / "state" / "root" / "etc" / "sudoers.d" / "agent").read_text()
     assert sudoers == "agent ALL=(ALL) NOPASSWD: ALL\n"
-    # ADR-0025 decision 4: nervus's CA, not its key, as enrollment writes it.
+    # ADR-0025 decision 4: nervus' CA, not its key, as enrollment writes it.
     ca = " ".join((tmp / "state" / "nervus_ca_ed25519.pub").read_text().split()[:2])
     for user in ("observer", "agent"):
         keys = (tmp / "state" / "home" / user / ".ssh" / "authorized_keys").read_text().splitlines()
@@ -232,7 +232,7 @@ def test_a_malformed_fingerprint_is_refused_before_anything(host):
 
 
 @pytest.mark.parametrize("which, why", [
-    ("NERVUS_CA_FP", "nervus's CA in CT 123 is"),
+    ("NERVUS_CA_FP", "nervus' CA in CT 123 is"),
     ("HOST_KEY_FP", "this host's ED25519 host key is"),
 ])
 def test_a_key_that_is_not_the_one_given_stops_it_before_any_account_is_made(host, which, why):
@@ -259,7 +259,7 @@ def test_a_nervus_without_its_ca_stops_it_before_any_account_is_made(host):
 
 def test_inside_nervus_s_container_root_reads_and_writes_nothing_under_its_secrets(host):
     """Procedure 056. install.sh gives nervus /opt/nervus/secrets, so a process running as nervus can put a
-    symbolic link there. Root following one, as its `cp` of nervus's public key did, would copy a file only
+    symbolic link there. Root following one, as its `cp` of nervus' public key did, would copy a file only
     root can read into a folder then handed to nervus; `pct pull` and `pct push` run as root and are not
     used on those paths either. Every command naming them runs as nervus, so a link there reaches only what
     nervus could reach already."""
@@ -268,26 +268,26 @@ def test_inside_nervus_s_container_root_reads_and_writes_nothing_under_its_secre
     calls = log(host).splitlines()
     assert not [c for c in calls if c.startswith(("pct pull", "pct push"))]
     named = [c for c in calls if c.startswith("pct exec") and "/opt/nervus/secrets" in c]
-    assert len(named) >= 6, named  # the CA, nervus's key, and known_hosts read, written and checked
+    assert len(named) >= 6, named  # the CA, nervus' key, and known_hosts read, written and checked
     for call in named:
         command = call.split(" -- ", 1)[1]
         if command.startswith("runuser -u nervus -- "):
             continue
-        assert command.startswith("sh -c "), call  # root's own shell: each step naming the secrets is nervus's
+        assert command.startswith("sh -c "), call  # root's own shell: each step naming the secrets is nervus'
         for step in command[len("sh -c "):].split("&&"):
             if "/opt/nervus/secrets" in step:
                 assert step.strip().startswith("runuser -u nervus -- "), call
 
 
 def test_an_account_that_lets_nervus_key_in_alone_stops_it(host):
-    """The check after: nervus's key without a certificate must be refused,
+    """The check after: nervus' key without a certificate must be refused,
     or the line written is not the CA's alone."""
     done = run(host, **host[1], PLAIN_KEY_OPENS="1")
-    assert done.returncode != 0 and "agent let nervus's key in without a certificate" in done.stdout
+    assert done.returncode != 0 and "agent let nervus' key in without a certificate" in done.stdout
 
 
 def test_every_file_nervus_opens_for_it_is_given_a_time(host):
-    """nervus's account owns the folder its key, its CA and its known_hosts are in, and can put a
+    """nervus' account owns the folder its key, its CA and its known_hosts are in, and can put a
     pipe where any of them was. A plain cat, ssh-keygen or ssh waits on one for ever, and this
     script with it (procedure 062). So nervus runs nothing here that opens one of those names
     but under `timeout`; what else it runs opens none: a look (test, stat), and the write, which

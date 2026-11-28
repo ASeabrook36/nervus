@@ -46,7 +46,7 @@ async def test_put_creates_file_with_exact_bytes(ssh_server, tmp_path):
 
 
 # --- transfer paths are confined to the transfer directory -----------------
-# Before this, put() read any path on nervus's own filesystem and sent it to a
+# Before this, put() read any path on nervus' own filesystem and sent it to a
 # host, which made the fleet private key and the token file exfiltrable by any
 # authenticated client (ADR-0001 s2: "No agent ever holds an SSH key"). get()
 # was the mirror image -- an arbitrary write, with the audit log the one path

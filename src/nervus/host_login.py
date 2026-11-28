@@ -22,12 +22,12 @@ What it holds to:
   text that reaches a step line, the tail of output, an outcome, the code's
   record, the audit log or standard error has it replaced by `<password>`
   first, in case the machine echoes it. A line is read in pieces of bounded
-  size, so a machine cannot fill nervus's memory with one.
+  size, so a machine cannot fill nervus' memory with one.
 - **Whatever `sudo` leaves unread on standard input reaches nothing the
   script runs.** The script runs with its standard input from `/dev/null`.
 - **The code works for nothing once a run ends, however it ends**: after an
-  enrollment, a refusal, a timeout, or a failure of nervus's own.
-- **The code is not in nervus's journal while it works.** asyncssh logs every
+  enrollment, a refusal, a timeout, or a failure of nervus' own.
+- **The code is not in nervus' journal while it works.** asyncssh logs every
   command a connection runs, and the command nervus runs on the machine holds
   the code in its URL; nervus writes `/enroll/<code>` in its place there, as
   in its request log (found by procedure 041).
@@ -92,11 +92,11 @@ def key_file(host_key: str) -> str:
     return f"/etc/ssh/ssh_host_{stem}_key.pub"
 
 
-NO_CURL = ("nervus enrollment: this machine has no curl, which fetches nervus's script, and no apt-get to install "
+NO_CURL = ("nervus enrollment: this machine has no curl, which fetches nervus' script, and no apt-get to install "
            "it with: install curl, then add the machine again. Nothing here was changed")
-NO_CURL_INSTALLED = ("nervus enrollment: apt-get could not install curl, which fetches nervus's script: install it, "
+NO_CURL_INSTALLED = ("nervus enrollment: apt-get could not install curl, which fetches nervus' script: install it, "
                      "then add the machine again")
-# A machine without curl is given it first (ADR-0026 question 10), as nervus's script gives it tmux: by
+# A machine without curl is given it first (ADR-0026 question 10), as nervus' script gives it tmux: by
 # apt-get, the package lists first, nothing asked, said in a step line; nothing of standard input reaches
 # apt-get. Without apt-get nothing is changed, and it says what is missing. Before, the fetch below failed
 # as an unreachable nervus does, and the owner was told that.
@@ -212,7 +212,7 @@ async def _lines(reader, keep: int) -> AsyncIterator[str]:
 
 
 class LoginEnrollment:
-    """What nervus's page uses to add a machine by an admin login: the host key
+    """What nervus' page uses to add a machine by an admin login: the host key
     to show, and a run that logs in and enrolls. `locked` is read at each run.
     Runs go on whether or not anyone watches the page."""
 
@@ -233,9 +233,9 @@ class LoginEnrollment:
             key = await asyncio.wait_for(asyncssh.get_server_host_key(
                 address, self.port, config=None, server_host_key_algs=list(HOST_KEY_ALGS)), self.connect_seconds)
         except socket.gaierror:
-            raise LoginRefused(f"nervus's machine cannot find {address}: its DNS does not know that name. Give the "
+            raise LoginRefused(f"nervus' machine cannot find {address}: its DNS does not know that name. Give the "
                                f"machine's address, or, for a .local name, install avahi-daemon and libnss-mdns on "
-                               f"nervus's machine.") from None
+                               f"nervus' machine.") from None
         except ConnectionRefusedError:
             raise LoginRefused(f"nothing answers SSH at {address}, port {self.port}: is its SSH server "
                                f"running?") from None
@@ -291,7 +291,7 @@ class LoginEnrollment:
         except TimeoutError:
             if limit.expired():
                 outcome = (f"did not finish within {int(self.run_seconds // 60)} minutes. nervus stopped waiting, and "
-                           f"the code no longer works, so if the script still reaches nervus it takes nervus's key "
+                           f"the code no longer works, so if the script still reaches nervus it takes nervus' key "
                            f"off again")
             else:
                 outcome = "nervus failed (TimeoutError)"
@@ -370,7 +370,7 @@ class LoginEnrollment:
         self._step(run, f"logged in as {login}", scrub)
 
         root = await self._become_root(conn, login, password, scrub, run)
-        self._step(run, f"running nervus's enrollment script for {run.level} as root; the machine fetches it from "
+        self._step(run, f"running nervus' enrollment script for {run.level} as root; the machine fetches it from "
                         f"{shown}", scrub)
         await self._script(conn, run, state, tail, scrub, command=login_command(root_script, sudo=not root),
                            password=password, sudo=not root)

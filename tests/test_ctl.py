@@ -296,7 +296,7 @@ async def test_an_unreadable_switches_file_is_left_for_the_operator(service):
     ("audit_log", ("unlock", "--all"), "is a pipe, not a file"),
 ])
 async def test_a_pipe_where_a_file_belongs_is_said_and_never_waited_on(service, piece, argv, said):
-    """nervus's account owns the folders these files are in, and can put a pipe at
+    """nervus' account owns the folders these files are in, and can put a pipe at
     any of their names. A plain open waited on it for good, so the off switch's own
     commands sat there saying nothing (procedure 060)."""
     path = getattr(service[0], piece)
@@ -313,7 +313,7 @@ async def test_a_pipe_where_a_file_belongs_is_said_and_never_waited_on(service, 
 
 
 def test_nervus_ctl_locks_a_client_of_a_running_nervus(tmp_path):
-    """End to end: nervus-ctl, reading a unit with nervus's real arguments,
+    """End to end: nervus-ctl, reading a unit with nervus' real arguments,
     switches off a client of a running nervus, which refuses its next call."""
     sys.path.insert(0, str(Path(__file__).parent))
     from test_main import INIT, MCP_HEADERS, TOKEN, _Nervus, _jsonrpc, _post
@@ -398,7 +398,7 @@ def test_the_unit_gives_the_database_the_ui_and_the_account(ui):
     svc = ctl.read_unit(unit)
     assert svc.database == database.path
     assert svc.ui_url == "https://nervus.example:8443"
-    assert svc.tls_cert == root / "secrets" / "tls.crt"  # nervus's own: the UI's even on plain-HTTP MCP
+    assert svc.tls_cert == root / "secrets" / "tls.crt"  # nervus' own: the UI's even on plain-HTTP MCP
     assert svc.user == "nervus"
 
 
@@ -563,7 +563,7 @@ def test_as_root_the_database_is_changed_as_the_units_account(ui, monkeypatch):
 
 @pytest.fixture
 def issued(service, monkeypatch):
-    """The installation above with nervus's database made and one token issued
+    """The installation above with nervus' database made and one token issued
     in it, as the UI would. nervus-ctl, run as the test's own user, reads it."""
     svc, unit, server = service
     database = Database(svc.database)
@@ -623,12 +623,12 @@ async def test_nervus_ctl_waits_for_the_ui_and_keeps_its_change(service):
     assert load_switches(svc.switches).disabled == {"t1", "t2"}
 
 
-# --- the audit log, written as nervus's account (procedure 035) -------------------------
+# --- the audit log, written as nervus' account (procedure 035) -------------------------
 
 
 @pytest.fixture
 def as_root(monkeypatch):
-    """nervus-ctl as root, on a machine where nervus's unit names the account
+    """nervus-ctl as root, on a machine where nervus' unit names the account
     `nervus`: every child it runs is asked to be that account (recorded, not
     applied: only root can change account). Any audit record written in
     nervus-ctl's own process, which as root would be root's, fails the test."""
@@ -662,7 +662,7 @@ def _operator_actions(audit_log):
 
 def test_as_root_a_sign_in_and_sign_out_are_audited_as_the_units_account(ui, as_root):
     """Found by procedure 035: on a fresh install the installer's
-    `nervus-ctl signin`, as root, was the first thing to write nervus's audit
+    `nervus-ctl signin`, as root, was the first thing to write nervus' audit
     log, so root made the file and nervus could write nothing after it."""
     _, unit, _ = ui
     svc = ctl.read_unit(unit)
@@ -694,7 +694,7 @@ async def test_status_shows_the_tier_chosen_at_setup(issued):
     assert rc == 0 and "tier: not chosen yet; choose it on the web UI's setup page" in out
     FirstRun(Database(svc.database)).choose_tier(2, by="operator")
     rc, out = await _ctl(issued, "status")
-    assert rc == 0 and "tier: Tier 2: your everyday computer, nervus's own account" in out
+    assert rc == 0 and "tier: Tier 2: your everyday computer, nervus' own account" in out
 
 
 @needs_tmux
@@ -764,7 +764,7 @@ async def test_an_upgrade_record_names_two_releases_or_records_nothing(ui, was, 
 
 
 def test_as_root_an_upgrade_record_is_written_as_the_units_account(ui, as_root):
-    # install.sh runs it as root, so its child, which writes the record, must be nervus's account.
+    # install.sh runs it as root, so its child, which writes the record, must be nervus' account.
     _, unit, _ = ui
     svc = ctl.read_unit(unit)
     assert ctl.upgrade_record(svc, "begin", WAS, NOW, None, io.StringIO()) == 0
@@ -773,7 +773,7 @@ def test_as_root_an_upgrade_record_is_written_as_the_units_account(ui, as_root):
 
 
 def test_as_root_a_backup_is_kept_as_the_units_account(ui, as_root, tmp_path):
-    # install.sh runs it as root: the second name is made in a folder of nervus's, so by nervus's account.
+    # install.sh runs it as root: the second name is made in a folder of nervus', so by nervus' account.
     from nervus.backup import backup_name, kept_name
     _, unit, _ = ui
     svc = ctl.read_unit(unit)
@@ -838,7 +838,7 @@ def _pinned_key(server) -> str:
 
 @pytest.fixture
 def elsewhere(service):
-    """The installation above, its one reachable machine taken out of hosts.yaml, and nervus's database
+    """The installation above, its one reachable machine taken out of hosts.yaml, and nervus' database
     made: each test then adds that machine to the database, as the UI or a call by vmid would."""
     svc, unit, server = service
     (svc.hosts).write_text(
@@ -957,7 +957,7 @@ async def test_nervus_ctl_lists_and_stops_jobs_under_a_machine_s_read_only_accou
     async def as_chosen(**kwargs):
         route = certs.route()
         seen.append((kwargs["username"], route.readonly if route else None, certs.current().run_id))
-        # The test's server trusts nervus's plain key alone: log in with it, as the account chosen.
+        # The test's server trusts nervus' plain key alone: log in with it, as the account chosen.
         certs.current().route = None
         return await real(**{**kwargs, "authority": None})
 

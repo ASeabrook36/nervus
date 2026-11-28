@@ -17,7 +17,7 @@ What it holds to:
   a code a day past its expiry is dropped.
 - **The address may be left blank**: the machine is then reached at the
   address its report came from (ADR-0024 decision 4a).
-- **A code made from nervus's page keeps the account it logs in as and the
+- **A code made from nervus' page keeps the account it logs in as and the
   host key that answered, never a password** (ADR-0026 question 4). Both or
   neither, the account a name and the key exactly one key; they go when the
   code does.
@@ -102,7 +102,7 @@ def _accounts(level: str, readwrite: str | None, readonly: str | None, off) -> C
 
 @dataclass(frozen=True)
 class CodeLogin:
-    """What a code made from nervus's page logs in with: the account, and the
+    """What a code made from nervus' page logs in with: the account, and the
     one host key, as `host_keys` keeps it, the login is pinned to. Not the
     password, which nervus holds for one enrollment and writes nowhere."""
     login: str
@@ -146,10 +146,10 @@ class EnrollmentCodes:
              host_key: str | None = None, readwrite: str | None = None, readonly: str | None = None,
              off: Iterable[str] = ()) -> tuple[str, EnrollmentCode]:
         """A new code for this machine: its value, which exists only in what
-        the caller shows, and its record. A code made from nervus's page also
+        the caller shows, and its record. A code made from nervus' page also
         takes the account it logs in as and the host key that answered
         (ADR-0026), both or neither; and every code, the accounts its script
-        makes (ADR-0031), nervus's names unless others are given. Raises
+        makes (ADR-0031), nervus' names unless others are given. Raises
         HostRefused."""
         name, address, level = check(name, address, level, reserved)
         made_with = _login_and_key(login, host_key)

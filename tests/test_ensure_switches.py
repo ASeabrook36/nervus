@@ -153,7 +153,7 @@ def test_a_missing_folder_is_made_for_the_owner_only(tmp_path):
 
 
 def test_a_new_copy_swapped_for_a_link_is_not_chmodded_or_linked_through(tmp_path, monkeypatch):
-    # As nervus-ctl's writer: the folder is nervus's account's, the deploy runs this as root.
+    # As nervus-ctl's writer: the folder is nervus' account's, the deploy runs this as root.
     import os
     module = _module()
     path = tmp_path / "state" / "switches.yaml"
@@ -183,7 +183,7 @@ def _run_within(seconds, *args):
 
 @pytest.mark.parametrize("check", [[], ["--check"]])
 def test_a_pipe_at_the_off_switch_stops_the_deploy_and_is_not_waited_on(tmp_path, check):
-    """nervus's account owns the folder and can put a pipe where the file was. A deploy and an
+    """nervus' account owns the folder and can put a pipe where the file was. A deploy and an
     upgrade both run this as root before anything else; a plain read waited there for ever."""
     path = tmp_path / "switches.yaml"
     os.mkfifo(path)

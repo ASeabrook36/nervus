@@ -1,6 +1,6 @@
 """The enrollment route (ADR-0024 step 3, decisions 2 and 6): GET /enroll/<code>
 serves the script for the code's machine and level; POST takes the machine's
-host keys and machine id back, refuses full access to nervus's own machine,
+host keys and machine id back, refuses full access to nervus' own machine,
 logs in as agent with only those keys pinned, checks the level, and only then
 adds the machine. Plain HTTP and lockdown enroll nothing.
 
@@ -8,7 +8,7 @@ A real SSH server on loopback plays the machine, its commands run by a real
 shell whose `id` and `sudo` are stood in for, so each level can be played.
 Real curl, against a real HTTPS server, shows the pin holds with `-k`.
 
-A code made from nervus's page (ADR-0026 step 2) also keeps the host key that
+A code made from nervus' page (ADR-0026 step 2) also keeps the host key that
 answered its login; a report whose own host keys do not include it is refused
 before any SSH."""
 
@@ -114,7 +114,7 @@ class World:
         return value, code
 
     def make_with_login(self, key=None, level="standard", name="web", address="127.0.0.1", login="alice"):
-        """A code as nervus's page makes it: with the account it logs in as and the host key that answered
+        """A code as nervus' page makes it: with the account it logs in as and the host key that answered
         (by default, the one the test machine's SSH server has)."""
         return self.codes.make(name=name, address=address, level=level, made_by="operator", login=login,
                                host_key=self.host_key if key is None else key)
@@ -202,7 +202,7 @@ async def test_a_report_is_checked_over_ssh_with_its_keys_pinned_then_enrolled(w
     answer = await world.post(value)
     assert answer.status_code == 200, answer.text
     assert answer.text == ("nervus: web is enrolled, standard. Its read-only account is nervusagent-readonly; "
-                           "its read-write account is nervusagent. In nervus's page, give a token this machine "
+                           "its read-write account is nervusagent. In nervus' page, give a token this machine "
                            "to let a client use it.\n")
     row = world.store.get("web")
     assert (row.address, row.level, row.machine_id, row.enrolled_by) == ("127.0.0.1", "standard", MACHINE,
@@ -457,7 +457,7 @@ def test_key_pin_is_the_key_fingerprint_as_curl_takes_it(tmp_path):
 
 @pytest.fixture
 def https(tmp_path):
-    """A real HTTPS server with a certificate no machine trusts, as nervus's is
+    """A real HTTPS server with a certificate no machine trusts, as nervus' is
     to a machine that has never seen it."""
     generate_self_signed(tmp_path / "c.pem", tmp_path / "k.pem", ["127.0.0.1"])
 

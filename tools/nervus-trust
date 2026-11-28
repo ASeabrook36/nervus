@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# nervus-trust -- save nervus's root on this machine, once, after comparing its fingerprint.
+# nervus-trust -- save nervus' root on this machine, once, after comparing its fingerprint.
 #
-# nervus's TLS certificate comes from a small certificate authority of its own (ADR-0021):
+# nervus' TLS certificate comes from a small certificate authority of its own (ADR-0021):
 # a client trusts nervus by trusting that authority's root, one file. This reads the root
-# from nervus's own TLS handshake, prints its SHA-256, and saves it only when that matches
-# the value `nervus tls-init` printed, or `nervus tls-fingerprint` prints on nervus's machine.
+# from nervus' own TLS handshake, prints its SHA-256, and saves it only when that matches
+# the value `nervus tls-init` printed, or `nervus tls-fingerprint` prints on nervus' machine.
 #
 # The read is unchecked on purpose: there is nothing on this machine yet to check it
 # against. The comparison is the check -- trust on first use, as with an SSH host key -- and
 # then nervus is checked against the root, with checking on, under the name given, before
-# anything is saved. It prints the setting each client needs, and changes nothing else.
+# anything is saved. It prints the setting each client needs, and the command that makes this
+# account's browsers trust the root too, for nervus' web page and its passkeys (ADR-0033
+# question 1), with the command that undoes it; it runs neither, and changes nothing else.
 #
 # Claude Code takes one file of roots, and the one ~/.claude/settings.json names wins over the
-# environment. So beside each nervus's own root it keeps ~/.config/nervus/roots.pem, every root
+# environment. So beside each nervus' own root it keeps ~/.config/nervus/roots.pem, every root
 # saved there, and Claude Code is told that file: a second nervus (a friend's, or one restored at
 # another address) then needs this script again and a new session, not a new setting
 # (procedure 047, finding 1).
@@ -46,7 +48,7 @@ done
 [ -n "$URL" ] || usage
 case "$URL" in
   https://*) rest=${URL#https://} ;;
-  *) echo "nervus-trust: give nervus's https:// address, not $URL: a root is only for HTTPS" >&2; exit 2 ;;
+  *) echo "nervus-trust: give nervus' https:// address, not $URL: a root is only for HTTPS" >&2; exit 2 ;;
 esac
 host_port=${rest%%/*}
 case "$host_port" in
@@ -102,12 +104,12 @@ fi
 # 2. The comparison, which is the check.
 fp=$(openssl x509 -in "$root" -noout -fingerprint -sha256 | sed 's/^.*=//' | tr 'a-f' 'A-F')
 echo
-echo "nervus's root, as $host presented it:"
+echo "nervus' root, as $host presented it:"
 echo
 echo "  root certificate SHA-256 $fp"
 echo
 echo "Compare it with the value 'nervus tls-init' printed, or that 'nervus tls-fingerprint' prints"
-echo "on nervus's machine. Not with anything shown over the network: that is what is being checked."
+echo "on nervus' machine. Not with anything shown over the network: that is what is being checked."
 echo
 norm() { printf '%s' "$1" | tr -d ': ' | tr 'a-f' 'A-F'; }
 if [ -n "$EXPECT" ]; then
@@ -141,7 +143,7 @@ fi
 if [ "${have:-}" != "$fp" ]; then
   mkdir -p "$(dirname "$OUT")" || fail "cannot make $(dirname "$OUT")"
   cp "$root" "$OUT.new" && chmod 0644 "$OUT.new" && mv "$OUT.new" "$OUT" || fail "cannot write $OUT"
-  echo "Saved nervus's root at $OUT."
+  echo "Saved nervus' root at $OUT."
 fi
 
 # 5. Every root saved here, in the one file Claude Code is told, made again each time: a root
@@ -157,7 +159,8 @@ if [ -n "$BUNDLE" ]; then
   CLAUDE_FILE=$BUNDLE
 fi
 
-# 6. What each client needs: its own setting, never the system's trust store (ADR-0021 F1).
+# 6. What each client needs: its own setting, never the system's trust store (ADR-0021 F1). The
+#    browsers, which have no setting of their own, come after (step 7).
 echo
 echo "Tell each client on this machine, then restart it:"
 echo
@@ -177,8 +180,43 @@ elif [ -n "${NODE_EXTRA_CA_CERTS:-}" ]; then
 fi
 if [ -n "$named" ] && [ "$named" != "$CLAUDE_FILE" ]; then
   case "$named" in
-    "$folder"/root-*.pem) instead="set it to $CLAUDE_FILE" ;;  # one nervus's root: never add others to it
-    *) instead="set it to $CLAUDE_FILE, or, if that file holds a root you need besides nervus's (a company's, say), add nervus's to it: cat '$CLAUDE_FILE' >> '$named'" ;;
+    "$folder"/root-*.pem) instead="set it to $CLAUDE_FILE" ;;  # one nervus' root: never add others to it
+    *) instead="set it to $CLAUDE_FILE, or, if that file holds a root you need besides nervus' (a company's, say), add nervus' to it: cat '$CLAUDE_FILE' >> '$named'" ;;
   esac
   warn "$where: Claude Code reads one file, and trusts what it holds and nothing more. To reach this nervus, $instead"
+fi
+
+# 7. The browsers' trust, for nervus' web page and its passkeys (ADR-0033 question 1, amending
+#    ADR-0021 F1 for browsers alone): this account's own store, printed, never run, with its undo.
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+echo
+echo "To sign in to nervus' web page with a passkey, your browsers must trust this root too: a browser"
+echo "turns passkeys off on a page whose certificate it does not trust."
+if [ "$(uname -s)" = Darwin ]; then
+  login=$HOME/Library/Keychains/login.keychain-db
+  sha1=$(openssl x509 -in "$OUT" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'a-f' 'A-F')
+  echo "This trusts it for websites, for your account alone; macOS asks for your password:"
+  echo
+  echo "  security add-trusted-cert -r trustRoot -p ssl -k $(q "$login") $(q "$OUT")"
+  echo
+  echo "Then quit your browser and open it again: Safari, Chrome and Edge open nervus' web page with no"
+  echo "certificate page first. Firefox may keep its own list: if it still stops at one, in its Settings,"
+  echo "Privacy & Security, View Certificates, Authorities, import $OUT, trusted to identify websites."
+  echo "Every program you run will then trust nervus' authority, which can vouch only for nervus' own names"
+  echo "and for sites reached by a bare address. To undo it:"
+  echo
+  echo "  security remove-trusted-cert $(q "$OUT") && security delete-certificate -Z $sha1 $(q "$login")"
+else
+  nss=$HOME/.pki/nssdb
+  echo "Chrome and Chromium read your own certificate database; this needs certutil, from NSS's tools"
+  echo "(the package libnss3-tools or nss-tools):"
+  echo
+  echo "  install -d -m 700 $(q "$nss") && { [ -f $(q "$nss/cert9.db") ] || certutil -d $(q "sql:$nss") -N --empty-password; } && certutil -d $(q "sql:$nss") -A -t C,, -n $(q "nervus $host") -i $(q "$OUT")"
+  echo
+  echo "Then quit your browser and open it again. Firefox keeps its own list: in its Settings, Privacy &"
+  echo "Security, View Certificates, Authorities, import $OUT, trusted to identify websites."
+  echo "Every program that reads that database will then trust nervus' authority, which can vouch only for"
+  echo "nervus' own names and for sites reached by a bare address. To undo it:"
+  echo
+  echo "  certutil -d $(q "sql:$nss") -D -n $(q "nervus $host")"
 fi

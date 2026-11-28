@@ -170,7 +170,7 @@ class BearerAuthMiddleware:
         audit: Any = None,
     ):
         """`switches_path` is the off switch (ADR-0003, nervus.switches),
-        re-read on every request. nervus's entrypoint always passes one;
+        re-read on every request. nervus' entrypoint always passes one;
         None, which skips the check, is for tests of other things."""
         self._tokens = tokens
         self._switches_path = switches_path

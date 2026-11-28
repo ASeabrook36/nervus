@@ -8,10 +8,10 @@
 
 TREE is this repository's top folder unless given.
 
-pyproject.toml names nervus's own libraries, each at one exact version. What those need in turn was
+pyproject.toml names nervus' own libraries, each at one exact version. What those need in turn was
 whatever the package index offered on the day of an install, so two installs of one release could
 differ, and a friend could install a set no test ran on. requirements.lock names every library an
-install fetches: nervus's own, what they need in turn, and what builds nervus's package
+install fetches: nervus' own, what they need in turn, and what builds nervus' package
 ([build-system] requires), each at one exact version, with the SHA-256 of each of its files. The
 installer installs from it with pip's hash-checking mode, so an install is the set the release's
 tests ran, and a file that differs from the one named stops it.
@@ -28,7 +28,7 @@ it replaces the lock that was there.
 --check needs nothing beyond Python's standard library: install.sh runs it with the machine's own
 Python before it changes anything, and the export and the tests run it too. It holds that:
 - the lock says it was made for the release pyproject.toml names;
-- each library pyproject.toml names, and what builds nervus's package, is one exact version there,
+- each library pyproject.toml names, and what builds nervus' package, is one exact version there,
   and the lock holds that version of it;
 - every line of the lock is a library at one exact version, and each has a hash.
 
@@ -71,7 +71,7 @@ def name_of(library: str) -> str:
 
 
 def named(tree: Path) -> tuple[str, list[tuple[str, str, str]], str]:
-    """From pyproject.toml: the release's number; each library it names, and what builds nervus's
+    """From pyproject.toml: the release's number; each library it names, and what builds nervus'
     package, as (name, version, as written); and the oldest Python it takes."""
     try:
         project = tomllib.loads((tree / "pyproject.toml").read_text(encoding="utf-8"))

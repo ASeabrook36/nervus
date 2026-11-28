@@ -24,7 +24,7 @@ def _ssh_key(path: Path) -> Path:
 
 
 def _issuer(folder: Path) -> Path:
-    """nervus's own TLS authority, as `nervus tls-init` makes it; its issuer's key."""
+    """nervus' own TLS authority, as `nervus tls-init` makes it; its issuer's key."""
     folder.mkdir(exist_ok=True)
     generate_own_authority(folder / "tls.crt", folder / "tls.key", ["nervus.example"])
     return issuer_key_path(folder / "tls.key")
@@ -76,26 +76,26 @@ def test_a_start_with_the_same_keys_starts_and_writes_nothing(nervus):
 
 
 @pytest.mark.parametrize("role, words", [
-    ("ssh_ca_key", "nervus's SSH certificate authority key"),
-    ("ssh_key", "nervus's SSH key"),
+    ("ssh_ca_key", "nervus' SSH certificate authority key"),
+    ("ssh_key", "nervus' SSH key"),
 ])
 def test_an_ssh_key_not_the_databases_refuses_the_start_naming_it(nervus, role, words):
     nervus.start()
     other = _ssh_key(nervus.tmp / "other")
-    with pytest.raises(IdentityRefused, match=f"{words} .* is not the one nervus's database was made with") as refused:
+    with pytest.raises(IdentityRefused, match=f"{words} .* is not the one nervus' database was made with") as refused:
         nervus.start(**{role: other})
     assert "nervus-ctl restore" in str(refused.value)
 
 
 def test_a_tls_issuer_not_the_databases_refuses_the_start(nervus):
     nervus.start()
-    with pytest.raises(IdentityRefused, match="nervus's TLS issuer key .* is not the one"):
+    with pytest.raises(IdentityRefused, match="nervus' TLS issuer key .* is not the one"):
         nervus.start(tls_issuer=_issuer(nervus.tmp / "other-tls"))
 
 
 def test_a_tls_issuer_missing_where_one_was_recorded_refuses_the_start(nervus):
     nervus.start()
-    with pytest.raises(IdentityRefused, match="nervus's TLS issuer key is missing, but nervus's database was made with one"):
+    with pytest.raises(IdentityRefused, match="nervus' TLS issuer key is missing, but nervus' database was made with one"):
         nervus.start(tls_issuer=None)
 
 

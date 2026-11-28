@@ -57,7 +57,7 @@ it is evidence: rule 2 says to read a machine before acting, and the ADRs record
 
 1. **A decision record records a decision.** It names no machine, address, hardware or network
    of the operator's. Where evidence matters, it says what testing showed, in general terms.
-2. **Numbers are nervus's assessed defaults**, stated as such, not as fitted to a machine.
+2. **Numbers are nervus' assessed defaults**, stated as such, not as fitted to a machine.
    Making them configurable is left to a future release, and the ADR says so.
 3. **Records about operating this instance are the deployment record**, not ADRs. ADR-0002 and
    ADR-0004 move there.
@@ -181,7 +181,7 @@ replace a unit's command line but not add to it.
 
 ### E. Defaults
 
-1. **Each number stays a named constant in the code, and its ADR states it as nervus's default,
+1. **Each number stays a named constant in the code, and its ADR states it as nervus' default,
    with the reasoning for that value.** "Configurable in a future release" is said once per
    ADR. Set by the operator.
 2. Make them configurable now.

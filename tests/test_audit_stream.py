@@ -120,7 +120,7 @@ def test_an_unreadable_log_is_an_error_not_a_traceback(tmp_path):
 
 @pytest.mark.parametrize("what", ["pipe", "folder"])
 def test_what_is_not_a_file_at_the_logs_name_is_said_and_never_waited_on(tmp_path, what):
-    """nervus's account owns the log's folder and can put either there. Waiting on
+    """nervus' account owns the log's folder and can put either there. Waiting on
     a pipe held the copy's machine's connection open with nothing said, and a
     folder ended in a traceback it reads as "not reachable": either way the copy
     stopped growing and no alarm was raised. An ERR line raises it."""

@@ -340,7 +340,7 @@ def _vm_upload(store, dest, data=DATA, key="v1", **options):
 
 
 def _serve_nervus(store, tmp_path, **tls):
-    """nervus's MCP app, with the pull route, under uvicorn on loopback; over
+    """nervus' MCP app, with the pull route, under uvicorn on loopback; over
     HTTPS when given uvicorn's ssl_certfile and ssl_keyfile."""
     audit = AuditLog(path=tmp_path / "audit.jsonl")
     settings = Settings(hosts={}, tokens_path=tmp_path / "t", known_hosts_path=tmp_path / "k",
@@ -371,7 +371,7 @@ def nervus(store, tmp_path):
 
 @pytest.fixture
 def nervus_tls(store, tmp_path):
-    """The same over HTTPS, as ADR-0021 serves it: a certificate under nervus's
+    """The same over HTTPS, as ADR-0021 serves it: a certificate under nervus'
     own authority, naming the address the VM is given (ADR-0022 8a). Yields
     the address, the audit log, and the root's file."""
     cert, key = tmp_path / "tls" / "tls.crt", tmp_path / "tls" / "tls.key"
@@ -425,7 +425,7 @@ async def test_the_secret_reaches_the_vm_on_standard_input_only(store, nervus, t
 @curl
 async def test_a_vm_fetches_its_upload_from_an_https_nervus_trusting_its_root(store, nervus_tls, tmp_path,
                                                                              monkeypatch):
-    """ADR-0022 8a: the VM checks nervus's certificate against nervus's root,
+    """ADR-0022 8a: the VM checks nervus' certificate against nervus' root,
     handed to it with the secret, and keeps nothing of it afterwards."""
     base, _, root = nervus_tls
     vm_tmp = tmp_path / "vm-tmp"  # the VM's own temporary directory
@@ -439,7 +439,7 @@ async def test_a_vm_fetches_its_upload_from_an_https_nervus_trusting_its_root(st
     assert (route, sha) == ("pull", hashlib.sha256(data).hexdigest())
     assert dest.read_bytes() == data
     assert _leftovers(dest.parent) == []
-    assert list(vm_tmp.iterdir()) == []  # nervus's root is not left in the VM
+    assert list(vm_tmp.iterdir()) == []  # nervus' root is not left in the VM
 
 
 @curl
@@ -488,8 +488,8 @@ async def test_a_failed_pull_leaves_no_copy_of_nervus_root(store, tmp_path, monk
 
 
 INSTALL = Path(__file__).resolve().parent.parent / "docs" / "install.md"
-# Where the doc says <nervus's address>: a documentation address nothing
-# answers at. The VM's curl is pointed at loopback while checking nervus's
+# Where the doc says <nervus' address>: a documentation address nothing
+# answers at. The VM's curl is pointed at loopback while checking nervus'
 # certificate against this, since loopback is always in the certificate.
 ADDRESS = "192.0.2.9"
 
@@ -498,14 +498,14 @@ def _installed(name):
     text = INSTALL.read_text()
     match = re.search(rf"<!-- install:{name} -->\n```[a-z]*\n(.*?)\n```", text, re.S)
     assert match, f"docs/install.md has no install:{name} block"
-    return match.group(1).replace("<nervus's name>", "nervus.test").replace("<nervus's address>", ADDRESS)
+    return match.group(1).replace("<nervus' name>", "nervus.test").replace("<nervus' address>", ADDRESS)
 
 
 @curl
 async def test_the_install_docs_pull_address_works_with_the_certificate_they_make(store, tmp_path, monkeypatch):
     """ADR-0022 step 0b: tls-init as step 7 has it, and the drop-in's flags as
     "A Proxmox host" has them; a VM then pulls an upload over HTTPS, by
-    nervus's address, with no name and its certificate checked."""
+    nervus' address, with no name and its certificate checked."""
     from nervus.__main__ import main, parse_args
 
     words = shlex.split(_installed("tls-init"))

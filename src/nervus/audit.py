@@ -28,11 +28,11 @@ class AuditRefused(AuditError):
 # unbounded, one call could write a line of many megabytes -- a non-BMP character
 # becomes 12 bytes once JSON-escaped -- which wedges the off-box audit copy (the
 # puller refuses a line over 8 MiB) and bloats the operator's audit viewer. Each
-# string is capped and marked; a pathological record falls back to nervus's own
+# string is capped and marked; a pathological record falls back to nervus' own
 # fields (procedure 056, finding 3). The intent-before-effect record still exists
 # (ADR-0001 s10); only over-long client text is shortened.
 _STRING_CAP = 4096          # characters kept per string value in a record
-_LINE_CAP = 256 * 1024      # bytes; a record still larger keeps only nervus's own fields
+_LINE_CAP = 256 * 1024      # bytes; a record still larger keeps only nervus' own fields
 _OWN_FIELDS = frozenset({"id", "phase", "ts", "tool", "actor", "action"})
 
 

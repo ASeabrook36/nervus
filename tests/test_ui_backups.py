@@ -34,7 +34,7 @@ def audit(tmp_path):
 
 
 class Folder:
-    """nervus's backup folder, and a stand-in for what makes a backup."""
+    """nervus' backup folder, and a stand-in for what makes a backup."""
 
     def __init__(self, tmp_path, db):
         self.path = tmp_path / "backups"

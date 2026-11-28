@@ -158,8 +158,8 @@ def test_a_hand_described_machine_s_read_only_account_is_no_account_an_entry_at_
 
 
 def test_removing_a_machine_deletes_only_the_accounts_nervus_made_there(tmp_path):
-    """ADR-0031 question 9: the page's commands delete an account nervus's script made, and take only nervus's
-    line and sudoers file off any other, by nervus's key words; a machine added before this release keeps
+    """ADR-0031 question 9: the page's commands delete an account nervus' script made, and take only nervus'
+    line and sudoers file off any other, by nervus' key words; a machine added before this release keeps
     `agent`."""
     import html
     words = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeNervusKeyForTheseTestsOnly0123456789ab"

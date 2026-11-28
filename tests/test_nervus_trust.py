@@ -1,5 +1,5 @@
 """tools/nervus-trust against a real TLS server presenting what tls-init makes
-(ADR-0021 E2): nervus's certificate, its issuer and its root. The script reads
+(ADR-0021 E2): nervus' certificate, its issuer and its root. The script reads
 the root from the handshake, unchecked by design, prints its SHA-256, and saves
 it only once the user has confirmed that value and nervus has been checked
 against it, under the name the user gave.
@@ -203,11 +203,11 @@ async def test_the_same_root_again_is_already_saved(nervus, tmp_path):
 async def test_a_different_root_is_never_replaced_quietly(nervus, tmp_path):
     path = saved(tmp_path)
     path.parent.mkdir(parents=True)
-    path.write_text("another nervus's root\n")
+    path.write_text("another nervus' root\n")
     code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp)
     assert code == 1, out
     assert "--replace" in out
-    assert path.read_text() == "another nervus's root\n"
+    assert path.read_text() == "another nervus' root\n"
     code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp, "--replace")
     assert code == 0, out
     assert _same_certificate(path, nervus.root)
@@ -247,7 +247,7 @@ async def test_a_root_saved_before_joins_the_file_when_it_is_already_saved(nervu
 
 async def test_a_replaced_root_leaves_the_file_too(nervus, other, tmp_path):
     saved(tmp_path, "nervus.test").parent.mkdir(parents=True)
-    saved(tmp_path, "nervus.test").write_bytes(other.root.read_bytes())  # this nervus's old root
+    saved(tmp_path, "nervus.test").write_bytes(other.root.read_bytes())  # this nervus' old root
     code, out = await trust(tmp_path, *nervus.by_name, "--expect", nervus.fp, "--replace")
     assert code == 0, out
     assert _certificates(bundle(tmp_path)) == _certificates(nervus.root)
@@ -269,7 +269,7 @@ def _settings(tmp_path, env: dict) -> Path:
 
 
 async def test_a_settings_file_naming_another_file_is_named(nervus, tmp_path):
-    """As docs/clients.md had it: one nervus's own root, in the file that wins."""
+    """As docs/clients.md had it: one nervus' own root, in the file that wins."""
     path = _settings(tmp_path, {"NODE_EXTRA_CA_CERTS": "/Users/me/.config/nervus/root-first.pem"})
     code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp)
     assert code == 0, out
@@ -278,8 +278,8 @@ async def test_a_settings_file_naming_another_file_is_named(nervus, tmp_path):
 
 
 async def test_one_nervuss_root_saved_here_is_never_added_to(nervus, tmp_path):
-    """The environment naming one nervus's own root, as docs/clients.md had it: told to name the
-    file of every root instead, never to append the others to that one nervus's file."""
+    """The environment naming one nervus' own root, as docs/clients.md had it: told to name the
+    file of every root instead, never to append the others to that one nervus' file."""
     first = saved(tmp_path, "first.test")
     code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp, NODE_EXTRA_CA_CERTS=str(first))
     assert code == 0, out
@@ -295,9 +295,9 @@ async def test_a_settings_file_naming_the_file_already_is_not_warned_of(nervus, 
 
 def test_the_guide_tells_claude_code_the_file_that_holds_every_root():
     guide = (TOOL.parent.parent / "docs" / "clients.md").read_text()
-    section = guide[guide.index("**Trusting nervus's root**, either way"):guide.index("## Codex")]
+    section = guide[guide.index("**Trusting nervus' root**, either way"):guide.index("## Codex")]
     assert "~/.config/nervus/roots.pem" in section and "every nervus" in section
-    assert "~/.config/nervus/roots.pem" in guide[guide.index("## Trust nervus's certificate"):guide.index("## Where the token lives")]
+    assert "~/.config/nervus/roots.pem" in guide[guide.index("## Trust nervus' certificate"):guide.index("## Where the token lives")]
 
 
 async def test_nothing_listening_is_reported(tmp_path):
@@ -313,6 +313,60 @@ async def test_plain_http_is_refused(tmp_path):
 
 
 def test_it_never_turns_certificate_checking_off():
+    """curl's -k, never; the -k of macOS's security, which names a keychain, is not that."""
     text = TOOL.read_text()
-    for switch in (r"\s-k\b", r"--insecure\b", r"NODE_TLS_REJECT_UNAUTHORIZED"):
+    for switch in (r"curl[^\n]*\s-k\b", r"--insecure\b", r"NODE_TLS_REJECT_UNAUTHORIZED"):
         assert not re.search(switch, text), switch
+    assert all(re.search(r"security add-trusted-cert -r trustRoot -p ssl -k ", line)
+               for line in text.splitlines() if re.search(r"\s-k\b", line))
+
+
+# --- the browsers' trust, for nervus' web page and its passkeys (ADR-0033 question 1) -------------------------------
+
+def _sha1(path: Path) -> str:
+    import hashlib
+    return hashlib.sha1(ssl.PEM_cert_to_DER_cert(path.read_text())).hexdigest().upper()
+
+
+def _uname(tmp_path, system: str) -> str:
+    d = tmp_path / f"uname-{system}"
+    d.mkdir()
+    (d / "uname").write_text(f"#!/bin/sh\necho {system}\n")
+    (d / "uname").chmod(0o755)
+    return str(d)
+
+
+async def test_on_a_mac_it_prints_the_browsers_trust_step_and_its_undo_and_runs_neither(nervus, tmp_path):
+    d = tmp_path / "security-bin"
+    d.mkdir()
+    (d / "security").write_text(f"#!/bin/sh\necho ran >> {tmp_path / 'security-ran'}\n")
+    (d / "security").chmod(0o755)
+    code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp, path=f"{d}:{_uname(tmp_path, 'Darwin')}")
+    assert code == 0, out
+    root, login = saved(tmp_path), tmp_path / "home" / "Library" / "Keychains" / "login.keychain-db"
+    lines = [line.strip() for line in out.splitlines()]
+    assert f"security add-trusted-cert -r trustRoot -p ssl -k '{login}' '{root}'" in lines
+    assert f"security remove-trusted-cert '{root}' && security delete-certificate -Z {_sha1(root)} '{login}'" in lines
+    assert not (tmp_path / "security-ran").exists()
+    assert "can vouch only for nervus' own names" in out
+
+
+async def test_on_linux_it_prints_the_browsers_trust_step_and_its_undo(nervus, tmp_path):
+    code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp, path=_uname(tmp_path, "Linux"))
+    assert code == 0, out
+    nss = tmp_path / "home" / ".pki" / "nssdb"
+    lines = [line.strip() for line in out.splitlines()]
+    [add] = [line for line in lines if line.startswith("install -d")]
+    assert f"-A -t C,, -n 'nervus 127.0.0.1' -i '{saved(tmp_path)}'" in add
+    assert f"certutil -d 'sql:{nss}' -D -n 'nervus 127.0.0.1'" in lines
+    assert not nss.exists()
+
+
+async def test_a_file_named_with_a_quote_is_quoted_in_the_printed_commands(nervus, tmp_path):
+    out_file = tmp_path / "it's" / "root.pem"
+    code, out = await trust(tmp_path, nervus.url, "--expect", nervus.fp, "--out", str(out_file),
+                            path=_uname(tmp_path, "Darwin"))
+    assert code == 0, out
+    [add] = [line.strip() for line in out.splitlines() if line.strip().startswith("security add-trusted-cert")]
+    words = __import__("shlex").split(add)
+    assert words[-1] == str(out_file)

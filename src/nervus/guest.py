@@ -1,4 +1,4 @@
-"""nervus's own work inside a VM, through Proxmox's guest agent (ADR-0017 L2):
+"""nervus' own work inside a VM, through Proxmox's guest agent (ADR-0017 L2):
 run a fixed script as root there, and read the VM's addresses. The guest agent
 is a virtual serial line between the hypervisor and the VM, with no network,
 so what it reports can only be lied about by root in that VM (ADR-0022 3a).
@@ -51,14 +51,14 @@ class Guest:
             guests = await self._call("GET", "/cluster/resources", {"type": "vm"}) or []
             match = [g for g in guests if isinstance(g, dict) and g.get("vmid") == self.vmid]
             if not match or match[0].get("type") != "qemu":
-                raise GuestError("no_such_vm", f"no QEMU VM {self.vmid} that nervus's Proxmox token can see")
+                raise GuestError("no_such_vm", f"no QEMU VM {self.vmid} that nervus' Proxmox token can see")
             self._agent = f"/nodes/{match[0]['node']}/qemu/{self.vmid}/agent"
         return self._agent
 
     async def sh(self, script: str, args: list[str], *, stdin: str | None = None,
                  timeout: float = 60.0) -> tuple[int | None, str, str]:
         """Run `script` with `sh -c` as root in the VM, `args` as its $1, $2...
-        Never through a shell on nervus's side: the command is a list. Returns
+        Never through a shell on nervus' side: the command is a list. Returns
         the exit code, standard output and standard error."""
         agent = await self.agent()
         params: dict = {"command": ["sh", "-c", script, "sh", *args]}

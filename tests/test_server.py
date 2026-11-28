@@ -281,7 +281,7 @@ async def test_every_host_taking_tool_audits_a_refusal(tmp_path, ssh_server):
 
 
 async def test_put_outside_the_transfer_dir_is_refused_and_audited(tmp_path, ssh_server):
-    """The exfiltration case: put() reads from nervus's own filesystem.
+    """The exfiltration case: put() reads from nervus' own filesystem.
 
     Unconfined, an authenticated client could name the fleet private key and
     have nervus send it to a host it can reach, then read it back with exec --
@@ -307,7 +307,7 @@ async def test_put_outside_the_transfer_dir_is_refused_and_audited(tmp_path, ssh
 
 
 async def test_get_outside_the_transfer_dir_is_refused_and_audited(tmp_path, ssh_server):
-    """The mirror case: get() writes to nervus's own filesystem.
+    """The mirror case: get() writes to nervus' own filesystem.
 
     The audit log is the one path the hardened unit leaves writable, so an
     unconfined get() could overwrite the very record used to investigate it.
@@ -343,7 +343,7 @@ async def test_put_inside_the_transfer_dir_still_works(tmp_path, ssh_server):
 # resolve_transfer_path checks where a path lands, and the file is opened later. A process running as
 # nervus that swapped in a symbolic link between the two, at the file's own name or at a folder above
 # it, could have had put read, or get write, a file outside the transfer directory. Such a process
-# holds nervus's keys already (ADR-0007 decisions 2 and 9), so this is defence in depth: every step
+# holds nervus' keys already (ADR-0007 decisions 2 and 9), so this is defence in depth: every step
 # below the transfer directory is now opened without following a symbolic link.
 
 import asyncio  # noqa: E402
@@ -722,7 +722,7 @@ async def test_a_host_outside_the_allowlist_says_so(tmp_path, ssh_server):
 async def test_a_host_not_in_the_inventory_says_so(tmp_path, ssh_server):
     mcp_server, _, _ = _build(tmp_path, ssh_server)
     result = await _call_tool(mcp_server, NARROW_TOKEN, "exec", {"host": "some-other-host", "command": "true"})
-    assert "unknown host 'some-other-host' (not in nervus's inventory)" in _text(result)
+    assert "unknown host 'some-other-host' (not in nervus' inventory)" in _text(result)
 
 
 async def test_a_path_outside_the_transfer_dir_says_so(tmp_path, ssh_server):

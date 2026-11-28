@@ -301,7 +301,7 @@ class ExportStore:
             if self._free_bytes() - unwritten_bytes(db) - size < self.limits.free_floor_bytes:
                 raise ExportRefused(
                     "disk_floor",
-                    f"copying it would leave nervus's disk under {self.limits.free_floor_bytes} bytes free, "
+                    f"copying it would leave nervus' disk under {self.limits.free_floor_bytes} bytes free, "
                     f"which the audit log needs; try later or with a smaller file",
                 )
             export_id = secrets.token_hex(ID_BYTES)

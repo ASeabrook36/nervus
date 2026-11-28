@@ -1,5 +1,5 @@
 """The download route (ADR-0016 decisions A, B, G and H): GET /exports/<id> on
-nervus's MCP port, beside /mcp.
+nervus' MCP port, beside /mcp.
 
 A client fetches its export with its own token in the Authorization header,
 checked exactly as an MCP call is: an unknown token, and a switched-off one,

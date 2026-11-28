@@ -1,6 +1,7 @@
-# ADR-0021: HTTPS that clients trust — nervus's own certificate authority, limited to its own names
+# ADR-0021: HTTPS that clients trust — nervus' own certificate authority, limited to its own names
 
-**Status:** **Accepted 2026-10-18** at the operator's word.
+**Status:** **Accepted 2026-10-18** at the operator's word. **Amended 2026-11-28** by ADR-0033,
+Accepted by the operator the same day: question F, for browsers alone.
 - Verification items 1 to 5 are observed in tests first seen to fail (`ebb35d2`, `775114b`,
   `0ae4b81`, `eb6bba4`, `08183c0`).
 - Item 6 is observed on a fresh install from the docs (procedure 032): Claude Code's desktop app
@@ -21,7 +22,7 @@ question keeps its options, so the record shows what was not chosen.
 from documentation alone.
 **Amends** (decided 2026-10-17; not yet marked in the records amended):
 - ADR-0010 decision 3 (the certificate nervus makes, and where a renewal is written), its
-  alternative "a certificate authority of nervus's own", rejected there and adopted here, and
+  alternative "a certificate authority of nervus' own", rejected there and adopted here, and
   decision 6 (which fingerprint a user compares).
 - ADR-0008 Context ("Claude Code … ignores `NODE_EXTRA_CA_CERTS`", no longer true) and decision 8
   (the paths v1 ships).
@@ -35,7 +36,7 @@ ADR-0019 (this record names no installation)
 
 ### Why this matters now
 
-A fresh install (`docs/install.md`) serves MCP over HTTPS with nervus's own certificate, and the
+A fresh install (`docs/install.md`) serves MCP over HTTPS with nervus' own certificate, and the
 clients refuse it. So in practice a new user adds `--insecure-plain-http`, and their bearer token
 crosses their network unencrypted. That token reaches every machine nervus does, as root. On a home
 network, any compromised device — a camera, a television, a guest's laptop — can read a token sent
@@ -58,7 +59,7 @@ it, once.
 ### What testing showed (procedure 030)
 
 On macOS, with Claude Code 2.1.299 and Codex CLI 0.163, against nervus serving HTTPS on loopback.
-Certificate checking was never turned off. nervus's own log was the evidence that a connection got
+Certificate checking was never turned off. nervus' own log was the evidence that a connection got
 through; a client's own message was not.
 
 | | Claude Code | Codex |
@@ -75,25 +76,25 @@ whole process, its own connection to Anthropic included. So whoever steals that 
 impersonate any site to that client.
 
 **Two layers keep the trust to nervus.** A root, whose private key is never saved, signs once an
-*issuer* that is limited to nervus's names, and the issuer signs nervus's certificate. With the
+*issuer* that is limited to nervus' names, and the issuer signs nervus' certificate. With the
 client trusting the root:
 - nervus is accepted by name and by address, by Claude Code, Codex and curl;
 - a certificate the issuer signed for a name outside its limit is refused by all three;
 - Claude Code's library cannot apply a limit written as an IP address ("unsupported name
   constraint type"), so the limit names DNS names only, and addresses stay unlimited;
 - a certificate subject that reads as a host name outside the limit is refused too (by OpenSSL),
-  so nervus's certificate carries its names only in its alternative names.
+  so nervus' certificate carries its names only in its alternative names.
 
 Not yet tested: Claude Code on Linux, Cursor, and a real tool call (Codex's `exec` mode refused
 the call by its own approval policy, after the tool list came back over TLS).
 
 ### What is already true
 
-- **nervus's renewal cannot write today.** ADR-0010 decision 3 re-issues nervus's certificate
+- **nervus' renewal cannot write today.** ADR-0010 decision 3 re-issues nervus' certificate
   inside the service, but the unit makes `secrets/` read-only, so on a standard install it would
   fail when due, about 825 days after `tls-init` (`CURRENT_STATE.md`, Phase 2 step 2). The unit's
   state directory, `/var/lib/nervus`, is writable (ADR-0011).
-- **ADR-0010 rejected a CA of nervus's own** as "more machinery than one server needs: a CA key is
+- **ADR-0010 rejected a CA of nervus' own** as "more machinery than one server needs: a CA key is
   a second secret, more powerful than the server key it signs". Question A answers that: the root's
   key never exists on disk, and the issuer's is less powerful than a directly trusted server key,
   not more.
@@ -102,7 +103,7 @@ the call by its own approval policy, after the tool list came back over TLS).
 
 ### 0. The normal transport
 
-1. **HTTPS, with each client told to trust nervus's root.** `docs/install.md` and
+1. **HTTPS, with each client told to trust nervus' root.** `docs/install.md` and
    `docs/clients.md` show it as the way; `--insecure-plain-http` stays, described as a fallback
    for a network the user controls, with its warning.
 2. Plain HTTP stays the documented normal until the connector (ADR-0008) exists.
@@ -113,31 +114,31 @@ off the wire. Waiting for the connector leaves every friend on plain HTTP for an
 
 ### A. The shape of the certificate nervus makes
 
-1. **Two layers.** `tls-init` makes a root and an issuer and nervus's certificate. The root's
+1. **Two layers.** `tls-init` makes a root and an issuer and nervus' certificate. The root's
    private key exists only in memory, signs the issuer once, and is never written anywhere. The
-   issuer is limited to nervus's names (B), and its key is kept to renew nervus's certificate.
+   issuer is limited to nervus' names (B), and its key is kept to renew nervus' certificate.
    Clients trust the root.
 2. **One self-signed certificate, fixed so clients accept it** (no key usage extension, or marked as
    a CA). The least code. But a client that trusts it trusts that key for every name (tested), and
-   the key sits in nervus's running process.
-3. **A root used once, then nervus's certificate under it, with no issuer.** Limited trust, as 1,
+   the key sits in nervus' running process.
+3. **A root used once, then nervus' certificate under it, with no issuer.** Limited trust, as 1,
    but nervus cannot renew, so every client needs a new file every 825 days.
 
-*Recommended: 1.* What a friend does is the same in all three. The difference is all on nervus's
+*Recommended: 1.* What a friend does is the same in all three. The difference is all on nervus'
 side: about one more function in `tls.py`. In return, a stolen key can impersonate only nervus,
 which the thief could already do. ADR-0010's objection was to a second, more powerful secret; here
 the powerful one is never kept, and the kept one is limited.
 **Decided by the operator, 2026-10-17: 1**, "IF you think it's not going to make life to difficult
 or complicated to implement". The session's judgment, given then: it does not. Renewal into the
 state directory (D) is needed whatever the shape; making three certificates is about 40 lines, as
-the trial's own scripts did; renewal signs with the issuer's key instead of nervus's own. The one
-catch, found in the trial, is that nervus's certificate carries its names only in its alternative
+the trial's own scripts did; renewal signs with the issuer's key instead of nervus' own. The one
+catch, found in the trial, is that nervus' certificate carries its names only in its alternative
 names.
 
 ### B. What the issuer is limited to
 
 1. **The DNS names given to `tls-init`, and its machine's hostname. Never `localhost`.** The
-   addresses `tls-init` names go into nervus's certificate, unlimited, so a client may still use one.
+   addresses `tls-init` names go into nervus' certificate, unlimited, so a client may still use one.
 2. Names and addresses both. Claude Code refuses every certificate under such an issuer (tested).
 3. A whole domain the user names, such as `home.example.net`, so a machine can be renamed later
    without a new root. A stolen issuer key could then impersonate any name in that domain.
@@ -151,7 +152,7 @@ the issuer's key. Anthropic, OpenAI and GitHub are reached by name.
 
 ### C. Lifetimes
 
-1. **Root and issuer 20 years; nervus's certificate 825 days, renewed when 30 remain**, as
+1. **Root and issuer 20 years; nervus' certificate 825 days, renewed when 30 remain**, as
    ADR-0010 decision 3. A friend saves the file once in 20 years.
 2. Root and issuer 10 years.
 
@@ -161,43 +162,43 @@ Nothing here is revoked. If a key is stolen, the remedy is a new root, whatever 
 
 ### D. Where a renewal is written
 
-1. **nervus's renewed certificate goes in the state directory** (`/var/lib/nervus/tls/`), which the
+1. **nervus' renewed certificate goes in the state directory** (`/var/lib/nervus/tls/`), which the
    unit already makes writable, and nervus serves it when it is newer and for the same key. The
    issuer's key stays in `secrets/`, read by nervus, never written by it.
-2. Make `secrets/` writable by nervus. This loosens the rule that keeps nervus's secrets read-only to
+2. Make `secrets/` writable by nervus. This loosens the rule that keeps nervus' secrets read-only to
    the service (ADR-0014 decision A).
 3. Renew outside the service, from a root timer, so the issuer's key can be root's alone.
 
 *Recommended: 1.* It fixes the renewal that cannot write today, with no new permission. Option 3
-protects a key that, limited by B, gives a thief nothing beyond what nervus's own key already does.
+protects a key that, limited by B, gives a thief nothing beyond what nervus' own key already does.
 **Decided by the operator, 2026-10-17: 1.**
 
 ### E. How the root reaches a client, and what the user compares
 
-1. **For the preview, copied off nervus's machine.** `tls-init` writes `nervus-root.pem`
+1. **For the preview, copied off nervus' machine.** `tls-init` writes `nervus-root.pem`
    (not secret) and prints its SHA-256. On each client machine the user saves the file, checks that
    the same SHA-256 comes out, and points the clients at it. `nervus tls-fingerprint` prints both
-   fingerprints, labelled: the root's, for this, and nervus's key's, for a connector (ADR-0010
+   fingerprints, labelled: the root's, for this, and nervus' key's, for a connector (ADR-0010
    decision 2). First-run setup (ADR-0015) may offer the file in the UI later.
 2. nervus serves the root at a fixed address. It is easy, but it invites skipping the comparison,
    and ADR-0010 decision 6 already says a fingerprint read over the connection being checked proves
    nothing.
 
 *Recommended: 1.* The comparison is the "I trust this machine" moment. During install the user is
-already at nervus's machine, where the reference value is.
+already at nervus' machine, where the reference value is.
 
 **Decided by the operator, 2026-10-17: 2.** The case for it, put to the operator that day: a friend's
 own agent will set up each new client, and "fetch this, show me the fingerprint, I confirm it" is a
 cleaner job for an agent than copying a file between machines, months after the install.
 
-**How it is served, as the session proposed when recording the answer:** in nervus's TLS handshake,
+**How it is served, as the session proposed when recording the answer:** in nervus' TLS handshake,
 not by a new route. nervus sends the root after the issuer in the chain it already presents, which
 TLS allows (a client that does not trust the root is not helped by it). A client-side tool,
 `tools/nervus-trust <url>`, reads the root from the handshake, prints its SHA-256, and on the user's
 confirmation saves it and prints each client's setting. Nothing is fetched over a connection that
 pretends to be checked: the read is openly unchecked, and the comparison is the check. The
 reference value is the one `tls-init` printed, which the install doc says to keep with the token,
-or `nervus tls-fingerprint` run on nervus's machine (ADR-0010 decision 6). Decision 6's rule
+or `nervus tls-fingerprint` run on nervus' machine (ADR-0010 decision 6). Decision 6's rule
 stands: no MCP tool or HTTP endpoint shows a fingerprint for checking.
 
 ### F. Where a client is told
@@ -207,16 +208,24 @@ stands: no MCP tool or HTTP endpoint shows a fingerprint for checking.
    reads too. Codex: `CODEX_CA_CERTIFICATE` in its environment, never `SSL_CERT_FILE`, which
    replaces Codex's usual roots. curl, and `tools/nervus-status`: `--cacert`, and `NERVUS_CACERT`.
 2. Install the root into the operating system. Every program on the machine would then trust
-   nervus's issuer, and it needs administrator rights.
+   nervus' issuer, and it needs administrator rights.
 
 *Recommended: 1.* The trust stays with the programs that use nervus. Cursor is not tested;
 `docs/clients.md` says so until it is.
 **Decided by the operator, 2026-10-17: 1.**
 
+*Amended 2026-11-28 by ADR-0033 question 1, for browsers alone:* a browser has no setting of its
+own, and turns passkeys off on a page whose certificate it does not trust. So the operator's own
+account on each device they sign in from may trust nervus' root: on macOS in the login keychain, for
+websites alone; Chrome's own database on Linux; the account's own store on Windows. Never the whole
+machine's, and never without the account's own word: `tools/nervus-trust` and the laptop's line
+print the command and the one that undoes it, and run neither. AI clients keep their own settings,
+as above.
+
 ### G. An installation made with today's `tls-init`
 
-1. **`nervus tls-init --upgrade`** keeps nervus's existing key, so its fingerprint and anything
-   pinned to it survive. It makes the root and issuer and re-issues nervus's certificate under them.
+1. **`nervus tls-init --upgrade`** keeps nervus' existing key, so its fingerprint and anything
+   pinned to it survive. It makes the root and issuer and re-issues nervus' certificate under them.
    Browsers that accepted the old certificate are asked once more.
 2. Start over with a new key.
 
@@ -234,13 +243,13 @@ around it can change.
    `tls-fingerprint` prints two fingerprints.
    `tools/nervus-status` gains `NERVUS_CACERT`, and `https://` URLs, addresses and names outside
    DNS; that is this item's step 3, and it does not depend on A to G.
-3. **What a stolen issuer key allows:** impersonating nervus by name, which nervus's own key
+3. **What a stolen issuer key allows:** impersonating nervus by name, which nervus' own key
    already allows, and impersonating any site a client reaches by bare address.
 4. **Trust on first copy is only as good as the comparison**, as ADR-0008 consequence 5 says of
    pairing.
 5. **The connector (ADR-0008) remains after v1,** an improvement rather than the only way to avoid
    a domain. It would remove the one-file step. ADR-0008 decision 8's three v1 paths gain a fourth:
-   nervus elsewhere, with nervus's own root trusted by each client.
+   nervus elsewhere, with nervus' own root trusted by each client.
 
 ## Order of work
 
@@ -263,14 +272,14 @@ Each step is one module with its tests, and waits for the operator (rule 1).
 
 Moves to Accepted when observed, in tests first seen to fail, or on a machine:
 
-1. `tls-init` writes exactly nervus's key and certificate, the issuer's key and certificate, and the
+1. `tls-init` writes exactly nervus' key and certificate, the issuer's key and certificate, and the
    root certificate, and no root key, by any path.
 2. A real TLS client trusting only the root accepts nervus by each of its names and addresses, and
    refuses a certificate the issuer signed for a name outside its limit.
-3. Renewal with 30 days left writes to the state directory, keeps nervus's key fingerprint, and the
+3. Renewal with 30 days left writes to the state directory, keeps nervus' key fingerprint, and the
    next handshake presents it, under the unit's own sandbox.
 4. `tls-init --upgrade` on today's certificate keeps the key fingerprint.
-5. nervus's handshake carries the root, and `tools/nervus-trust` saves exactly the root whose
+5. nervus' handshake carries the root, and `tools/nervus-trust` saves exactly the root whose
    SHA-256 `tls-init` printed. A client that has not saved it still refuses nervus.
 6. On a fresh install from `docs/install.md`, Claude Code (macOS and Linux) and Codex, configured
    from `docs/clients.md`, run a command on a host over HTTPS, and `tools/nervus-status` is green,

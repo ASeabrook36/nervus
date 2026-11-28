@@ -1,5 +1,5 @@
 """The upload route (ADR-0020 decisions A, F, G and H): PUT /uploads and
-GET /uploads/<request key> on nervus's MCP port, beside /mcp.
+GET /uploads/<request key> on nervus' MCP port, beside /mcp.
 
 A client sends a file with one command from its own shell: its token in the
 Authorization header, checked exactly as an MCP call is (an unknown token and

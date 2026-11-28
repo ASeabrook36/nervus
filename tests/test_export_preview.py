@@ -418,3 +418,95 @@ def test_a_map_that_allows_nothing_says_nothing_of_it(world):
     done = _run(world)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "passed over" not in done.stdout
+
+
+# --docs-only (ADR-0018, amended 2026-11-25): the docs from the commit, all else the last export's commit.
+
+LAST_EXPORT = {
+    "src/thing/__init__.py": "VALUE = 1\n",
+    "tests/test_thing.py": "import thing\n\ndef test_value():\n    assert thing.VALUE == 1\n",
+    "tests/test_docs.py": ("from pathlib import Path\n\ndef test_the_guide_names_value():\n"
+                           "    assert 'VALUE' in Path('docs/guide.md').read_text()\n"),
+    "docs/guide.md": "VALUE is what thing gives\n",
+    "decisions/0001.md": "# a decision\n",
+    "README.md": "# the preview's README, as released\n",
+    "CHANGES.md": "# Changes\n\n## 0.1.0\n\n- the first export\n",
+    "pyproject.toml": PYPROJECT.format("0.1.0"),
+    "requirements.lock": LOCK.format("0.1.0"),
+    "install.sh": "#!/bin/sh\necho released\n",
+}
+
+
+@pytest.fixture
+def docs_world(world):
+    """The last export as a git checkout, at 0.1.0; the repository has moved on, code and docs alike."""
+    tmp, repo, _ = world
+    last = tmp / "last"
+    shutil.rmtree(last)
+    for name, text in LAST_EXPORT.items():
+        (last / name).parent.mkdir(parents=True, exist_ok=True)
+        (last / name).write_text(text)
+    (last / "install.sh").chmod(0o755)
+    _git(last, "init", "-q", "-b", "main")
+    _git(last, "add", "-A")
+    _git(last, "commit", "-q", "-m", "Export of abc1234")
+    _commit(repo, "docs/guide.md", "VALUE is what thing gives, now said better\n")
+    _commit(repo, "preview/README.md", "# the preview's README, a diagram fixed\n")
+    _commit(repo, "src/thing/__init__.py", "VALUE = 2\n")
+    _commit(repo, "tests/test_thing.py", "import thing\n\ndef test_value():\n    assert thing.VALUE == 2\n")
+    return world
+
+
+def test_a_docs_only_export_takes_the_docs_from_the_commit_and_all_else_from_the_last_export(docs_world):
+    tmp, repo, _ = docs_world
+    done = _run(docs_world, "--docs-only")
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = tmp / "out"
+    assert (out / "docs/guide.md").read_text() == "VALUE is what thing gives, now said better\n"
+    assert (out / "README.md").read_text() == "# the preview's README, a diagram fixed\n"
+    for name in ("src/thing/__init__.py", "tests/test_thing.py", "tests/test_docs.py", "CHANGES.md",
+                 "pyproject.toml", "requirements.lock", "install.sh"):
+        assert (out / name).read_bytes() == (tmp / "last" / name).read_bytes(), name
+    assert os.access(out / "install.sh", os.X_OK)
+    assert not (out / "procedures").exists() and not (out / "preview").exists()
+    assert "release 0.1.0 kept" in done.stdout
+    assert "Docs export of" in done.stdout and "make no download" in done.stdout
+
+
+def test_a_docs_only_export_runs_the_last_releases_tests_against_the_new_docs(docs_world):
+    tmp, repo, _ = docs_world
+    _commit(repo, "docs/guide.md", "the guide no longer names it\n")
+    done = _run(docs_world, "--docs-only")
+    assert done.returncode == 1
+    assert "STOP  tests/ failed on the preview" in done.stdout and "test_the_guide_names_value" in done.stdout
+
+
+def test_a_docs_only_export_still_runs_the_check_list_on_the_docs(docs_world):
+    tmp, repo, _ = docs_world
+    _commit(repo, "docs/guide.md", "VALUE, and leakedname\n")
+    done = _run(docs_world, "--docs-only")
+    assert done.returncode == 1 and "docs/guide.md" in done.stdout and "leakedname" in done.stdout
+
+
+def test_a_docs_only_export_takes_the_last_exports_commit_never_its_working_tree(docs_world):
+    tmp, repo, _ = docs_world
+    (tmp / "last" / "src/thing/__init__.py").write_text("VALUE = 99\n")
+    (tmp / "last" / "stray.txt").write_text("not committed\n")
+    done = _run(docs_world, "--docs-only")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp / "out/src/thing/__init__.py").read_text() == "VALUE = 1\n"
+    assert not (tmp / "out/stray.txt").exists()
+
+
+def test_a_doc_taken_out_in_the_commit_is_taken_out_of_a_docs_only_export(docs_world):
+    tmp, repo, _ = docs_world
+    _git(repo, "rm", "-q", "decisions/0001.md")
+    _git(repo, "commit", "-q", "-m", "no decision")
+    done = _run(docs_world, "--docs-only")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (tmp / "out/decisions/0001.md").exists()
+
+
+def test_a_docs_only_export_against_a_folder_that_is_not_a_checkout_is_refused(world):
+    done = _run(world, "--docs-only")
+    assert done.returncode == 1 and "is not a git checkout" in done.stdout

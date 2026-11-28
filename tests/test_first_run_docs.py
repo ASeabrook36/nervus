@@ -71,7 +71,7 @@ def test_the_readme_says_what_an_agent_can_do_to_you():
     # ADR-0007 consequence 4, as ADR-0015 decision H amended it: a section, concrete.
     said = _section(README, "What an agent can do to you")
     assert "issue, a pull request, a web page" in said
-    for level, what in (("read-only", "kernel refuses"), ("standard", "what nervus's account owns"),
+    for level, what in (("read-only", "kernel refuses"), ("standard", "what nervus' account owns"),
                         ("full", "anything you could as root")):
         assert f"**{level}**" in said and what in said, level
     assert "stops changes, not reading" in said
@@ -91,7 +91,7 @@ def test_install_md_no_longer_says_there_is_no_first_run_setup():
 
 def test_install_md_step_3_chooses_the_tier_first():
     said = _section(INSTALL, "3. Sign in, choose the tier, and add the machines nervus reaches")
-    tier, machines = said.index("Choose nervus's tier"), said.index("Machines** page")
+    tier, machines = said.index("Choose nervus' tier"), said.index("Machines** page")
     assert tier < machines
     for words in ("every other page waits", "your clients are not held back", '"Where nervus may run"',
                   "Never forward a port on your router to nervus", "declare its range internal",

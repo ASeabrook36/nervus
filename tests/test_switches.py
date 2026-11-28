@@ -240,7 +240,7 @@ def test_two_writers_at_the_same_moment_both_land(tmp_path):
 
 
 def test_a_new_copy_swapped_for_a_link_carries_no_chmod_or_chown_to_what_it_names(tmp_path, monkeypatch):
-    # The switches file's folder is nervus's account's, and nervus-ctl writes the file as root. A
+    # The switches file's folder is nervus' account's, and nervus-ctl writes the file as root. A
     # process of that account can swap the new copy's name for a link while root writes it; the
     # name must not then carry root's chmod and chown to whatever the link names.
     import os

@@ -1,4 +1,4 @@
-# ADR-0010: nervus's own TLS — on by default off loopback, its key is what is pinned, and it is made once, on purpose
+# ADR-0010: nervus' own TLS — on by default off loopback, its key is what is pinned, and it is made once, on purpose
 
 **Status:** **Accepted 2026-10-05** by the operator.
 - Every verification item below is observed. Two points rest on the operator's report:
@@ -15,7 +15,7 @@
   reading of this text. The one detail beyond those summaries, decision 3's timing (re-issue
   when 30 days remain, retry daily), may be adjusted by the build, which reports any change.
 - Two decisions depend on others: decision 3's re-issue needs decision 2, and decision 1's
-  "nervus's own certificate" needs decision 4.
+  "nervus' own certificate" needs decision 4.
 - **Built 2026-10-02** on branch `phase2-step2-tls`, merged to `main` the same day
   (`e6ba446`). Verification items 1 to 6 are observed in tests, each first seen to fail.
   The build kept decision 3's timing as written: 30 days, checked daily.
@@ -30,7 +30,7 @@
 
 **Amended 2026-10-17** by ADR-0021, decided by the operator: decision 3 (the shape of the
 certificate nervus makes, its names, and where a renewal is written), decision 6 (the root is also
-read from the handshake), and the alternative "a certificate authority of nervus's own", now
+read from the handshake), and the alternative "a certificate authority of nervus' own", now
 adopted. Each is marked where it stands. ADR-0021 is built, and Accepted 2026-10-18.
 
 **Date:** 2026-10-02
@@ -121,7 +121,7 @@ gives up.** *(Question 1.)*
 |---|---|---|
 | loopback | none configured | plain HTTP, as today (ADR-0006 decision 6) |
 | loopback | configured | HTTPS |
-| any other address | configured, or nervus's own (decision 4) | HTTPS only |
+| any other address | configured, or nervus' own (decision 4) | HTTPS only |
 | any other address | none exists | refuses to start, and says how to make one (decision 4) or opt out |
 | any other address, with the opt-out flag | — | plain HTTP, with a warning at every start |
 
@@ -145,7 +145,7 @@ gives up.** *(Question 1.)*
   only HTTPS. If it has no certificate, it refuses to start and says why. Plain HTTP there
   needs the opt-out flag, and logs a warning at every start."
 
-**2. A user compares, and a connector pins, the SHA-256 of nervus's public key, not of
+**2. A user compares, and a connector pins, the SHA-256 of nervus' public key, not of
 its certificate.** *(Question 3. The decision the others lean on.)*
 
 - **What is hashed.** The certificate's SubjectPublicKeyInfo (SPKI), the public-key part
@@ -156,10 +156,10 @@ its certificate.** *(Question 3. The decision the others lean on.)*
   exactly when every pairing should break.
 - **How it is printed.** Colon-separated hex, as today, but labelled as the public key's.
   A browser shows a certificate's fingerprint, so this one must not be mistaken for that.
-- **Amends** ADR-0008 decision 2 so the connector pins nervus's public key, and shows
+- **Amends** ADR-0008 decision 2 so the connector pins nervus' public key, and shows
   that key's fingerprint, where it now says certificate. **Amends** decision 9: replacing
   the key, not the certificate, invalidates every pairing.
-- **Scope.** This governs nervus's own certificate, the connector's path (ADR-0008
+- **Scope.** This governs nervus' own certificate, the connector's path (ADR-0008
   decision 5, second row). A certificate from a domain, an overlay or an organisation is
   trusted through its certificate authority, not pinned. Its key fingerprint is printed
   all the same.
@@ -168,9 +168,9 @@ its certificate.** *(Question 3. The decision the others lean on.)*
 automatically for the same key.** *(The rest of question 3. The re-issue needs decision
 2.)*
 
-*Amended 2026-10-17 by ADR-0021 A1, B1, C1 and D1:* nervus's certificate is no longer
+*Amended 2026-10-17 by ADR-0021 A1, B1, C1 and D1:* nervus' certificate is no longer
 self-signed. `tls-init` also makes a root, whose key is never saved, and an issuer limited to
-nervus's DNS names, both valid 20 years. nervus's certificate, still P-256 and 825 days for the same
+nervus' DNS names, both valid 20 years. nervus' certificate, still P-256 and 825 days for the same
 key, is signed and re-issued by the issuer. A renewal is written to the state directory, because
 the unit leaves `secrets/` read-only and the re-issue below could not write there. Its names never
 include `localhost`; its addresses stay in it, outside the issuer's limit. Clients accept nervus by
@@ -184,21 +184,21 @@ trusting the root (procedure 030).
   below it for the same reason.
 - **Why shorter would not help.** Public certificates are moving to much shorter
   lifetimes, because certificate authorities mis-issue and revocation is unreliable. A
-  pinned key involves neither. If nervus's key is stolen, the remedy is a new key and
+  pinned key involves neither. If nervus' key is stolen, the remedy is a new key and
   re-pairing, whatever the dates say.
 - **Re-issued automatically.** When 30 days remain, nervus re-issues the certificate for
   the same key, without a restart; new connections get it through the reload already
   built. A failure is retried daily and logged each time. Nobody is asked to do anything.
 - **Names.** `localhost`, the loopback addresses, the hostname, and a specific bind
   address, as built. A pinning client never checks them.
-- **A certificate given to nervus is not nervus's to renew.** This covers one from a
+- **A certificate given to nervus is not nervus' to renew.** This covers one from a
   domain, an overlay or an organisation. Once 30 days remain, nervus logs a warning at
   every start and daily. ADR-0006 consequence 8's file watch picks up the renewal.
 
-**4. nervus's own key and certificate are made once, by a deliberate act. Starting
+**4. nervus' own key and certificate are made once, by a deliberate act. Starting
 nervus never makes them.** *(Questions 2 and 6.)*
 
-- **A separate one-time command makes them.** They go beside nervus's other secrets, both
+- **A separate one-time command makes them.** They go beside nervus' other secrets, both
   0600, and the command refuses if either file exists. In v1's container, first-run setup
   runs it; that is what "first run" means in ADR-0008 decision 9.
 - **Starting never makes a key.** If the files nervus needs are missing, it refuses to
@@ -214,7 +214,7 @@ nervus never makes them.** *(Questions 2 and 6.)*
   keys at boot when they are missing, is what produces "REMOTE HOST IDENTIFICATION HAS
   CHANGED" after a rebuild.
 - **Amends** ADR-0008 decision 9: "nervus generates its own certificate on first run"
-  becomes "nervus's key and certificate are made once, at setup, by a deliberate act".
+  becomes "nervus' key and certificate are made once, at setup, by a deliberate act".
 
 **5. Reload is the file watch, plus SIGHUP as "check now".** *(Question 4.)*
 
@@ -238,13 +238,13 @@ SHA-256 with the value `tls-init` printed or the command below prints. The comma
 root's fingerprint beside the key's, each labelled. The rule below stands: no MCP tool or HTTP
 endpoint shows a fingerprint for checking.
 
-- **On the console** (nervus's journal), at every start and every reload, as built.
+- **On the console** (nervus' journal), at every start and every reload, as built.
 - **Through a command run on the nervus host**, which prints it on demand from the key
   file, as `ssh-keygen -lf` does for SSH host keys. A journal line from months ago is hard
   to find on the day of pairing.
 - **Never through an MCP tool or an HTTP endpoint for the purpose of checking it.** A
   fingerprint read over the connection being verified proves nothing.
-- **A caveat this places on ADR-0008 decision 2.** nervus's web interface is reached over
+- **A caveat this places on ADR-0008 decision 2.** nervus' web interface is reached over
   the network. Someone able to intercept the connector's connection can intercept the
   browser's too, and show a matching fingerprint on both. The interface is therefore a
   convenience, not an independent check, unless it is opened on the nervus machine itself.
@@ -260,11 +260,11 @@ endpoint shows a fingerprint for checking.
   for conditions nervus cannot fix, and it can fix this one.
 - **Pin the certificate**, as ADR-0008 and the branch do today. Rejected: every renewal
   would break every pairing.
-- **A certificate authority of nervus's own, pinned by connectors.** This is Proxmox's
+- **A certificate authority of nervus' own, pinned by connectors.** This is Proxmox's
   model, the one nervus already relies on for the Proxmox host. It is workable. Rejected as more
   machinery than one server needs: a CA key is a second secret, more powerful than the
   server key it signs. *Amended 2026-10-17 by ADR-0021 A1: adopted.* The objection is answered:
-  the root's key is never kept, and the issuer's is limited to nervus's names, so the key kept is
+  the root's key is never kept, and the issuer's is limited to nervus' names, so the key kept is
   less powerful than a server certificate trusted directly, which vouches for every name
   (procedure 030).
 - **A long-lived certificate** (ten years) instead of renewal. Rejected: Apple's platforms

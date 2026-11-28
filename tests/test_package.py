@@ -52,4 +52,4 @@ def test_the_release_number_is_written_once_in_pyproject_toml():
                 for node in ast.walk(ast.parse(path.read_bytes()))
                 if isinstance(node, ast.Constant) and isinstance(node.value, str)
                 and re.fullmatch(r"[0-9]+(\.[0-9]+){2}", node.value)]
-    assert literals == [], "a release's number is written under src/; nervus's own is its package's"
+    assert literals == [], "a release's number is written under src/; nervus' own is its package's"

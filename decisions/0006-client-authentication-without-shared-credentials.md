@@ -109,7 +109,7 @@ container, built on the SDK's auth routes.
 nervus instance. Per-project is not pursued: Codex's desktop app cannot express it and
 Claude Code would need a URL per project. The operator judged per-app sufficient.
 
-**3. Approval is one click, once per app.** The first connection opens nervus's consent
+**3. Approval is one click, once per app.** The first connection opens nervus' consent
 page, showing the client's name as it presents itself, the redirect hostname (which the
 specification requires be displayed), and the hosts and access level being granted. The
 user approves, and may rename the grant; **that label is what the audit log records.**
@@ -191,7 +191,7 @@ contained change to how nervus starts, not new machinery.
 **Obtaining the certificate is deployment, not design.** nervus takes a path to a
 certificate and a key and does not care where they came from: a certificate tool on the
 same machine, an existing reverse proxy, or a file copied in by hand. No third-party
-program is part of nervus's design, and none is required to run it. An automatic
+program is part of nervus' design, and none is required to run it. An automatic
 certificate client inside nervus — the ACME protocol plus one DNS provider's API — is a
 possible later addition for self-hosters with a domain, deliberately not in v1, because
 it is the one part that carries ongoing maintenance as provider APIs change.
@@ -256,7 +256,7 @@ variable, `launchctl` included, survives only for fallback tokens.
    (Claude Code off macOS; Codex after a keyring failure), which any process running as
    the user can read. The documentation records, per client, where its credential
    actually lives.
-4. **Client bugs become nervus's support load.** Codex issue #41071 directly
+4. **Client bugs become nervus' support load.** Codex issue #41071 directly
    contradicts "no approving over and over". Verification either observes it absent or
    records Codex as fallback-only until it is fixed.
 5. **The operator's own instance does not benefit until it has TLS.** Until then it runs
@@ -281,7 +281,7 @@ variable, `launchctl` included, survives only for fallback tokens.
    twelve months away at the earliest, but the trigger for revisiting this ADR is
    whichever comes first: python-sdk#1801 landing, any client dropping support, or
    July 2027.
-10. **Confining client credentials does not protect nervus's own secrets.** When the
+10. **Confining client credentials does not protect nervus' own secrets.** When the
    container runs on the same machine as the clients and under the same user — Docker
    Desktop, or rootless Podman — any program running as that user can open a shell in
    the container and read the fleet SSH key and the audit log directly, bypassing nervus
@@ -298,7 +298,7 @@ on a machine that has never seen nervus, with the container running locally, for
 of Claude Code, the Codex desktop app, and Cursor. A client that fails 1–4 is recorded
 here as fallback-only, with the reason.
 
-1. Adding nervus by URL alone and then using it opens nervus's consent page. One
+1. Adding nervus by URL alone and then using it opens nervus' consent page. One
    approval, and the tools work. No token copied, no environment variable set, no file
    edited by hand.
 2. That works against plain HTTP on `localhost`.
@@ -315,7 +315,7 @@ here as fallback-only, with the reason.
    throughout.
 8. nervus bound to a non-loopback address without TLS refuses to offer OAuth.
 9. A fallback token is issued from the UI and used by one client without editing any of
-   nervus's files, and is labelled unconfined wherever it appears.
+   nervus' files, and is labelled unconfined wherever it appears.
 
 ## Sources
 

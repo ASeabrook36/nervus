@@ -1,18 +1,18 @@
 """ADR-0027 verification 9: no MCP tool, and no client's token, reaches a backup.
 
-A client's token opens nervus's MCP tools and the routes beside /mcp. The one place nervus hands a
+A client's token opens nervus' MCP tools and the routes beside /mcp. The one place nervus hands a
 backup out is the UI's backups page, the operator's, behind a sign-in no token is
 (test_ui_backups.py: a download needs a session). Of the tools, only `put` and `get` name a file on
-nervus's own machine, and only in the transfer folder; the routes name a file only by an id nervus
+nervus' own machine, and only in the transfer folder; the routes name a file only by an id nervus
 made. So a backup stays out of reach while:
 - the backups folder and each folder a client's call can name hold none of each other, as installed;
 - `put` and `get` refuse a backup however its path is spelled;
 - no tool, parameter or route arrives without being looked at here.
 
-A client may also hold an account on nervus's own machine, added from the UI: never at full
-(test_host_enrollment_route.py), so never root, and the backups folder is nervus's alone
+A client may also hold an account on nervus' own machine, added from the UI: never at full
+(test_host_enrollment_route.py), so never root, and the backups folder is nervus' alone
 (test_backup.py: 0700, each backup 0600). Observed with a token that does not hold ADR-0009's full
-level, which is root on nervus's machine and reaches every file there, as its decision 3 accepts and
+level, which is root on nervus' machine and reaches every file there, as its decision 3 accepts and
 as its exceptions say of the audit log's like verifications."""
 
 import dataclasses
@@ -36,7 +36,7 @@ from test_install_doc import _installed, _passing
 from test_server import GOOD_TOKEN, _audit_records, _call_tool, _hypervisor_entry, _settings, _tokens
 
 # Every tool a client's token can call, and its parameters. Of these, only put's and get's
-# `local_path` names a file on nervus's own machine, inside the transfer folder; every other path is
+# `local_path` names a file on nervus' own machine, inside the transfer folder; every other path is
 # the machine's, the VM's or the Proxmox API's, and `export_id` names one of the client's own exports.
 TOOLS = {
     "hosts": set(),
@@ -55,7 +55,7 @@ ROUTES = {"/mcp", "/uploads", "/uploads/{request_key}", "/upload-pull", "/enroll
 
 async def test_a_client_can_call_these_tools_and_routes_and_no_other(tmp_path, ssh_server, pki):
     """With every part configured. A new tool, parameter or route fails here until it is added
-    above, with what of nervus's own machine it can name."""
+    above, with what of nervus' own machine it can name."""
     settings = _settings(tmp_path, ssh_server)
     settings = dataclasses.replace(settings, hosts={**settings.hosts, "hv": _hypervisor_entry()})
     audit = AuditLog(path=settings.audit_log_path)
@@ -78,7 +78,7 @@ async def test_a_client_can_call_these_tools_and_routes_and_no_other(tmp_path, s
 
 
 def test_as_installed_no_folder_a_client_names_holds_the_backups_folder_or_lies_in_it(tmp_path):
-    """The transfer folder, and the exports and uploads stores, where the shipped unit and nervus's
+    """The transfer folder, and the exports and uploads stores, where the shipped unit and nervus'
     own defaults put them (test_install_doc.py reads them from there), against where nervus keeps its
     backups: neither is in the other, so no path in one is a path in the other."""
     service = _installed(tmp_path)
@@ -93,7 +93,7 @@ SPELLINGS = ["its path", "climbing out", "a link to it", "a link to its folder"]
 
 
 class Machine:
-    """nervus's transfer folder and backups folder, laid out under a test folder as the shipped unit
+    """nervus' transfer folder and backups folder, laid out under a test folder as the shipped unit
     lays them out, one backup in it, and two links in the transfer folder as if something had left
     them there."""
 

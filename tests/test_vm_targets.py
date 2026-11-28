@@ -1,4 +1,4 @@
-"""A VM named by its id in nervus's tools (ADR-0022 step 3; decisions 2a, 4a,
+"""A VM named by its id in nervus' tools (ADR-0022 step 3; decisions 2a, 4a,
 5a, 6a): enrolled on the first call that names it, checked at every use,
 repaired when its address moves or its key changes, forgotten when it is
 gone; reached by every token whose allowlist holds the hypervisor's entry and
@@ -33,7 +33,7 @@ HV, HV_TOKEN, HOST_TOKEN = "hv", "sekret-hv", "sekret-host"
 
 class World:
     """One VM, its guest agent, the servers standing in for its addresses,
-    and nervus's VM targets over them."""
+    and nervus' VM targets over them."""
 
     def __init__(self, tmp_path, servers, server):
         self.tmp_path = tmp_path
@@ -207,10 +207,10 @@ async def test_a_vm_that_moved_and_was_rebuilt_is_enrolled_again(world, servers)
 
 async def test_access_taken_away_inside_the_vm_is_repaired(world):
     """Someone in the VM emptied agent's authorized_keys: its sshd refuses
-    nervus's key. The guest agent puts it back."""
+    nervus' key. The guest agent puts it back."""
     await world.visit()
     world.vm.authorized_keys.write_text("")
-    assert await world.visit() == "VM 123 enrolled again: nervus's access to it was repaired"
+    assert await world.visit() == "VM 123 enrolled again: nervus' access to it was repaired"
     assert world.scripts_run() == 2
     assert await world.visit() is None
 

@@ -75,7 +75,7 @@ own; terminating work is always a second, explicit choice.
 
 **2. Access is governed by a non-secret switches file, re-read on every request.**
 
-*Amended 2026-10-12 by ADR-0014 decision A:* the file moves to nervus's state directory,
+*Amended 2026-10-12 by ADR-0014 decision A:* the file moves to nervus' state directory,
 `/var/lib/nervus/switches.yaml`, so the UI can change it while the secrets stay read-only to
 nervus. It stays a file of its own, with the same content and rules.
 
@@ -123,7 +123,7 @@ the machines `hosts.yaml` describes, not on those added from the web UI or the V
 id, so a job on either was neither listed nor stopped. They now ask every machine nervus reaches,
 each trusted with the keys nervus pinned for it, and say which could not be read.
 
-It runs on nervus, uses nervus's own key to reach the target hosts, and bypasses
+It runs on nervus, uses nervus' own key to reach the target hosts, and bypasses
 token authentication entirely — it is the operator acting locally, authorised by
 holding root on the container, not a client acting through the tool surface. No
 kill capability is ever exposed as an MCP tool: that would let one client terminate
@@ -218,7 +218,7 @@ item 8".
   of two. Rejected for now on the same grounds: the first installation's container
   deliberately has no sshd, no password and no accounts (procedure 001), and reaching
   it from the machine that hosts it adds no new credential.
-- **Killing work by restarting nervus.** It does drop nervus's in-flight SSH
+- **Killing work by restarting nervus.** It does drop nervus' in-flight SSH
   connections, but it cannot be scoped to one client and it does nothing to
   detached jobs, which are the long-running work that actually matters.
 

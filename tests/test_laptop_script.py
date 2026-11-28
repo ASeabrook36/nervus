@@ -187,7 +187,7 @@ def test_a_different_root_saved_for_the_same_name_is_replaced_by_nervus_s_own_an
     (laptop.dir / f"root-{HOST}.pem").write_text(OTHER_ROOT + "\n")
     done = laptop.run()
     assert (laptop.dir / f"root-{HOST}.pem").read_text() == ROOT + "\n"
-    assert "in place of the one saved there before, another nervus's at that name" in done.stdout
+    assert "in place of the one saved there before, another nervus' at that name" in done.stdout
 
 
 def test_the_printed_settings_command_on_linux_names_the_roots_for_claude_code(laptop):
@@ -266,7 +266,7 @@ def test_codex_itself_reads_the_server_the_printed_command_adds(laptop):
 
 def test_another_client_is_told_the_helper_the_address_and_the_roots(laptop):
     done = laptop.run(client="other")
-    assert f"nervus's MCP address is {ORIGIN}/mcp" in done.stdout
+    assert f"nervus' MCP address is {ORIGIN}/mcp" in done.stdout
     assert f"{laptop.dir}/nervus-headers {HOST}-laptop prints them" in done.stdout
     assert "claude mcp" not in done.stdout and "codex" not in done.stdout
 
@@ -561,11 +561,11 @@ $clean = foreach ($at in [IO.File]::ReadAllLines($Cuts)) {
     assert all(at <= text.index("\n& {\n") + 1 for at in clean), clean
 
 
-# --- the line itself, run with the real curl against nervus's route over HTTPS ------------------
+# --- the line itself, run with the real curl against nervus' route over HTTPS ------------------
 
 @pytest.fixture
 def nervus_over_https(tmp_path):
-    """The laptop route served over HTTPS with a certificate of nervus's own authority, as nervus serves
+    """The laptop route served over HTTPS with a certificate of nervus' own authority, as nervus serves
     it, on 127.0.0.1; its key's pin and its root as nervus gives them."""
     import socket
     import threading
@@ -655,7 +655,7 @@ def test_the_line_run_with_the_real_curl_sets_the_computer_up_and_its_helper_giv
 
 @pytest.mark.skipif(shutil.which("curl") is None, reason="curl is not installed")
 def test_a_line_pinned_to_another_key_is_refused_by_curl_and_runs_nothing(nervus_over_https, tmp_path):
-    # ADR-0032 verification 5: the line refuses a server whose key is not nervus's.
+    # ADR-0032 verification 5: the line refuses a server whose key is not nervus'.
     from nervus.laptop import laptop_url
 
     served = nervus_over_https
@@ -755,3 +755,103 @@ iex ([IO.File]::ReadAllText($Script))
         server = tomllib.loads(toml_text)["mcp_servers"]["nervus"]
         assert server["url"] == f"{ORIGIN}/mcp" and server["http_headers_helper"].endswith(f'" {HOST}-laptop')
         assert "[Environment]::SetEnvironmentVariable('CODEX_CA_CERTIFICATE'" in done.stdout
+
+
+# --- the browsers' trust, for nervus' web page and its passkeys (ADR-0033 question 1) -------------------------------
+
+def _real_root() -> tuple[str, str]:
+    """A real root certificate, and its SHA-1 as Windows and the Mac's keychain name it."""
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "nervus test root")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True).sign(key, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM).decode().strip(), cert.fingerprint(hashes.SHA1()).hex().upper()
+
+
+def test_on_linux_the_browsers_trust_step_and_its_undo_are_printed_not_run(laptop):
+    done = laptop.run()
+    assert done.returncode == 0, done.stderr
+    root = laptop.dir / f"root-{HOST}.pem"
+    nss = laptop.home / ".pki" / "nssdb"
+    [add] = laptop.printed(done, "install -d")
+    [undo] = laptop.printed(done, "certutil -d")
+    assert f"-A -t C,, -n 'nervus {HOST}' -i '{root}'" in add and f"'sql:{nss}'" in add
+    assert undo == f"certutil -d 'sql:{nss}' -D -n 'nervus {HOST}'"
+    for printed in (add, undo):
+        subprocess.run([SH, "-n", "-c", printed], check=True)
+    assert "certutil" not in (laptop.w / "argv").read_text() and not nss.exists()  # printed, never run
+
+
+def test_on_a_mac_the_browsers_trust_step_is_for_websites_in_the_login_keychain_and_its_undo_names_the_root(tmp_path):
+    laptop = Laptop(tmp_path, os_name="Darwin")
+    _command(laptop.bin / "openssl", f'#!/bin/sh\nexec {shlex.quote(shutil.which("openssl"))} "$@"\n')
+    pem, sha1 = _real_root()
+    done = laptop.run(text=laptop_script(origin=ORIGIN, host=HOST, url=URL, pin=PIN, root_pem=pem,
+                                         token_id="laptop", client="claude-code"))
+    assert done.returncode == 0, done.stderr
+    root = laptop.dir / f"root-{HOST}.pem"
+    login = laptop.home / "Library" / "Keychains" / "login.keychain-db"
+    assert laptop.printed(done, "security add-trusted-cert") == [
+        f"security add-trusted-cert -r trustRoot -p ssl -k '{login}' '{root}'"]
+    assert laptop.printed(done, "security remove-trusted-cert") == [
+        f"security remove-trusted-cert '{root}' && security delete-certificate -Z {sha1} '{login}'"]
+    assert "trusted-cert" not in (laptop.w / "argv").read_text()  # printed, never run
+    assert "can vouch only for nervus' own names" in done.stdout
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="no PowerShell here")
+def test_on_windows_the_browsers_trust_step_is_the_accounts_own_store_and_its_undo_names_the_root(tmp_path):
+    import base64
+    import hashlib
+
+    home = tmp_path / "home"
+    home.mkdir()
+    pem, sha1 = _real_root()
+    (tmp_path / "laptop.ps1").write_text(laptop_powershell(origin=ORIGIN, host=HOST, url=URL + "/windows", pin=PIN,
+                                                           root_pem=pem, token_id="laptop", client="other"))
+    (tmp_path / "send").write_text(TOKEN)
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(r'''param([string]$Script, [string]$Send)
+function curl.exe {
+    $global:LASTEXITCODE = 0
+    if ($args -contains 'POST') { [IO.File]::ReadAllText($Send); ''; '200'; return }
+    if ($args -contains '--cacert') { return }
+    if ($args -contains 'NUL') { '200'; return }
+    $global:LASTEXITCODE = 2
+}
+function Import-Certificate { throw "Import-Certificate was run" }
+iex ([IO.File]::ReadAllText($Script))
+''')
+    done = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(harness), str(tmp_path / "laptop.ps1"),
+                           str(tmp_path / "send")], capture_output=True, text=True,
+                          env={**os.environ, "HOME": str(home)}, timeout=120)
+    out = done.stdout + done.stderr
+    assert done.returncode == 0 and "was run" not in out, out
+    root = home / ".config" / "nervus" / f"root-{HOST}.pem"
+    lines = [line.strip() for line in done.stdout.splitlines()]
+    [add] = [line for line in lines if line.startswith("Import-Certificate")]
+    assert add == f"Import-Certificate -FilePath '{root}' -CertStoreLocation Cert:\\CurrentUser\\Root"
+    assert f"Remove-Item 'Cert:\\CurrentUser\\Root\\{sha1}'" in lines
+    assert hashlib.sha1(base64.b64decode("".join(pem.splitlines()[1:-1]))).hexdigest().upper() == sha1
+
+
+def test_the_browsers_trust_commands_quote_a_home_folder_with_an_apostrophe(tmp_path):
+    """nervus' own folder may hold no quote, but the keychain's and Chrome's database are under the home folder."""
+    laptop = Laptop(tmp_path, os_name="Darwin")
+    home = tmp_path / "O'Brien"
+    home.mkdir()
+    done = laptop.run(HOME=str(home), XDG_CONFIG_HOME=str(laptop.home / ".config"),
+                      CLAUDE_CONFIG_DIR=str(laptop.home / ".claude"), CODEX_HOME=str(laptop.home / ".codex"))
+    assert done.returncode == 0, done.stderr
+    [add] = laptop.printed(done, "security add-trusted-cert")
+    assert shlex.split(add)[7] == str(home / "Library" / "Keychains" / "login.keychain-db")
+    subprocess.run([SH, "-n", "-c", add], check=True)

@@ -40,7 +40,7 @@ SHOWN = "https://nervus.example:8000/enroll/<code>"
 ACCOUNT = "alice"
 PASSWORD = "correct horse 7"
 OK_SCRIPT = ("echo 'nervus enrollment: asking nervus to check and add this machine'\n"
-             "echo \"nervus: web is enrolled, standard. In nervus's page, give a token this machine to let a "
+             "echo \"nervus: web is enrolled, standard. In nervus' page, give a token this machine to let a "
              "client use it.\"\n")
 
 
@@ -550,7 +550,7 @@ async def test_the_password_is_in_nothing_nervus_keeps_after_a_run_that_fails(wo
 
 async def test_the_code_is_not_in_nervus_log_where_asyncssh_names_the_command_it_runs(world, caplog):
     """Found by procedure 041: asyncssh logs each command at INFO, and the one a run sends the machine holds the code
-    in its URL; nervus's journal held it until the run ended. Shown with asyncssh's own logger, as the journal has it."""
+    in its URL; nervus' journal held it until the run ended. Shown with asyncssh's own logger, as the journal has it."""
     caplog.set_level(logging.INFO, logger="asyncssh")
     run, value, _ = await world.enroll(judged="enrolled web, standard")
     assert run.enrolled, run.outcome
@@ -761,7 +761,7 @@ async def test_a_machine_without_curl_or_apt_get_is_told_that_not_that_nervus_is
     world.stand.no_curl(apt="missing")
     monkeypatch.setenv("PATH", world.stand.only)
     run, _, _ = await world.enroll()
-    assert run.outcome == ("this machine has no curl, which fetches nervus's script, and no apt-get to install it "
+    assert run.outcome == ("this machine has no curl, which fetches nervus' script, and no apt-get to install it "
                            "with: install curl, then add the machine again. Nothing here was changed")
     assert not run.enrolled
 
@@ -999,7 +999,7 @@ def test_without_curl_or_apt_get_it_says_so_and_changes_nothing(tmp_path, shell)
     stand.no_curl(apt="missing")
     done = _run_root_without_curl(stand, shell, tmp_path)
     assert done.returncode == 1 and done.stdout == ""
-    assert done.stderr == ("nervus enrollment: this machine has no curl, which fetches nervus's script, and no "
+    assert done.stderr == ("nervus enrollment: this machine has no curl, which fetches nervus' script, and no "
                            "apt-get to install it with: install curl, then add the machine again. Nothing here "
                            "was changed\n")
 
@@ -1012,7 +1012,7 @@ def test_a_curl_that_apt_get_cannot_install_says_so_and_runs_nothing(tmp_path, s
     done = _run_root_without_curl(stand, shell, tmp_path)
     assert done.returncode == 1 and "the script ran" not in done.stdout
     assert done.stderr.splitlines()[-1] == ("nervus enrollment: apt-get could not install curl, which fetches "
-                                            "nervus's script: install it, then add the machine again")
+                                            "nervus' script: install it, then add the machine again")
     assert "could not reach nervus" not in done.stderr
 
 
@@ -1021,13 +1021,13 @@ def test_the_command_nervus_runs_is_the_two_lines_as_the_adr_gives_them():
     assert root_command("https://h/e/C0DE", PIN, "https://h/e/<code>") == (
         "if ! command -v curl >/dev/null 2>&1; then "
         "command -v apt-get >/dev/null 2>&1 || { echo 'nervus enrollment: this machine has no curl, which fetches "
-        "nervus'\"'\"'s script, and no apt-get to install it with: install curl, then add the machine again. "
+        "nervus'\"'\"' script, and no apt-get to install it with: install curl, then add the machine again. "
         "Nothing here was changed' >&2; exit 1; }; "
         "echo 'nervus enrollment: installing curl'; "
         "DEBIAN_FRONTEND=noninteractive apt-get update -q </dev/null >/dev/null "
         "&& DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl </dev/null >/dev/null "
         "&& command -v curl >/dev/null 2>&1 "
-        "|| { echo 'nervus enrollment: apt-get could not install curl, which fetches nervus'\"'\"'s script: "
+        "|| { echo 'nervus enrollment: apt-get could not install curl, which fetches nervus'\"'\"' script: "
         "install it, then add the machine again' >&2; exit 1; }; fi; "
         "t=$(mktemp) || exit 1; trap 'rm -f \"$t\"' EXIT; "
         f"curl -fsSk --pinnedpubkey {pin_arg} -o \"$t\" https://h/e/C0DE "

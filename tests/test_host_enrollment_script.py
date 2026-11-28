@@ -7,7 +7,7 @@ ones that need root, or a Linux kernel, are stood in for: id, getent,
 useradd, su, chown, visudo, apt-get, systemctl, bwrap, apparmor_parser, and
 curl, which keeps what it was sent and answers as nervus would. A machine whose
 AppArmor restricts user namespaces (question 9) has the kernel's switch at 1
-under its folder, and its su fails as bwrap does there until nervus's profile
+under its folder, and its su fails as bwrap does there until nervus' profile
 is loaded. Procedure 036 tried the
 read-only shell itself on real machines; the trial in step 6 runs this."""
 
@@ -23,7 +23,7 @@ from nervus.host_enrollment import (APPARMOR_PROFILE_PATH, APT_HOOK_PATH, BWRAP_
                                     READONLY_SHELL, READONLY_SHELL_PATH, enroll_script, own_hash,
                                     remove_commands, remove_readonly_commands)
 
-# nervus's CA public key, as nervus passes it (ADR-0025 decision 4).
+# nervus' CA public key, as nervus passes it (ADR-0025 decision 4).
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeNervusKeyForTheseTestsOnly0123456789ab nervus-ca"
 HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTheseTestsOnly0123456789abc root@web"
 MACHINE = "0123456789abcdef0123456789abcdef"
@@ -32,7 +32,7 @@ PIN = "sha256//47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
 URL = "https://192.0.2.1:8000/enroll/CODE"
 REAL = ["sh", "wc", "cat", "cut", "rm", "mkdir", "chmod", "mv", "printf", "ls", "mktemp", "env", "touch", "dirname", "cp",
         "sha256sum", "grep", "tr", "rmdir"]
-# The accounts nervus's page names by default (ADR-0031 question 8).
+# The accounts nervus' page names by default (ADR-0031 question 8).
 RW, RO = "nervusagent", "nervusagent-readonly"
 SHELLS = ["sh"] + (["dash"] if shutil.which("dash") else [])
 
@@ -58,7 +58,7 @@ STANDINS = {
     # shell's, so they come only when CMD runs it, not when an account writes its own key.
     "su": ('echo "su $*" >> "$W/log"; case "$4" in *readonly-shell*) '
            '[ -n "${SU_FAILS:-}" ] && { echo "bwrap: No permissions to create new namespace" >&2; exit 1; }; '
-           # Where AppArmor restricts user namespaces, as bwrap fails there until nervus's profile is in.
+           # Where AppArmor restricts user namespaces, as bwrap fails there until nervus' profile is in.
            '[ -n "${USERNS_RESTRICTED:-}" ] && { [ ! -e "$W/.profile-loaded" ] || [ -n "${STILL_FAILS:-}" ]; } '
            '&& { echo "bwrap: setting up uid map: Permission denied" >&2; exit 1; };; esac; '
            'HOME=$W/home/$5 exec sh -c "$4"'),
@@ -147,7 +147,7 @@ class Machine:
         return (self.w / "users" / name).exists()
 
     def gid_of(self, name):
-        """The id of the account's own group (ADR-0031: nervus's copy of bwrap is that group's)."""
+        """The id of the account's own group (ADR-0031: nervus' copy of bwrap is that group's)."""
         gids = self.w / "gids" / name
         return (gids if gids.exists() else self.w / "users" / name).read_text().strip()
 
@@ -195,7 +195,7 @@ class Machine:
         """The removal commands as the page shows them for this machine's
         accounts (ADR-0031), run in a root shell, the system paths under this
         machine's folder."""
-        if commands is None:  # as nervus's record has them: the accounts the script said it made (question 9)
+        if commands is None:  # as nervus' record has them: the accounts the script said it made (question 9)
             report = (self.w / "report").read_text().splitlines() if (self.w / "report").exists() else []
             made = [line.split()[1] for line in report if line.startswith("nervus-made ")]
             commands = remove_commands(None if self.level == "read-only" else RW, RO, made=made,
@@ -271,14 +271,14 @@ def test_read_only_makes_the_read_only_account_behind_the_read_only_shell(machin
 
 @pytest.mark.parametrize("level", ["read-only", "standard", "full"])
 def test_its_progress_says_each_account_trusts_nervus_certificate_authority(machine, level):
-    """Since ADR-0025 the line written is nervus's CA, not its key (procedure
-    042, finding 2); the owner reads this line on nervus's progress page."""
+    """Since ADR-0025 the line written is nervus' CA, not its key (procedure
+    042, finding 2); the owner reads this line on nervus' progress page."""
     done = machine.run(level)
     assert done.returncode == 0, done.stderr
     lines = done.stdout.splitlines()
-    assert f"nervus enrollment: {RO} trusts nervus's certificate authority, read-only" in lines
-    assert (f"nervus enrollment: {RW} trusts nervus's certificate authority" in lines) == (level != "read-only")
-    assert "nervus's key" not in done.stdout and machine.keys.startswith("cert-authority")
+    assert f"nervus enrollment: {RO} trusts nervus' certificate authority, read-only" in lines
+    assert (f"nervus enrollment: {RW} trusts nervus' certificate authority" in lines) == (level != "read-only")
+    assert "nervus' key" not in done.stdout and machine.keys.startswith("cert-authority")
 
 
 @pytest.mark.parametrize("level", ["read-only", "standard", "full"])
@@ -359,7 +359,7 @@ def test_an_existing_account_ends_with_exactly_nervus_key_and_says_so(machine, l
     # ADR-0031 question 8: used as it is, its groups said, and its own keys' replacement said.
     assert f"nervus enrollment: using the account {RO}, which was here already, as it is: it is in the groups {RO} adm" \
         in done.stdout
-    assert f"nervus enrollment: {RO}'s own SSH keys are replaced by nervus's line" in done.stdout
+    assert f"nervus enrollment: {RO}'s own SSH keys are replaced by nervus' line" in done.stdout
 
 
 @pytest.mark.parametrize("level", ["read-only", "standard", "full"])
@@ -418,7 +418,7 @@ def test_what_nervus_answers_is_shown_and_a_refusal_fails(machine):
 @pytest.mark.parametrize("level", ["read-only", "standard", "full"])
 def test_when_nervus_does_not_add_the_machine_the_accounts_it_made_are_deleted_again(machine, level):
     """ADR-0031 question 12: an add nervus refuses leaves the machine as it was: the accounts the script made
-    are deleted, and nervus's sudoers line and read-only shell go with them."""
+    are deleted, and nervus' sudoers line and read-only shell go with them."""
     done = machine.run(level, STATUS="422", ANSWER="nervus: nervus checked 192.0.2.10 and did not add it")
     assert done.returncode == 1
     assert not machine.exists(RO) and not machine.home_of(RO).exists() and not machine.sudoers.exists()
@@ -437,7 +437,7 @@ def test_when_nervus_cannot_be_reached_its_key_is_taken_off_again(machine):
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_full_on_the_machine_nervus_runs_on_is_refused_before_anything_changes(machine, shell):
-    """ADR-0024 decision 6, enforced by the script too: nervus's machine id
+    """ADR-0024 decision 6, enforced by the script too: nervus' machine id
     reaches it only hashed with the code, and nothing is made before the
     comparison."""
     done = machine.run("full", nervus_machine=MACHINE, shell=shell)
@@ -566,7 +566,7 @@ def test_the_script_asks_nervus_whether_its_code_is_still_good_before_anything(m
 def test_a_used_or_expired_code_changes_nothing(machine, level):
     """Procedure 037 step 7: a fetch that failed leaves an older script in
     the folder for the second line to run. Its code is spent, so it stops at
-    once instead of changing the machine and taking nervus's key off."""
+    once instead of changing the machine and taking nervus' key off."""
     done = machine.run(level, FIRST_STATUS="404")
     assert done.returncode == 1 and "used or expired" in done.stderr and "Nothing here was changed" in done.stderr
     assert len(machine.log) == 1 and machine.keys is None and not machine.sudoers.exists()
@@ -593,7 +593,7 @@ def test_tmux_already_there_is_left_alone(machine):
 
 
 # --- where AppArmor keeps programs from making user namespaces (question 9) ----------------------
-# Ubuntu since 24.04: bwrap cannot start as installed, so read-only gives nervus's own copy of it,
+# Ubuntu since 24.04: bwrap cannot start as installed, so read-only gives nervus' own copy of it,
 # which only agent may run, a profile letting that copy alone make them, and an apt hook keeping the
 # copy the system's. Read-only's alone: every other level, and removal, takes the three off.
 
@@ -613,7 +613,7 @@ def test_read_only_where_apparmor_restricts_namespaces_gives_nervus_copy_of_bwra
     assert machine.hook.read_text().count("DPkg::Post-Invoke") == 1
     assert f"! cmp -s {machine.bin / 'bwrap'} /usr/local/lib/nervus/bwrap; then cp {machine.bin / 'bwrap'} " \
            f"/usr/local/lib/nervus/.bwrap && chown root:{machine.gid_of(RO)}" in machine.hook.read_text()
-    # Tried as the read-only account, refused; the profile loaded; tried again; and only then nervus's key.
+    # Tried as the read-only account, refused; the profile loaded; tried again; and only then nervus' key.
     tries = [i for i, line in enumerate(machine.log) if line.startswith("su ") and "readonly-shell" in line]
     loaded = machine.log.index(f"apparmor_parser -r {machine.profile}")
     keyed = next(i for i, line in enumerate(machine.log) if line.startswith("su ") and "authorized_keys" in line)
@@ -624,7 +624,7 @@ def test_read_only_where_apparmor_restricts_namespaces_gives_nervus_copy_of_bwra
 def test_where_the_copy_still_cannot_start_nothing_is_left_and_read_only_is_refused(tmp_path):
     machine = Machine(tmp_path, restricted=True)
     done = machine.run("read-only", USERNS_RESTRICTED="1", STILL_FAILS="1")
-    assert done.returncode == 1 and "even as nervus's own copy with its AppArmor profile" in done.stderr
+    assert done.returncode == 1 and "even as nervus' own copy with its AppArmor profile" in done.stderr
     assert "add it as standard" in done.stderr and "setting up uid map" in done.stderr
     assert machine.nothing_of_question_9 and f"apparmor_parser -R {machine.profile}" in machine.log
     assert machine.keys is None
@@ -633,7 +633,7 @@ def test_where_the_copy_still_cannot_start_nothing_is_left_and_read_only_is_refu
 def test_a_profile_apparmor_will_not_load_leaves_nothing_and_read_only_is_refused(tmp_path):
     machine = Machine(tmp_path, restricted=True)
     done = machine.run("read-only", USERNS_RESTRICTED="1", PARSER_FAILS="1")
-    assert done.returncode == 1 and "AppArmor would not load nervus's profile" in done.stderr
+    assert done.returncode == 1 and "AppArmor would not load nervus' profile" in done.stderr
     assert "the test's" in done.stderr and machine.nothing_of_question_9 and machine.keys is None
 
 
@@ -654,7 +654,7 @@ def test_another_level_takes_the_three_off_then_makes_them_afresh_for_the_read_o
     assert machine.run("read-only", USERNS_RESTRICTED="1").returncode == 0 and machine.copy.exists()
     done = machine.run(level, USERNS_RESTRICTED="1")
     assert done.returncode == 0, done.stderr
-    assert "took off nervus's copy of bwrap, its AppArmor profile and its apt hook" in done.stdout
+    assert "took off nervus' copy of bwrap, its AppArmor profile and its apt hook" in done.stdout
     removed = machine.log.index(f"apparmor_parser -R {machine.profile}")
     loaded = len(machine.log) - 1 - machine.log[::-1].index(f"apparmor_parser -r {machine.profile}")
     assert removed < loaded and machine.copy.exists() and machine.profile.exists() and machine.hook.exists()
@@ -674,7 +674,7 @@ def test_when_nervus_does_not_add_a_restricted_machine_the_three_go_too(tmp_path
     machine = Machine(tmp_path, restricted=True)
     done = machine.run("read-only", USERNS_RESTRICTED="1", STATUS="422", ANSWER="nervus: did not add it")
     assert done.returncode == 1 and "copy of bwrap with its AppArmor profile" in done.stderr
-    assert machine.nothing_of_question_9 and not machine.keys  # no line of nervus's
+    assert machine.nothing_of_question_9 and not machine.keys  # no line of nervus'
 
 
 def test_the_removal_commands_take_the_copy_its_profile_and_its_hook_off(tmp_path):
@@ -691,7 +691,7 @@ def test_every_other_level_s_opening_comment_says_it_takes_the_three_off(level):
     own = own_hash("CODE", ELSEWHERE) if level == "full" else None
     head = enroll_script(name="web", level=level, origin="https://n:8000", url=URL, pin=PIN, key=KEY,
                          own_hash=own).split("\nset -u\n")[0]
-    assert "Takes off nervus's copy of bwrap (/usr/local/lib/nervus/bwrap), its AppArmor" in head
+    assert "Takes off nervus' copy of bwrap (/usr/local/lib/nervus/bwrap), its AppArmor" in head
 
 
 def test_read_only_s_opening_comment_names_the_three_and_when():

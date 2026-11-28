@@ -147,15 +147,15 @@ class TokenCodes:
         with self.database.transaction() as db:
             code = self._get(db, "hash", _hash(value))
             if code is None:
-                raise CodeRefused("unknown", "this line's code is unknown: make a new one on nervus's Clients page")
+                raise CodeRefused("unknown", "this line's code is unknown: make a new one on nervus' Clients page")
             spent = db.execute("UPDATE token_code SET used_at = ?, used_from = ? WHERE id = ? AND used_at IS NULL "
                                "AND expires_at > ?", (now, used_from, code.id, now)).rowcount
             if not spent:
                 if code.used_at is not None:
                     raise CodeRefused("used", "this line's code was used already, so the token went to whatever "
-                                              "ran it first. If that was not you, revoke the token on nervus's "
+                                              "ran it first. If that was not you, revoke the token on nervus' "
                                               "Clients page, and issue another")
-                raise CodeRefused("expired", "this line's code has expired: on nervus's Clients page, give the "
+                raise CodeRefused("expired", "this line's code has expired: on nervus' Clients page, give the "
                                              "token a new line, or issue another")
             if db.execute("SELECT 1 FROM token_code WHERE token_id = ? AND id != ? AND used_at IS NOT NULL",
                           (code.token_id, code.id)).fetchone():
@@ -166,7 +166,7 @@ class TokenCodes:
                           for table in ("issued_token", "assigned_token"))
             if changed != 1:
                 raise CodeRefused("revoked", f"the token {code.token_id} was revoked, so this line hands over "
-                                             "nothing: issue another on nervus's Clients page")
+                                             "nothing: issue another on nervus' Clients page")
             return token_value, self._get(db, "id", code.id)
 
     def of_tokens(self) -> dict[str, TokenCode]:

@@ -58,7 +58,7 @@ from nervus.audit import AuditError, AuditLog
 from nervus.config import ConfigError
 
 # Where the recovery key's public half is kept, beside the other secrets and,
-# like them, read-only to nervus under its unit. Relative to nervus's
+# like them, read-only to nervus under its unit. Relative to nervus'
 # working directory, as the other secrets' defaults are.
 RECOVERY_KEY = "secrets/recovery.pub"
 # An age X25519 recipient: "age1" and bech32 characters.

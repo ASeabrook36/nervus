@@ -34,12 +34,12 @@ Read off a full-level machine through nervus on 2026-10-21. Every call nervus ma
 machine's `sshd` journal as one line:
 
 ```
-Accepted publickey for agent from <nervus's address> port <port> ssh2: ED25519 SHA256:<nervus's key>
+Accepted publickey for agent from <nervus' address> port <port> ssh2: ED25519 SHA256:<nervus' key>
 ```
 
 The account, the address and the key are the same for every client. The session's environment
-carries nothing about the client, and `authorized_keys` holds one line, nervus's key. So the machine
-cannot tell clients apart; only nervus's audit log can (ADR-0003 decision 4 says the same). The one
+carries nothing about the client, and `authorized_keys` holds one line, nervus' key. So the machine
+cannot tell clients apart; only nervus' audit log can (ADR-0003 decision 4 says the same). The one
 thing that differs per call is the port nervus connected from: the two calls read differed, so
 nervus appears to open one connection per call, though two calls do not prove it never reuses one.
 
@@ -59,7 +59,7 @@ OpenSSH lets an account trust a certificate authority instead of a key: one line
 `authorized_keys`,
 
 ```
-cert-authority,<the level's options> ssh-ed25519 <nervus's CA public key>
+cert-authority,<the level's options> ssh-ed25519 <nervus' CA public key>
 ```
 
 and any key carrying a certificate that authority signed, naming `agent`, logs in. A certificate
@@ -115,13 +115,13 @@ the enrollment flow change, the CA key, and we need to just be clear about the t
    decisions 1 to 3), set up by the tool made for them: the same line, with no options.
 5. **The threat model says plainly what protects the record of which client did what**, and that it
    holds with nothing configured elsewhere. Wording for ADR-0007:
-   - **nervus's audit log is the record, and it is out of every client's reach.** The intent record
+   - **nervus' audit log is the record, and it is out of every client's reach.** The intent record
      is written before anything reaches a machine (ADR-0001 s10), so a command cannot remove the
      record of itself, an attempt to tamper with logs included. No MCP tool reads or writes it
-     (ADR-0005 s4, ADR-0007 decision 8). No client reaches nervus's own machine as root
+     (ADR-0005 s4, ADR-0007 decision 8). No client reaches nervus' own machine as root
      (ADR-0024 decision 6), and read-only or standard there cannot read the log's folder.
    - **This needs no copy anywhere.** A copy elsewhere (ADR-0009 decision 4, ADR-0007 decision 8's
-     forwarding) defends against root on nervus's machine, a compromised nervus or its operator,
+     forwarding) defends against root on nervus' machine, a compromised nervus or its operator,
      not against clients. Many people will never set one up, and nervus must not lean on it.
    - **Where a copy exists, no client may reach it** (ADR-0009 decision 4 already requires this:
      pulled, not pushed, by a key that can only read). The docs say that a copy on a machine
@@ -149,7 +149,7 @@ Raised in the same session and set aside by the operator:
 
 ### 1. Which key nervus presents with the certificate
 
-- **a. nervus's existing key, with a new CA key signing a certificate for it at each connection.**
+- **a. nervus' existing key, with a new CA key signing a certificate for it at each connection.**
   A machine not yet moved still accepts the bare key, so every machine works throughout the move;
   once all are moved, the bare-key lines are gone and the key alone opens nothing.
 - b. The CA key only, and a fresh key made in memory for each connection, never on disk. One secret
@@ -157,7 +157,7 @@ Raised in the same session and set aside by the operator:
   stragglers anyway.
 
 *Recommended: a.* **Decided 2026-10-21: a.** The move is machine by machine (consequence 4); a now, b later as a small change
-if wanted. The CA key is made where nervus's key is, by the installer (ADR-0023), kept as it is
+if wanted. The CA key is made where nervus' key is, by the installer (ADR-0023), kept as it is
 (`0600`, read-only to nervus), and like it has no export path (ADR-0007 decision 7).
 
 ### 2. The validity window
@@ -173,20 +173,20 @@ per call for the run id to be in the journal.
 
 ### 3. A machine underneath nervus
 
-Decision 5's first point holds only if no client has root over nervus's machine. ADR-0024
+Decision 5's first point holds only if no client has root over nervus' machine. ADR-0024
 decision 6 refuses full access to the machine nervus runs on, but checks its machine id, and a
 hypervisor or container host under nervus has another. A client with full access there, or a
-hypervisor API that reaches nervus's own guest, can stop nervus and rewrite its disk, the log
+hypervisor API that reaches nervus' own guest, can stop nervus and rewrite its disk, the log
 included. ADR-0009 decision 4 met this for one installation with a copy first; that is the copy
 people cannot be assumed to make.
 
 - **a. Say it, everywhere the guarantee is stated, and ask at the moment it matters:** the README's
   non-goals, `docs/install.md` where it says where nervus may run, and the Machines page when full
   access is chosen ("Does nervus run on this machine, as a VM or container? Then a client given full
-  access here can rewrite nervus's audit log"). A hypervisor connection is set up by hand, and its
-  docs say to exclude nervus's own guest, as ADR-0009 does.
+  access here can rewrite nervus' audit log"). A hypervisor connection is set up by hand, and its
+  docs say to exclude nervus' own guest, as ADR-0009 does.
 - b. As a, and nervus refuses full access where it can tell it is a guest of that machine (for
-  example, nervus's address among the machine's guests). Not reliable across hypervisors; a
+  example, nervus' address among the machine's guests). Not reliable across hypervisors; a
   refusal that misses cases may be trusted more than it deserves.
 - c. Leave it to ADR-0009's pattern: a copy required first. Not something nervus can enforce on a
   friend's machine.
@@ -197,12 +197,12 @@ point where the person can still choose otherwise.
 ## Consequences
 
 1. **For someone reading a machine's journal:** each nervus login names the token and the run,
-   written by the machine; the run finds the call in nervus's audit log.
+   written by the machine; the run finds the call in nervus' audit log.
 2. **For enrolling:** the same two lines and the same guest-agent step, writing a different line.
    No step per client, ever.
 3. **For nervus:** a second key to make and keep; signing at each connection; the label and the
    port in `exec`, `exec_bg` and the audit record.
-4. **For machines already given nervus's key** (described by hand in `hosts.yaml`, or enrolled
+4. **For machines already given nervus' key** (described by hand in `hosts.yaml`, or enrolled
    before this): they keep working with the bare key until moved, and their journal names no client
    until then. Moving one is re-enrolling it, or one line changed by hand, given in
    `docs/install.md`; an installation's own machines are moved by a deployment procedure.
@@ -220,7 +220,7 @@ deploy procedure, before the next preview export.
    **Done 2026-10-27.** First read through nervus off a full-level throwaway VM: every nervus login
    the same line, account, address and key, the port alone differing, as Context says. Built:
    - **The CA key** is `--ssh-ca-key`, by default `secrets/nervus_ca_ed25519`, made by the installer
-     with `ssh-keygen` beside nervus's key (and by the hand steps in `docs/install.md`). nervus reads
+     with `ssh-keygen` beside nervus' key (and by the hand steps in `docs/install.md`). nervus reads
      it once at start and refuses to start without it, or with it readable by others, as it does
      for its key.
    - **The certificate** (`nervus.certs`), signed at each connection made on a client's call: key ID
@@ -228,7 +228,7 @@ deploy procedure, before the next preview export.
      valid five minutes either side of signing; a random serial; no forced command, no extensions
      (nervus runs commands and SFTP only, which need none). A token id outside letters, digits,
      `.`, `_` and `-` is percent-encoded, since the token file's ids are checked by nothing.
-     nervus's plain key is offered after the certificate, so a machine not yet moved works as before.
+     nervus' plain key is offered after the certificate, so a machine not yet moved works as before.
    - **The call** is set once per call, after its intent record, and carried into the work it starts
      (an export's copy, an upload's delivery), so those connections name it too.
    - **The port:** the result records of `exec`, `exec_bg`, `job`, `put`, `get`, `export` and an
@@ -255,10 +255,10 @@ deploy procedure, before the next preview export.
    machine's system log back: the label names the token and the intent record's run, for `exec` and
    for `exec_bg`'s job; a `logger` that fails changes neither output nor exit code. The real journal,
    and `logger` inside the read-only sandbox, are the trial's (step 5).
-3. ~~Enrollment for hosts and VMs writes the CA line; nervus's SSH check after enrolling uses the
+3. ~~Enrollment for hosts and VMs writes the CA line; nervus' SSH check after enrolling uses the
    certificate.~~ **Done 2026-10-27.**
    - **A question this record did not answer**, raised before building (rule 6): the check after a
-     machine added from nervus's page reports back is made for no client, so what does its
+     machine added from nervus' page reports back is made for no client, so what does its
      certificate name? **Decided by the operator on 2026-10-27:** `operator run=<record>`, the
      record being that report's audit record, which already says `actor: operator`. A client's key
      ID always begins `token=`, so the two cannot be confused. The same form is to serve
@@ -267,18 +267,18 @@ deploy procedure, before the next preview export.
      nervus-ca`) where it handed its own. The host script writes `cert-authority,restrict,command=
      "…/readonly-shell" <CA>` at read-only and `cert-authority <CA>` at standard and full, each
      level's options as before; the VM script writes `cert-authority <CA>`. A machine so enrolled
-     admits only certificates nervus signs, never nervus's plain key.
+     admits only certificates nervus signs, never nervus' plain key.
    - **The check:** after a machine's report, under that report's audit record, signed as
      `operator`; its result record carries `ssh_ports`. A VM is enrolled during a client's call, so
      its check names that client and run, as step 1 made it.
    - **Tests:** the host script, run for read-only and standard, writes a line that a real OpenSSH
-     `sshd` reads as written (the read-only shell's path pointed at a stand-in): it admits nervus's
+     `sshd` reads as written (the read-only shell's path pointed at a stand-in): it admits nervus'
      certificate, logs `ID operator run=<run>`, runs the level's command, and refuses the plain key
      (`tests/test_certs.py`). The report's check signs as the operator under its own record, its
      port recorded (`tests/test_host_enrollment_route.py`). The VM tests' stand-in machines now read
      `cert-authority` lines as `sshd` does, and enroll inside a client's call.
    - **Consequence, until those are signed:** on a machine enrolled this way, the clean-up of an
-     upload a restart interrupted is refused, so its temporary file, named as nervus's, stays.
+     upload a restart interrupted is refused, so its temporary file, named as nervus', stays.
      `nervus-ctl` reaches only the machines `hosts.yaml` describes, which keep the bare key until
      moved. **Both signed the same day, at the operator's word (3a, below).**
 3a. **Done 2026-10-27, asked for by the operator before step 4:** what no client asks for is
@@ -287,14 +287,14 @@ deploy procedure, before the next preview export.
      record (`tool: upload`, `actor: operator`, `action: cleanup`, the upload's id), logs in signed
      `operator run=<that record>`, and writes a result carrying `ssh_ports`. If the record cannot
      be written, that upload's machine is not asked.
-   - **`nervus-ctl`:** it reads the CA key from nervus's unit (`--ssh-ca-key`). Listing jobs, for
+   - **`nervus-ctl`:** it reads the CA key from nervus' unit (`--ssh-ca-key`). Listing jobs, for
      `status` and for `lock --kill-work`, first writes an operator record `list_jobs`, naming the
      machines it asks; its logins are signed for that record. **The operator chose on 2026-10-27**
      that `status` write this record, though it had written nothing before; the other choice left
      `status` unable to list jobs on a machine enrolled with the CA. If the record cannot be written,
      `status` still shows the switches and says no machine was asked. Killing jobs is signed for the
      `lock` record that asked for it; the `kill_work` record carries `ssh_ports`.
-   - **Tests:** against a real `sshd` whose line admits nervus's CA alone, `nervus-ctl lock --all
+   - **Tests:** against a real `sshd` whose line admits nervus' CA alone, `nervus-ctl lock --all
      --kill-work` lists and kills, and the machine logs `ID operator run=` the `list_jobs` record,
      then the `lock` record; the plain key is refused there. The clean-up removes the leftover on
      such a machine, logging `ID operator run=` its own record, whose result has that login's port.
@@ -310,7 +310,7 @@ deploy procedure, before the next preview export.
      underneath nervus"; the README says what keeps the record of which client did what, and that
      it needs no copy; `docs/install.md`'s "Where nervus may run" and its hypervisor section say
      the same; and the Machines page's full-access choice asks "Does nervus run on this machine, as
-     a VM or container? Then a client given full access here can rewrite nervus's audit log."
+     a VM or container? Then a client given full access here can rewrite nervus' audit log."
    - **Moving a machine** (consequence 4), in `docs/install.md`: a machine from the Machines page
      is added again under its name at the same level; any other has its line replaced by hand, at
      standard or full `cert-authority <CA>`, at read-only with the read-only shell's options kept.
@@ -332,13 +332,13 @@ deploy procedure, before the next preview export.
    10.0p2) through a throwaway nervus installed from this branch, item 7 by search; four findings,
    none blocking, recorded there. **Procedure 043 done 2026-10-28** (deployed; it found the deploy
    tool's new check skipping itself, fixed the same day) and **procedure 044 done 2026-10-28**: every
-   machine of this installation trusts nervus's CA alone. Every verification item is observed;
+   machine of this installation trusts nervus' CA alone. Every verification item is observed;
    Accepted at the operator's word. Whether the tool that sets up
    a hypervisor host's accounts should write the CA line too was not answered here; raised with the
    operator. **Decided by the operator on 2026-10-28: yes** ("yes, change it"), decision 4 below
    amended. Built the same day: the tool writes `cert-authority <CA>` for both accounts, asks for
-   the CA's fingerprint in place of nervus's key's, stops on a nervus with no CA, and checks its
-   work with a certificate signed for five minutes as the operator's, then checks nervus's key
+   the CA's fingerprint in place of nervus' key's, stops on a nervus with no CA, and checks its
+   work with a certificate signed for five minutes as the operator's, then checks nervus' key
    alone is refused. Not yet run anywhere: this installation's hypervisor was moved by procedure
    044.
 

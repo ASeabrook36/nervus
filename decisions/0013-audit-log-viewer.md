@@ -63,7 +63,7 @@ as read are in deployment note 0013. What they showed:
 - **What is not in the log: the output of a command.** An `exec` result holds the exit code,
   the output's size, whether it was cut short, and `log_path`, where the full output sits *on
   the target*. The viewer can show that a command ran and how it ended, not what it printed.
-  (ADR-0001 s10 says the same; "what came back" in nervus's client instructions means only
+  (ADR-0001 s10 says the same; "what came back" in nervus' client instructions means only
   that.)
 
 ### What the viewer must guard against
@@ -212,7 +212,7 @@ one small script, decided then".
 1. **None.** The page shows the log as it was when loaded; reloading shows what is new.
 2. **The page reloads itself** every so often, by an HTML instruction, with no script.
 3. **One small script** that fetches new rows as they arrive. The pages' protection that no
-   script runs (ADR-0012, standard browser protections) would loosen to allow nervus's own.
+   script runs (ADR-0012, standard browser protections) would loosen to allow nervus' own.
 
 **Recommended: 1.** The log serves accountability after the fact (ADR-0007 decision 1). A
 page that reloads itself loses the operator's place while they read back. A script reopens
@@ -281,8 +281,8 @@ one line, in the moment the operator most needs it.
 ## Found while reading, for the record
 
 **A token with the full level can read the log through an MCP tool.** ADR-0005 verification
-4 and ADR-0007 verification 7 say no MCP tool reaches it. The full level on nervus's own host
-(ADR-0009 decision 3) reaches nervus's machine as root, and the first installation's reads for
+4 and ADR-0007 verification 7 say no MCP tool reaches it. The full level on nervus' own host
+(ADR-0009 decision 3) reaches nervus' machine as root, and the first installation's reads for
 this ADR went that way (deployment note 0013). That is ADR-0009's grant, made knowingly, and
 not changed here.
 Those two verification items should name it as the exception when they are observed.
@@ -357,7 +357,7 @@ whole, filters, search, and the layout at phone width.
 3) found that a few client calls could drive one record to megabytes — a character outside the Basic
 Multilingual Plane costs twelve bytes once JSON-escaped — wedging the off-box copy, which refuses a
 line over 8 MiB, and the viewer. Commit 8dbca55 bounded every record: each client string was cut to
-4096 characters with a marker, a record still over 256 KiB kept only nervus's own fields, and the
+4096 characters with a marker, a record still over 256 KiB kept only nervus' own fields, and the
 viewer's backward scan was bounded.
 
 **What that cost, and the change.** An intent cut to fit records only the start of what the call

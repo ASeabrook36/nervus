@@ -84,7 +84,7 @@ key.
 - The cost: when the session expires, the operator runs that command again, as root on the
   nervus machine.
 
-**B. Off loopback, the UI always uses HTTPS, on its own port, with nervus's own certificate
+**B. Off loopback, the UI always uses HTTPS, on its own port, with nervus' own certificate
 (ADR-0010).** This holds even where MCP is served over plain HTTP, as on the operator's
 instance with `--insecure-plain-http`. A sign-in session sent over plain HTTP could be taken by
 anyone who can watch the network.
@@ -151,5 +151,5 @@ Moves to Accepted when observed in tests first seen to fail, or on a machine:
    and a client can then run a command there.
 5. A sign-in link works once and only once. A session ends after 12 hours. Without a session,
    the UI shows nothing but how to sign in (A).
-6. Off loopback, the UI does not answer over plain HTTP. Over HTTPS it presents nervus's own
+6. Off loopback, the UI does not answer over plain HTTP. Over HTTPS it presents nervus' own
    certificate, whose fingerprint is the one nervus prints at start (B).

@@ -106,7 +106,7 @@ async def test_exec_times_out_on_long_running_command(ssh_server):
 
 # --- connect() uses nothing of the running account's ssh setup --------------
 # asyncssh reads ~/.ssh/config and SSH_AUTH_SOCK by default. Either would let
-# something other than nervus's own key and the pinned host keys shape a
+# something other than nervus' own key and the pinned host keys shape a
 # connection: a ProxyCommand changes where it goes, an agent offers other keys.
 
 

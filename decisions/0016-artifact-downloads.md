@@ -7,12 +7,12 @@ session recommended in a draft of this ADR ("all as recommended"). Each question
 options, so the record shows what was not chosen.
 **Date:** 2026-10-13, revised 2026-10-14 after the requesting session's reply
 **Rewritten:** 2026-10-17, under ADR-0019 F, to name no installation. No decision changed; decision
-D's limits are stated as nervus's defaults. The original, with the first installation's figures,
+D's limits are stated as nervus' defaults. The original, with the first installation's figures,
 is deployment note 0016.
 **Decided by:** the operator, 2026-10-14
 **Builds on:** ADR-0001 s5, s6, s9 and s10 (no command filtering, the per-token allowlist, the
 tool surface, the audit log); ADR-0009 decision 2 (Proxmox's permissions are the boundary
-for VMs; nervus's own container is out of the scoped token's reach); ADR-0003 and ADR-0014 (a switched-off
+for VMs; nervus' own container is out of the scoped token's reach); ADR-0003 and ADR-0014 (a switched-off
 or revoked client is refused everywhere); ADR-0011 decision 1 and ADR-0014 decision F (what
 nervus writes is in SQLite; a table is added without changing the version)
 **Asked for by:** a request pasted by the operator on 2026-10-13, written for a Codex
@@ -21,7 +21,7 @@ session in another of the operator's projects. That session answered the draft's
 
 ## Context
 
-**What a client can do today.** `get` copies a file from a host into nervus's transfer
+**What a client can do today.** `get` copies a file from a host into nervus' transfer
 directory, `/opt/nervus/transfer` on the nervus machine, and answers `{"ok": true}`. Nothing
 carries the file the rest of the way, to the machine the client runs on. The only route a
 client has is through command output. The requester's Codex session moved an archive of about
@@ -62,8 +62,8 @@ file goes straight to disk, and the model sees only the size and the checksum.
   keystore's prompt, as every connection already does.
 - **Proxmox 9.2.3's guest-agent `file-read`** takes `file`, `offset` and `count` (at most
   16 MiB a call), and `decode=0` returns the bytes base64-encoded rather than as decoded
-  text. It needs `VM.GuestAgent.FileRead` on the VM (the host's API schema). nervus's scoped
-  token holds that on every VM but nervus's own, and `VM.GuestAgent.Unrestricted`, which
+  text. It needs `VM.GuestAgent.FileRead` on the VM (the host's API schema). nervus' scoped
+  token holds that on every VM but nervus' own, and `VM.GuestAgent.Unrestricted`, which
   running commands needs (`/access/permissions`, through nervus). So nervus itself can read a VM's file in chunks,
   through the API it already uses, with no guest account, no SSH into the VM, and no port
   opened on it. **How fast it is has not been measured.** Whether a VM has `stat` and
@@ -89,7 +89,7 @@ file goes straight to disk, and the model sees only the size and the checksum.
     be near the 1.3 MB/s. That is expected, not measured. The requester's 7 MB archive would take
     about 6 seconds, and a 256 MiB export about 3½ minutes. **The ceilings stand.** Question
     I's waiting and polling is what makes the larger sizes workable.
-- **nervus's filesystem is shared with the audit log and the database.** Filling it would stop
+- **nervus' filesystem is shared with the audit log and the database.** Filling it would stop
   nervus writing audit records, so storage for downloads needs a hard ceiling.
 - **The first installation serves MCP over plain HTTP** (`--insecure-plain-http`; ADR-0010).
   Every token already crosses its network in the clear on every call. A download on the same port sends no
@@ -117,7 +117,7 @@ unchanged.
 
 ### A. How the file reaches the client
 
-1. **An HTTP download on nervus's MCP port**: `GET /exports/<id>`, with the client's own
+1. **An HTTP download on nervus' MCP port**: `GET /exports/<id>`, with the client's own
    token in the `Authorization` header, checked exactly as an MCP call is (the token, the
    off switch, the audit). The id names the export. It is not a secret and grants nothing
    alone. Byte ranges for resuming. The client instructions pass the header through
@@ -132,7 +132,7 @@ unchanged.
 3. A one-time link with a secret in it (a "ticket"). It needs no token in the client's
    shell, but the link is a credential, and it would appear in the tool result and in the
    URL, which the request rules out.
-4. The UI on port 8443. It needs a browser session, and `curl` does not trust nervus's own
+4. The UI on port 8443. It needs a browser session, and `curl` does not trust nervus' own
    certificate.
 
 *Recommended: 1.*
@@ -158,7 +158,7 @@ sources:
 - **a VM** (`vmid`, `path`): read by nervus through Proxmox's guest-agent `file-read`, in
   chunks. Allowed for any token whose allowlist includes the Proxmox host's scoped entry, as the
   `proxmox` tool is. Which VM and which file is **Proxmox's decision** (ADR-0009 decision 2).
-  nervus's own container is a container, which the guest agent cannot reach at all.
+  nervus' own container is a container, which the guest agent cannot reach at all.
 
 Directories are not exported; a client makes an archive at the source first (the requester's
 reply: that suits it). **The transfer directory is not a source**, as the requester asks. Its
@@ -176,7 +176,7 @@ Options for the VM case:
 ### D. Limits on size and space
 
 1. **One export at most 256 MiB. All exports together at most 1 GiB, counting copies still
-   being made. Never leave nervus's filesystem with under 2 GiB free.** These are nervus's
+   being made. Never leave nervus' filesystem with under 2 GiB free.** These are nervus'
    defaults, sized for a small dedicated machine; making them configurable is left to a future
    release (ADR-0019, the operator's policy 2). Before copying,
    nervus reads the source's size and **reserves** that much against the total, under a
@@ -195,7 +195,7 @@ them later is a one-line change and a deploy.
    once it has checked the file (`export` with `action: "delete"`). Files go in
    **`/var/lib/nervus/exports`**, which nervus may already write (`StateDirectory=`), apart
    from the transfer directory, so `get` and `put` can never reach them. Each export's
-   record is a new table in nervus's database, added without changing the version
+   record is a new table in nervus' database, added without changing the version
    (ADR-0014 F), so a rollback can still open the database.
 2. One hour.
 3. Until the client deletes it.
@@ -228,7 +228,7 @@ that can be relaxed later.
 
 1. **The remote path is the target's business.** nervus does not filter it, because
    `agent` and the guest agent are root there (ADR-0001 s5). A link on the source is
-   followed by the source, as `get` already does. **On nervus's side, the client never
+   followed by the source, as `get` already does. **On nervus' side, the client never
    names a path.** Staged files are named by nervus with a random id, created
    exclusively, never through a link. A download opens only a recorded, finished export,
    by id, and refuses anything but a regular file inside `/var/lib/nervus/exports`.
@@ -303,7 +303,7 @@ ownership and the audit records are built so an upload can reuse them.
    refuse. nervus cannot remove that step, and the client instructions say so.
 3. File contents and tokens cross the network in the clear until MCP moves to HTTPS (ADR-0010),
    as they already do for every call.
-4. Up to 1 GiB of nervus's disk may hold exports at once, by default. The 2 GiB floor protects the
+4. Up to 1 GiB of nervus' disk may hold exports at once, by default. The 2 GiB floor protects the
    audit log.
 5. A published nervus inherits all of this. With HTTPS (ADR-0010) the token and the file
    are both encrypted.
@@ -364,4 +364,4 @@ asserted:
    audit log, before and after (procedure 023 step 7); the commands as written, in tests.
 10. The demonstration in step 7 of the order of work, observed through the Codex session's
     own record and the file on the client's machine. **Observed 2026-10-15** (procedure 023 step 6):
-    Codex's report, and nervus's records of its export and its whole download.
+    Codex's report, and nervus' records of its export and its whole download.

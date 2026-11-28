@@ -2,12 +2,12 @@
 """compare-refusals -- is a switched-off client refused exactly as a wrong token is?
 
 ADR-0003 item 8, checked on the machine. Run on the nervus machine (inside its
-container, if it has one), as root, with nervus's own venv; it can be fed in on
+container, if it has one), as root, with nervus' own venv; it can be fed in on
 standard input, so nothing has to be copied there first:
 
     /opt/nervus/.venv/bin/python - <token id> < compare-refusals
 
-The token's value is read from nervus's token file on that machine and sent only to
+The token's value is read from nervus' token file on that machine and sent only to
 nervus on the same machine, so it never crosses the network or reaches the screen.
 
 The client must be on at the start. The script opens a session as that client,
@@ -205,7 +205,7 @@ def nervus_ctl(unit: Path, *argv: str) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="compare-refusals", description="ADR-0003 item 8 on the machine.")
-    parser.add_argument("--unit", type=Path, default=ctl.UNIT, help=f"nervus's unit file (default {ctl.UNIT})")
+    parser.add_argument("--unit", type=Path, default=ctl.UNIT, help=f"nervus' unit file (default {ctl.UNIT})")
     parser.add_argument("--pairs", type=int, default=200, help="timing pairs (default 200)")
     parser.add_argument("token_id")
     args = parser.parse_args(argv)

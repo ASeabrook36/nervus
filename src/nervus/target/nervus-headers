@@ -1,6 +1,6 @@
 #!/bin/sh
 # nervus-headers -- the header that carries one nervus token, for a client to send when it
-# connects (ADR-0032 question 5). nervus's laptop line put this here.
+# connects (ADR-0032 question 5). nervus' laptop line put this here.
 #
 #   nervus-headers <name>
 #
@@ -18,7 +18,7 @@ set -u
 case $1 in ''|*[!A-Za-z0-9._-]*) echo "nervus-headers: $1 is not a token's name" >&2; exit 2 ;; esac
 
 if [ "$(uname -s)" = Darwin ]; then
-  # Absolute, so a folder earlier on PATH cannot stand in for it; another only for nervus's own tests.
+  # Absolute, so a folder earlier on PATH cannot stand in for it; another only for nervus' own tests.
   token=$("${NERVUS_SECURITY_BIN:-/usr/bin/security}" find-generic-password -a nervus -s "nervus-$1" -w 2>/dev/null) || {
     echo "nervus-headers: no keychain item nervus-$1, or reading it was refused" >&2; exit 1; }
 else

@@ -37,7 +37,7 @@ wrong. There is no installer, no container image (ADR-0005 decision 1) and no fi
 ### What the code needs, read from it
 
 - **Python 3.11 or later**, and the packages `pyproject.toml` declares; nothing compiled beyond
-  what the wheels carry. `ssh-keygen` for nervus's key; SQLite from Python.
+  what the wheels carry. `ssh-keygen` for nervus' key; SQLite from Python.
 - **systemd, in two places.** The unit runs nervus, with its sandboxing (`ProtectSystem=strict`,
   `StateDirectory=`), and **`nervus-ctl` reads every path from that unit and its drop-ins**
   (`ctl.py`), so the off switch, sign-in links and token tools work only where a systemd unit
@@ -52,7 +52,7 @@ wrong. There is no installer, no container image (ADR-0005 decision 1) and no fi
 
 ADR-0007 decision 2 sorts installations by one question. Take the user's **everyday computer**: the
 one where their clients (Claude Code, Codex) run, and where any program they run might be hostile.
-**Can a program there get inside nervus without going through nervus's front door?**
+**Can a program there get inside nervus without going through nervus' front door?**
 
 - **Tier 1: nervus lives on a different physical computer from the everyday one** (recommended).
   Nothing on the everyday computer can get in. The form nervus takes there does not matter: a
@@ -80,8 +80,8 @@ container and a VM are alike:
 The user declares the tier in first-run setup (ADR-0015).
 
 **Apart from the tiers: nervus on a machine it also controls.** A friend with one Linux server may
-want it to be both nervus's home and a machine agents act on. That is dangerous for another reason:
-nervus holds root there, so any agent can, through nervus itself, read nervus's key, tokens and
+want it to be both nervus' home and a machine agents act on. That is dangerous for another reason:
+nervus holds root there, so any agent can, through nervus itself, read nervus' key, tokens and
 audit log on that machine, and reach every other machine as nervus. That is ADR-0001 s2's reason
 for a machine of its own. It is safe only if nervus has no root on its own machine: not enrolled,
 or enrolled read-only (ADR-0005 decision 5), which is not built.
@@ -104,7 +104,7 @@ or enrolled read-only (ADR-0005 decision 5), which is not built.
 ### 1. What this ADR covers
 
 - **a. Where nervus may run, and the installer, here; host enrollment and read-only access in the
-  next ADR (ADR-0024).** The installer is about nervus's own machine; enrollment is about every
+  next ADR (ADR-0024).** The installer is about nervus' own machine; enrollment is about every
   other machine, and read-only access is a design of its own (what a forced command allows).
 - b. All of item 2 in one ADR.
 
@@ -114,7 +114,7 @@ for where nervus runs.
 ### 2. Where nervus may run, for the preview
 
 - **a. Supported: Linux on a separate computer, in whatever form (tier 1, recommended), and Linux on
-  the everyday computer under nervus's own account (tier 2). Supported and declared tier 3: Linux
+  the everyday computer under nervus' own account (tier 2). Supported and declared tier 3: Linux
   in a VM the everyday computer hosts. Not for the preview, and the docs say why: macOS natively,
   Windows, a container image, and a machine nervus also controls with root.**
 - b. Tier 1 only. Simplest to support, but a friend without a hypervisor or a spare box has no way
@@ -183,8 +183,8 @@ machine) rather than by its name.
 
 ### 6. What the installer does, and what it leaves
 
-- **a. On nervus's own machine, as root, everything `docs/install.md` steps 2, 3, 7 and 8 do: the
-  account, the code and its venv, the folders, nervus's SSH key, its TLS authority and certificate
+- **a. On nervus' own machine, as root, everything `docs/install.md` steps 2, 3, 7 and 8 do: the
+  account, the code and its venv, the folders, nervus' SSH key, its TLS authority and certificate
   (`tls-init`, with the names given and the machine's addresses), the unit and a drop-in, the off
   switch, and an empty inventory and token file; then it starts nervus and prints the root's
   fingerprint and a sign-in link.** It leaves: tokens to the UI (ADR-0014); the tier to first-run
@@ -199,7 +199,7 @@ machine) rather than by its name.
 
 ### 7. How it runs, and from what
 
-- **a. `install.sh` at the top of the preview repository, run as root on nervus's machine from a
+- **a. `install.sh` at the top of the preview repository, run as root on nervus' machine from a
   copy of the repository there (a clone, or `docs/install.md`'s archive): it installs exactly the
   committed tree it sits in, refusing uncommitted changes in a clone. It prints what it will do and
   waits for "yes", or proceeds with `--yes`. It refuses a machine that already has nervus, and says
@@ -217,7 +217,7 @@ release is installed, which this tree holds, and the command that upgrades.
 
 ## Consequences
 
-1. **For a friend:** one command on nervus's machine, then the browser: sign in, choose the
+1. **For a friend:** one command on nervus' machine, then the browser: sign in, choose the
    tier, issue tokens, and point clients at nervus (`docs/clients.md`). `docs/install.md` opens with
    where nervus may run and which tier each place is, then the installer; the hand steps stay
    below it, for other distributions and for reading what the installer does.

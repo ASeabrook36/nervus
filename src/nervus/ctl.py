@@ -30,22 +30,22 @@ off.
   that were switched off one by one still off.
 - Every action is written to the audit log with the actor "operator"
   (decision 6). So is each listing of jobs: every login nervus-ctl makes
-  carries a certificate signed by nervus's CA naming `operator` and that
+  carries a certificate signed by nervus' CA naming `operator` and that
   record (ADR-0025), and a machine enrolled with the CA admits nothing else.
 - `signin` prints a link that signs a browser in to the UI once, within 5
   minutes, and the certificate fingerprint to check the browser's warning
   against. Signing in needs the authority every other command here needs
   (ADR-0011 question A). `signout --all` ends every browser's session.
 
-- Backups (ADR-0027): `backup` makes one, as nervus's account, locked to the
+- Backups (ADR-0027): `backup` makes one, as nervus' account, locked to the
   recovery key's public half; `backup --check` opens one with the private
   half, typed and never saved, and changes nothing but its record; `restore`
   puts one in place, checking it first and keeping what it replaces, and
   starts nervus in lockdown; `recovery-key` makes the key pair and prints the
   private half once; `start-empty` and `accept-keys` are the person's way past
-  nervus's refusals to start (question 6), each audited.
+  nervus' refusals to start (question 6), each audited.
 
-It takes every path from nervus's own unit file and its drop-ins, the arguments
+It takes every path from nervus' own unit file and its drop-ins, the arguments
 systemd starts nervus with, so it always acts on the files the running service reads. A lock
 written anywhere else would leave the client on while the operator believed it
 off.
@@ -105,11 +105,11 @@ class Service:
     ssh_port: int
     database: Path
     ui_url: str  # "" when the unit gives none
-    tls_cert: Path  # the UI's certificate: the one given, or nervus's own
+    tls_cert: Path  # the UI's certificate: the one given, or nervus' own
     tls_renewed: Path  # where nervus writes its renewal, and serves it from (ADR-0021 D1)
     user: str | None  # the unit's User=, the account nervus runs as
     tls_key: Path = Path(DEFAULT_TLS_KEY_PATH)  # the key beside tls_cert
-    tls_issuer: Path | None = None  # nervus's own issuer key, if it serves with nervus's own TLS (ADR-0027 question 6)
+    tls_issuer: Path | None = None  # nervus' own issuer key, if it serves with nervus' own TLS (ADR-0027 question 6)
     proxmox: Path | None = None  # the Proxmox settings, if the unit gives --proxmox
     recovery_key: Path = Path("secrets/recovery.pub")  # the recovery key's public half (ADR-0027 question 2)
     drop_ins: tuple[Path, ...] = ()  # the installation's own flags (ADR-0019)
@@ -132,10 +132,10 @@ def _effective(unit: Path) -> tuple[list[str], str, str | None]:
         try:
             text = path.read_text()
         except OSError as exc:
-            raise ConfigError(f"cannot read nervus's unit file {path}: {exc}") from exc
+            raise ConfigError(f"cannot read nervus' unit file {path}: {exc}") from exc
         lines = text.replace("\\\n", " ").splitlines()
         if any(line.startswith(("Environment=", "EnvironmentFile=")) for line in lines):
-            # nervus's defaults can come from NERVUS_* variables; this cannot see
+            # nervus' defaults can come from NERVUS_* variables; this cannot see
             # what systemd would pass, so it refuses rather than guess.
             raise ConfigError(f"{path} sets an environment; nervus-ctl cannot tell which files nervus uses")
         for line in lines:
@@ -160,7 +160,7 @@ def exec_start(unit: Path) -> list[str]:
 def read_unit(unit: Path) -> Service:
     """The paths in the ExecStart nervus runs with, its unit file and drop-ins
     read as systemd reads them, resolved against its WorkingDirectory, parsed
-    by nervus's own option parser."""
+    by nervus' own option parser."""
     from nervus.__main__ import parse_args
 
     argv, workdir, user = _effective(unit)
@@ -234,7 +234,7 @@ async def _connect(service: Service, host, authority: CertificateAuthority, rout
     pinned keys, as nervus trusts it; one of hosts.yaml's, with the known_hosts
     file. A machine that does not answer is given up on after SSH_CONNECT_SECONDS,
     so that one dead machine cannot hold up status or the off switch."""
-    # As the account chosen in nervus's one place (ADR-0031): for the operator's
+    # As the account chosen in nervus' one place (ADR-0031): for the operator's
     # own work, the read-write account, or where the machine is read-only, its
     # read-only one, signed read-only.
     route = certs.take(route or accounts.choose(None, host))
@@ -254,7 +254,7 @@ def machines(service: Service) -> tuple[dict[str, Host], str | None]:
     any could not be known: hosts.yaml's; those added from the web UI's
     Machines page (ADR-0024, ADR-0026); and each VM used by its id (ADR-0022),
     as `vmid N`, the audit page's name for it. The last two are read from
-    nervus's database, as the account nervus runs as; a hand-written entry
+    nervus' database, as the account nervus runs as; a hand-written entry
     keeps its name over an added one, as nervus has it (enrolled_hosts.merged).
 
     A VM is asked where nervus last reached it, with the keys nervus pinned:
@@ -280,7 +280,7 @@ def machines(service: Service) -> tuple[dict[str, Host], str | None]:
 
 def _accounts_of(host) -> list[tuple[str, certs.Route | None]]:
     """Each account nervus runs jobs as on `host`, by the name nervus-ctl gives
-    it: the one chosen for nervus's own work, by the machine's name; and the
+    it: the one chosen for nervus' own work, by the machine's name; and the
     read-only one beside it, as `<name> (<account>)` (ADR-0031), whose jobs are
     a read-only client's, reached by a read-only certificate."""
     labels: list[tuple[str, certs.Route | None]] = [(host.name, None)]
@@ -291,7 +291,7 @@ def _accounts_of(host) -> list[tuple[str, certs.Route | None]]:
 
 
 async def _sessions(service: Service, host, authority: CertificateAuthority, route=None) -> list[str]:
-    """Job ids of nervus's tmux sessions on one inventory entry, as one of its
+    """Job ids of nervus' tmux sessions on one inventory entry, as one of its
     accounts. Two entries may be one machine with two accounts, and each has
     its own sessions; so has a machine's read-only account (ADR-0031)."""
     conn = await _connect(service, host, authority, route)
@@ -448,7 +448,7 @@ def _as_account(service: Service, code: str, args: list[str], what: str, stdin: 
         try:
             entry = pwd.getpwnam(service.user)
         except KeyError as exc:
-            raise ConfigError(f"nervus's unit runs it as {service.user!r}, which is not an account here") from exc
+            raise ConfigError(f"nervus' unit runs it as {service.user!r}, which is not an account here") from exc
         account = {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": []}
     done = subprocess.run(
         [sys.executable, "-I", "-c", code, *args],
@@ -465,7 +465,7 @@ def _as_account(service: Service, code: str, args: list[str], what: str, stdin: 
 
 
 def database_change(service: Service, action: str, *extra: str) -> dict:
-    """Make one change to nervus's database, or read it, as the account
+    """Make one change to nervus' database, or read it, as the account
     nervus runs as (_as_account). The child never makes the database, but for
     `start-empty`'s "make": nervus does, when it starts."""
     return _as_account(service, _DATABASE_CHANGE, [str(service.database.absolute()), action, *extra],
@@ -473,8 +473,8 @@ def database_change(service: Service, action: str, *extra: str) -> dict:
 
 
 def operator_record(service: Service, action: str, fields: dict) -> str:
-    """Write an operator record to nervus's audit log (ADR-0003 decision 6), as
-    the account nervus runs as (_as_account), so a log this makes is nervus's.
+    """Write an operator record to nervus' audit log (ADR-0003 decision 6), as
+    the account nervus runs as (_as_account), so a log this makes is nervus'.
     Returns the record's id."""
     request = json.dumps({"action": action, "fields": fields})
     return _as_account(service, _AUDIT_APPEND, [str(service.audit_log.absolute())],
@@ -504,7 +504,7 @@ def signin(service: Service, out) -> int:
     """ADR-0012 decisions 4, 6 and 7a: a link that signs a browser in once,
     within 5 minutes, and what to check the browser's warning against."""
     if not service.ui_url:
-        print("nervus-ctl: nervus's unit gives no --ui-url, so there is no address to sign in at. "
+        print("nervus-ctl: nervus' unit gives no --ui-url, so there is no address to sign in at. "
               "Add the address browsers use, such as --ui-url https://<name>:8443, to its ExecStart, "
               "in a drop-in of the installation's own",
               file=out)
@@ -530,7 +530,7 @@ def signin(service: Service, out) -> int:
     print(f"Sign in once, by {until} ({LINK_SECONDS // 60} minutes from now):\n\n"
           f"  {service.ui_url}/signin?link={made['value']}\n", file=out)
     if certificate is not None:
-        print("If the browser warns that nobody vouches for nervus's certificate, accept it only if the "
+        print("If the browser warns that nobody vouches for nervus' certificate, accept it only if the "
               f"browser shows this fingerprint for it:\n\n  certificate SHA-256 {certificate}\n", file=out)
     return 0
 
@@ -622,7 +622,7 @@ async def lock(service: Service, target: str | None, kill_work: bool, yes: bool,
         operator_record(service, "kill_work", {"target": target or "all", "jobs": [f"{h}/{j}" for h, j in to_kill],
                                                "outcome": lines, **certs.ssh_ports()})
         print("A process that detached itself from its job's session can survive this. On a host where "
-              "nervus's account has sudo, `sudo -n pkill -u <account>` is the blunt instrument.", file=out)
+              "nervus' account has sudo, `sudo -n pkill -u <account>` is the blunt instrument.", file=out)
     return 0
 
 
@@ -654,7 +654,7 @@ class _NotOff(Exception):
 
 # --- backups (ADR-0027) ------------------------------------------------------------
 
-# Run in a child process, as nervus's account, by backup(). It prints one JSON
+# Run in a child process, as nervus' account, by backup(). It prints one JSON
 # object: the backup made, or why none was.
 _BACKUP = """
 import json, sys, time
@@ -704,14 +704,14 @@ def read_secret(prompt: str) -> str:
 
 
 def _owner(service: Service) -> tuple[int, int] | None:
-    """(uid, gid) of nervus's account, when nervus-ctl runs as root and can give
+    """(uid, gid) of nervus' account, when nervus-ctl runs as root and can give
     files to it; otherwise None, and files stay the caller's."""
     if os.geteuid() != 0 or not service.user:
         return None
     try:
         entry = pwd.getpwnam(service.user)
     except KeyError as exc:
-        raise ConfigError(f"nervus's unit runs it as {service.user!r}, which is not an account here") from exc
+        raise ConfigError(f"nervus' unit runs it as {service.user!r}, which is not an account here") from exc
     return entry.pw_uid, entry.pw_gid
 
 
@@ -734,7 +734,7 @@ def _backup_path(service: Service, file: str) -> Path:
 
 
 def backup(service: Service, out) -> int:
-    """Question 4: one backup, as nervus's account, then the keeping."""
+    """Question 4: one backup, as nervus' account, then the keeping."""
     key = recipient(service.recovery_key)
     pieces = restore.pieces(service)
     request = {
@@ -749,7 +749,7 @@ def backup(service: Service, out) -> int:
     for name in made["removed"]:
         print(f"  removed {name}, no longer kept", file=out)
     if "unrecorded" in made:
-        print(f"  (when it was made is not in nervus's database: {made['unrecorded']})", file=out)
+        print(f"  (when it was made is not in nervus' database: {made['unrecorded']})", file=out)
     return 0
 
 
@@ -765,7 +765,7 @@ def backup_check(service: Service, file: str, out, secret) -> int:
         if not restore.log_begins_with(service.audit_log, opened.log_size, opened.log_sha256):
             raise restore.BackupRefused(
                 f"its audit log is not the start of {service.audit_log}: it is not a backup of this nervus, "
-                "or this nervus's log has been changed since it was made")
+                "or this nervus' log has been changed since it was made")
     except restore.BackupRefused as exc:
         operator_record(service, "backup_check", {"file": path.name, "passed": False, "reason": str(exc)})
         print(f"nervus-ctl: the check FAILED: {exc}", file=out)
@@ -774,7 +774,7 @@ def backup_check(service: Service, file: str, out, secret) -> int:
     database_change(service, "backup_event", json.dumps(
         {"kind": "checked", "file": path.name, "made_at": opened.made_at, "at": time.time()}))
     print(f"the check passed: {path.name}, made {_when(opened.made_at)}, opens with this recovery key, is whole, "
-          "and its audit log is the start of this nervus's", file=out)
+          "and its audit log is the start of this nervus'", file=out)
     return 0
 
 
@@ -904,7 +904,7 @@ def start_empty(service: Service, out, ask) -> int:
 
 def accept_keys(service: Service, out, ask) -> int:
     """Question 6, as the operator added it: a key replaced on purpose,
-    accepted as nervus's own."""
+    accepted as nervus' own."""
     issuer = service.tls_issuer if service.tls_issuer is not None and service.tls_issuer.exists() else None
     found = identity.fingerprints(identity.Keys(ssh_key=service.ssh_key, ssh_ca_key=service.ssh_ca, tls_issuer=issuer))
     row = database_change(service, "identity")["identity"]
@@ -956,7 +956,7 @@ def upgrade_record(service: Service, stage: str, was: str, now: str, why: str | 
     return 0
 
 
-# Run in a child process by upgrade_backup, as nervus's account, whose folder the backups are in. It
+# Run in a child process by upgrade_backup, as nervus' account, whose folder the backups are in. It
 # prints one JSON object: what was kept or removed, or why not.
 _KEPT_BACKUP = """
 import json, sys
@@ -987,7 +987,7 @@ def upgrade_backup(service: Service, stage: str, release: str, file: str | None,
     built: `keep`, before nervus is stopped, gives that backup a second name
     the daily keeping never removes; `only`, once nervus is up on the release,
     removes the backups kept for earlier upgrades; `drop`, when the upgrade
-    went back, removes the one kept for it. Each is done as nervus's account,
+    went back, removes the one kept for it. Each is done as nervus' account,
     and is an operator record: a keeping whose record cannot be written does
     not happen (ADR-0001 s10); what was removed is recorded after."""
     folder = restore.backups_folder(service)
@@ -1011,7 +1011,7 @@ def upgrade_backup(service: Service, stage: str, release: str, file: str | None,
         return 1
     name = Path(file).name
     if "/" in file and os.path.realpath(Path(file).parent) != os.path.realpath(folder):
-        print(f"nervus-ctl: {file} is not in nervus's backup folder, {folder}; nothing changed", file=out)
+        print(f"nervus-ctl: {file} is not in nervus' backup folder, {folder}; nothing changed", file=out)
         return 1
     kept_as = kept_name(name, release)
     record = operator_record(service, "upgrade_backup", {"stage": "keep", "before": release, "file": name,
@@ -1080,8 +1080,8 @@ def last_check(service: Service, out) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="nervus-ctl", description="nervus's off switch (ADR-0003), and signing in to its UI (ADR-0012).")
-    parser.add_argument("--unit", type=Path, default=UNIT, help=f"nervus's unit file (default {UNIT})")
+        prog="nervus-ctl", description="nervus' off switch (ADR-0003), and signing in to its UI (ADR-0012).")
+    parser.add_argument("--unit", type=Path, default=UNIT, help=f"nervus' unit file (default {UNIT})")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="which release is installed, and every client: on or off, and its running jobs")
     for name in ("lock", "unlock"):
@@ -1106,7 +1106,7 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("recovery-key", help="make the recovery key pair; its private half is printed once")
     p.add_argument("--replace", action="store_true", help="replace the recovery key there is")
     sub.add_parser("start-empty", help="start with an empty database, or a new audit log, on purpose")
-    sub.add_parser("accept-keys", help="accept a key of nervus's replaced on purpose")
+    sub.add_parser("accept-keys", help="accept a key of nervus' replaced on purpose")
     p = sub.add_parser("upgrade-record", help="record an upgrade's start, its end, its going back, or that it "
                                               "left nervus down (install.sh --upgrade does)")
     p.add_argument("stage", choices=UPGRADE_STAGES)

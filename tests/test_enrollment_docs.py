@@ -1,7 +1,7 @@
 """docs/install.md step 3 and docs/clients.md on enrolled machines (ADR-0024
 step 5, ADR-0026 step 5), tested as written: the commands that check the key
 Connect shows print the fingerprint the page shows; the line and the removal commands are the
-ones nervus's page shows; the levels are the three decided, read-only said
+ones nervus' page shows; the levels are the three decided, read-only said
 honestly (decision 1's "the docs must say exactly that"); and what the docs
 tell a client about a read-only machine is what the read-only shell does."""
 
@@ -47,7 +47,7 @@ def _table(section):
 
 def test_the_line_is_the_one_the_page_shows():
     # ADR-0032 question 7: one line, as the page shows it.
-    written = _block("enroll").replace("<nervus's key>", PIN[len("sha256//"):]).replace(
+    written = _block("enroll").replace("<nervus' key>", PIN[len("sha256//"):]).replace(
         "<nervus>", "nervus.example").replace("<one-time code>", "C0DE")
     shown = enroll_line(enroll_url("nervus.example", 8000, "C0DE"), PIN)
     assert len(written.splitlines()) == 1
@@ -61,7 +61,7 @@ def test_the_guide_says_the_root_shell_form_and_that_a_cut_download_changes_noth
 
 
 def test_the_removal_commands_are_the_ones_the_page_shows():
-    # ADR-0031: the commands for a machine with nervus's two accounts, by nervus's names.
+    # ADR-0031: the commands for a machine with nervus' two accounts, by nervus' names.
     assert _block("remove") == remove_commands(READWRITE, READONLY, made=(READWRITE, READONLY))
 
 
@@ -142,7 +142,7 @@ def test_step_3_offers_connect_first_and_keeps_the_line_as_advanced():
     said = " ".join(step.split())
     assert said.index("**Connect.**") < said.index("**Log in once**") < said.index("### Advanced: one line run on")
     assert said.index("<!-- install:fingerprint -->") < said.index("### Advanced") < said.index("<!-- install:enroll -->")
-    for words in ("a `.local` name works only where nervus's machine runs mDNS", "`avahi-daemon` and `libnss-mdns`",
+    for words in ("a `.local` name works only where nervus' machine runs mDNS", "`avahi-daemon` and `libnss-mdns`",
                   "the account name, in its audit log", "never the password",
                   "where the machine takes only SSH keys", "where only `su` reaches root",
                   "where you do not trust the network", "read the script before it runs",

@@ -165,7 +165,7 @@ def _ran(stdout="", returncode=0):
 
 def test_every_address_on_every_interface_is_read_temporary_ones_included():
     # A temporary IPv6 address is reachable while it lasts, so it counts here,
-    # unlike in nervus's certificate (tls.machine_addresses).
+    # unlike in nervus' certificate (tls.machine_addresses).
     assert read_interface_addresses(_ran(json.dumps(IP_JSON))) == [
         "127.0.0.1", "192.168.1.10", "2a01:4f8::10", "2a01:4f8::abcd", "fe80::5054:ff:fe12:3456"]
 

@@ -1,4 +1,4 @@
-"""nervus's read-only shell (ADR-0024 step 1): what it asks bubblewrap for, and
+"""nervus' read-only shell (ADR-0024 step 1): what it asks bubblewrap for, and
 what it refuses. bwrap itself, the kernel's enforcement, runs only on Linux;
 here a stand-in records its arguments and then runs what follows `--`,
 unconfined, so the shell's own logic is tested in a real sh. Asked `--help`,
@@ -74,7 +74,7 @@ def test_a_system_bwrap_that_knows_no_disable_userns_runs_as_before(host):
 
 
 def test_standard_input_reaches_the_command_as_nervus_sends_it(host):
-    """nervus's exec runs `bash -s` with its script on standard input."""
+    """nervus' exec runs `bash -s` with its script on standard input."""
     done, _ = host("bash -s", stdin="echo from-stdin\n")
     assert done.returncode == 0 and done.stdout == "from-stdin\n"
 
@@ -124,7 +124,7 @@ def test_a_command_naming_sftp_server_elsewhere_is_just_a_command(host):
     assert args[args.index("--") + 1:] == ["/bin/bash", "-c", "echo /usr/lib/openssh/sftp-server"]
 
 
-# --- nervus's own copy of bubblewrap, where AppArmor restricts user namespaces (ADR-0024 question 9) ---
+# --- nervus' own copy of bubblewrap, where AppArmor restricts user namespaces (ADR-0024 question 9) ---
 # Enrollment puts it at /usr/local/lib/nervus/bwrap, 0750 root:agent, with a profile letting it alone make
 # user namespaces; the shell runs it with --disable-userns, so nothing inside makes one of its own.
 

@@ -1,4 +1,4 @@
-"""nervus's addresses in its certificate (ADR-0022 step 5, decision 10a):
+"""nervus' addresses in its certificate (ADR-0022 step 5, decision 10a):
 `tls-init` names the machine's own stable addresses, and `tls-reissue` adds an
 address later, from the same issuer, so a client that reaches nervus by
 address keeps the root it saved when the address moves."""
@@ -80,7 +80,7 @@ def _addresses(cert_path):
 
 
 def _valid_for(cert_path, address):
-    """Whether a client trusting only nervus's root accepts nervus's
+    """Whether a client trusting only nervus' root accepts nervus'
     certificate for `address`, name constraints and all."""
     chain = x509.load_pem_x509_certificates(cert_path.read_bytes())
     root = x509.load_pem_x509_certificates(root_cert_path(cert_path).read_bytes())[0]
@@ -144,7 +144,7 @@ def test_reissue_refuses_a_certificate_not_of_nervus_own_issuer(secrets, capsys)
     issuer_key_path(key).chmod(0o600)
     was = cert.read_bytes()
     assert main(["tls-reissue", *_args(secrets), "--name", "198.51.100.7"]) == 1
-    assert "not a certificate of nervus's own issuer" in capsys.readouterr().err
+    assert "not a certificate of nervus' own issuer" in capsys.readouterr().err
     assert cert.read_bytes() == was
 
 
@@ -181,7 +181,7 @@ def test_the_install_docs_reissue_command_works_as_written(made, secrets):
     import shlex
     block = re.search(r"<!-- install:tls-reissue -->\n```bash\n(.*?)\n```", INSTALL.read_text(), re.S)
     assert block, "docs/install.md has no install:tls-reissue block"
-    words = shlex.split(block.group(1).replace("<nervus's new address>", "198.51.100.9"))
+    words = shlex.split(block.group(1).replace("<nervus' new address>", "198.51.100.9"))
     assert words[words.index("runuser"):words.index("runuser") + 3] == ["runuser", "-u", "nervus"]
     cert, _ = made
     assert main([words[words.index("tls-reissue")], *words[words.index("tls-reissue") + 1:], *_args(secrets)]) == 0

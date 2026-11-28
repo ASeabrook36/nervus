@@ -3,7 +3,7 @@
 
 A copy may take minutes: the guest agent moves about 1.3 MB/s (step 0), and a
 client's call is cut off at 60 seconds. So `export` starts the work as a task
-of nervus's own and waits for it only up to `wait` seconds. A client timeout or
+of nervus' own and waits for it only up to `wait` seconds. A client timeout or
 disconnect ends the wait, not the copy. Calling again with the same token and
 request key returns the same export, to check progress or to retry, and never
 starts a second copy, even while the source is still being measured and no
@@ -121,7 +121,7 @@ class Exporter:
 
     @property
     def vms(self) -> bool:
-        """Whether VM exports can work: they need nervus's Proxmox settings."""
+        """Whether VM exports can work: they need nervus' Proxmox settings."""
         return self.vm_api is not None
 
     def check(self, token_id: str, request_key: str, request: Request) -> None:
@@ -201,7 +201,7 @@ class Exporter:
                 conn.close()
             return
         if self.vm_api is None:
-            raise ExportRefused("no_proxmox", "VM exports need nervus's Proxmox settings (--proxmox)")
+            raise ExportRefused("no_proxmox", "VM exports need nervus' Proxmox settings (--proxmox)")
         # The fastest route nervus has (ADR-0022 7a): SFTP from the VM,
         # enrolled first if it needs it, and the guest agent only if it
         # cannot be enrolled.

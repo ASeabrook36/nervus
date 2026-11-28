@@ -1,4 +1,4 @@
-"""nervus's TLS module: the certificate it makes for itself, its fingerprint,
+"""nervus' TLS module: the certificate it makes for itself, its fingerprint,
 and loading a certificate and key to serve with. Every certificate here is
 made at run time inside tmp_path; none is committed (rule 7)."""
 
@@ -376,7 +376,7 @@ async def test_watch_reloads_and_reports(tmp_path, pair):
 
 @pytest.fixture
 def expiring(tmp_path):
-    """nervus's own pair, with a certificate that has 10 days left."""
+    """nervus' own pair, with a certificate that has 10 days left."""
     cert, key = tmp_path / "own.crt", tmp_path / "own.key"
     generate_self_signed(cert, key, ["localhost", "127.0.0.1"], validity_days=10)
     return cert, key
@@ -476,7 +476,7 @@ def test_check_now_also_checks_expiry(expiring):
 
 def test_a_self_signed_certificate_someone_gave_nervus_is_not_rewritten(tmp_path):
     """ADR-0010 decision 3 re-issues only what nervus made. A self-signed
-    certificate made elsewhere, for nervus's key or not, is the giver's."""
+    certificate made elsewhere, for nervus' key or not, is the giver's."""
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.x509.oid import NameOID
 

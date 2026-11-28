@@ -171,7 +171,7 @@ def test_sign_out_ends_the_session_clears_the_cookie_and_is_audited(ui, db, audi
 
 def test_sign_out_without_the_form_token_changes_nothing(ui, db):
     """A page on another site can make a browser post a form, but cannot know
-    the token in nervus's own page."""
+    the token in nervus' own page."""
     _, response = _sign_in(ui, db)
     session = response.cookies[COOKIE]
     for data in ({}, {"form_token": "guessed"}, {"form_token": form_token("another session")}):
@@ -410,7 +410,7 @@ def managed(db, audit, tmp_path):
     switches = tmp_path / "switches.yaml"
     switches.write_text("lockdown: false\ndisabled: []\n")
     tokens = Tokens(FILE_TOKENS, db.token)
-    # ADR-0032 question 5: each token issued with a line that hands it over, pinned to nervus's key.
+    # ADR-0032 question 5: each token issued with a line that hands it over, pinned to nervus' key.
     management = Management(tokens, switches, HOSTS, NEVER_ISSUED, codes=TokenCodes(db), pin=lambda: PIN)
     client = TestClient(build_ui(db, audit, secure=True, management=management),
                         base_url=ORIGIN, follow_redirects=False)
@@ -477,7 +477,7 @@ def test_lockdown_on_and_off(managed, audit):
 
 
 def test_issuing_shows_its_line_once_and_the_token_it_hands_over_works_at_once(managed, audit, db):
-    """ADR-0006 verification 9 and ADR-0014 verification 1: no file of nervus's edited, no restart.
+    """ADR-0006 verification 9 and ADR-0014 verification 1: no file of nervus' edited, no restart.
     Since ADR-0032 question 5, the page shows the line that hands the token over, never its value."""
     client, tokens, _ = managed
     response = _act(client, action="issue", id="laptop", client="claude-code", project="laptop",
@@ -706,3 +706,23 @@ def test_the_clients_pages_carry_the_protections(managed):
                                                   hosts=["node-a"])):
         for name, value in SECURITY_HEADERS.items():
             assert response.headers.get(name) == value, name
+
+
+def test_the_overview_counts_todays_calls_from_the_log(ui, db, audit):
+    """ADR-0033 question 7: the home page's figures are read when it is made."""
+    _sign_in(ui, db)
+    run = audit.record_intent("exec", {"token_id": "t", "client": "c", "host": "h", "command": "true"})
+    audit.record_result(run, "exec", {"exit_code": 0})
+    audit.record_refusal("exec", {"token_id": "t", "reason": "host not allowed"})
+    home = ui.get("/").text
+    assert "<h1>Overview</h1>" in home
+    assert '<p class="figure">1</p>' in home and "1 refused" in home
+    # Only what this nervus has set up: no client management, enrolling or backups here.
+    assert "<h2>Machines</h2>" not in home and "<h2>Clients</h2>" not in home and "<h2>Last backup</h2>" not in home
+
+
+def test_the_overview_says_so_when_the_log_cannot_be_read(ui, db, audit):
+    _sign_in(ui, db)
+    audit.path.unlink()
+    home = ui.get("/")
+    assert home.status_code == 200 and "could not read its audit log" in home.text

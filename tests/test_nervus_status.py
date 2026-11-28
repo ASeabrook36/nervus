@@ -1,5 +1,5 @@
 """tools/nervus-status against a real nervus: its MCP app under uvicorn on
-loopback, over HTTPS with nervus's own certificate or over plain HTTP, and a
+loopback, over HTTPS with nervus' own certificate or over plain HTTP, and a
 real SSH server behind it, so every line the script prints is earned the way a
 client would earn it (ADR-0021 order of work, step 1).
 
@@ -120,7 +120,7 @@ def served(tmp_path, ssh_server):
 async def status(tmp_path, url, **env) -> tuple[int, str]:
     """Run the script as a client would. The ssh_server fixture lives on this
     test's event loop, so the script runs as an asyncio subprocess, leaving the
-    loop free to answer nervus's SSH connection."""
+    loop free to answer nervus' SSH connection."""
     environment = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "NERVUS_URL": url,
                    "NERVUS_TOKEN": TOKEN, **env}
     proc = await asyncio.create_subprocess_exec(
@@ -183,7 +183,7 @@ async def test_https_without_nervus_certificate_stops_before_the_token(served, t
     code, out = await status(tmp_path, f"https://127.0.0.1:{n.port}/mcp")
     assert code == 1, out
     assert "NERVUS_CACERT" in line(out, "FAIL", "TLS")
-    assert "nervus's root" in line(out, "FAIL", "TLS")  # ADR-0021: the root, not tls.crt
+    assert "nervus' root" in line(out, "FAIL", "TLS")  # ADR-0021: the root, not tls.crt
     assert "tools/nervus-trust" in line(out, "FAIL", "TLS")
     assert "auth" not in out
     assert n.app.requests == 0
@@ -194,7 +194,7 @@ async def test_https_with_another_certificate_is_refused(served, tmp_path):
     other, _ = _cert(tmp_path, "other")
     code, out = await status(tmp_path, f"https://127.0.0.1:{n.port}/mcp", NERVUS_CACERT=str(other))
     assert code == 1, out
-    assert "nervus's root" in line(out, "FAIL", "TLS")
+    assert "nervus' root" in line(out, "FAIL", "TLS")
     assert n.app.requests == 0
 
 

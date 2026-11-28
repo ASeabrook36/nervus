@@ -32,11 +32,11 @@ is not decided.
 somebody could have a very straightforward path for getting nervus up and running".
 **Builds on:** ADR-0005 decision 1 (the container image); ADR-0006 (clients sign in, so no token
 is copied); ADR-0008 (the connector on the client's machine); ADR-0018 (the preview); ADR-0021
-(each client machine trusts nervus's root, once); ADR-0023 question 7 (the installer, run from a
+(each client machine trusts nervus' root, once); ADR-0023 question 7 (the installer, run from a
 copy of the repository); ADR-0024 question 2 and ADR-0026 (a machine added by the web UI, or by
 lines run on it); ADR-0029 (upgrading from a newer tree, a clone or an archive).
 **Amends, once Accepted, each to be marked there:** ADR-0023 question 7 (where the tree comes
-from), ADR-0024 question 2 a (two lines become one), ADR-0021 (how a laptop gets nervus's root),
+from), ADR-0024 question 2 a (two lines become one), ADR-0021 (how a laptop gets nervus' root),
 and ADR-0018 decision G (how a friend installs it, already moved on by ADR-0023's installer).
 **Written to the policy of ADR-0019:** this record names no system.
 
@@ -46,7 +46,7 @@ and ADR-0018 decision G (how a friend installs it, already moved on by ADR-0023'
 
 | place | what they do |
 |---|---|
-| nervus's machine | clone the repository; `sudo ./install.sh --address … --name …`, the address and name typed into the command; copy down a recovery key, a fingerprint and a sign-in link |
+| nervus' machine | clone the repository; `sudo ./install.sh --address … --name …`, the address and name typed into the command; copy down a recovery key, a fingerprint and a sign-in link |
 | each machine nervus reaches | nothing, by Connect, if it takes a password login with `sudo`; otherwise two lines pasted into a root shell there |
 | each laptop | clone the repository again; `tools/nervus-trust`; copy a token from the web UI into an environment variable or the keychain; write each client's settings by hand; restart the client; `tools/nervus-status` |
 
@@ -58,23 +58,23 @@ in nervus needs the history, the tests or the decision records on either machine
 The operator's order of 2026-11-15: client sign-in (ADR-0006), then the connector (ADR-0008),
 then the container image (ADR-0005 decision 1). Sign-in removes the copied token. The connector
 removes the certificate step. The image is a second way to run nervus. None of them removes the
-clone on nervus's machine, and the connector has to reach the laptop somehow. This record answers
+clone on nervus' machine, and the connector has to reach the laptop somehow. This record answers
 both.
 
 ### What the pieces already allow
 
 - **The installer already takes an archive** (`install.sh`'s header; ADR-0029 question 1). A tree
   that is not a clone is installed as it is, and named by `tools/release-name`.
-- **A machine already fetches a script from nervus with nervus's key pinned** (ADR-0024 question
+- **A machine already fetches a script from nervus with nervus' key pinned** (ADR-0024 question
   2): `curl --pinnedpubkey 'sha256//…'`, which refuses any server whose public key is not
-  nervus's. That key survives renewal: nervus re-issues its certificate for the same key
+  nervus'. That key survives renewal: nervus re-issues its certificate for the same key
   (`tls.py`, `key_fingerprint`).
 - **The repository is public now.** ADR-0023 question 7 turned down `curl … | sudo bash` partly
   because it was private.
 
 ## Questions
 
-### 1. What nervus's machine downloads, and from where
+### 1. What nervus' machine downloads, and from where
 
 - **a. One archive per export, made at export from the preview repository's export commit,
   attached to that release on the repository's release page, with its SHA-256 written into the
@@ -91,7 +91,7 @@ What the hash proves, said plainly: the file is whole, and is the one the releas
 does not protect against someone who controls the repository's account, who could change both.
 Signing releases is not settled here.
 
-### 2. What the person runs on nervus's machine
+### 2. What the person runs on nervus' machine
 
 - **a. One line, copied from the release page: it downloads the archive, checks its SHA-256,
   unpacks it into a folder named for its release, and runs `sudo ./install.sh` from there.**
@@ -128,8 +128,8 @@ and the installer knows the answers better than the person does. **Decided 2026-
 ### 4. How a laptop gets what it needs
 
 - **a. One line, shown on the web UI's Clients page, run as the person, not as root. It fetches a
-  script from nervus's MCP port with nervus's key pinned, as a machine's line does.** Until the
-  connector exists, the script does `tools/nervus-trust`'s job: it saves nervus's root, carried in
+  script from nervus' MCP port with nervus' key pinned, as a machine's line does.** Until the
+  connector exists, the script does `tools/nervus-trust`'s job: it saves nervus' root, carried in
   the script itself, to the same files `nervus-trust` writes (`~/.config/nervus/root-<nervus>.pem`
   and `roots.pem`). Then it prints what each client needs (question 6). Once the connector exists,
   the same line installs it and pairs it (ADR-0008), with no administrator rights (ADR-0008
@@ -140,9 +140,9 @@ and the installer knows the answers better than the person does. **Decided 2026-
 
 **Decided 2026-11-24: a** (research note, question 2 a).
 
-**How the person knows the line is nervus's.** The page reaches them through a browser whose
+**How the person knows the line is nervus'.** The page reaches them through a browser whose
 view of nervus nothing has checked. An attacker in the middle could show a line carrying their
-own key. So the installer now prints nervus's key in the form the line carries it (`sha256//…`),
+own key. So the installer now prints nervus' key in the form the line carries it (`sha256//…`),
 beside the root's SHA-256 it prints today. The Clients page shows that key above the line and asks
 the person to check it is the one the installer printed. *As built:* the Machines page shows it
 above a machine's line too, the same key that line has always pinned (question 7). This is the same single comparison
@@ -159,7 +159,7 @@ fails (ADR-0006 decision 7), a token has to reach the client.
 
 - **a. Yes, by a one-time code.** Issuing a token on the Clients page makes, beside it, a code
   that works once, within 15 minutes, as a machine's code does. The page shows the line with the
-  code in it. The script fetches the token with the code and keeps it in a place of nervus's own
+  code in it. The script fetches the token with the code and keeps it in a place of nervus' own
   on the laptop. The commands it prints tell the client to read it from there (below). The token
   is never on the screen, in a clipboard, or in any command's arguments.
 - b. No. The line does the certificate step only. The token is shown once on the page and copied
@@ -178,7 +178,7 @@ of the three:
   With a, it asks from a list instead: Claude Code, Codex, or other. That fits ADR-0030's one token
   for each client application. The code names the token, so the script learns the application
   from nervus. For "other", it keeps the token, prints where, and prints no client command.
-- **Where the token goes: a place of nervus's, not wherever the client happens to look.** Both
+- **Where the token goes: a place of nervus', not wherever the client happens to look.** Both
   clients can run a command when they connect, which prints the request's headers. Claude Code
   calls it `headersHelper`, as `docs/clients.md` uses now. Codex calls it `http_headers_helper`,
   in its own configuration reference, read 2026-11-24. So the line installs one small helper in
@@ -262,7 +262,7 @@ anyway. **Decided 2026-11-24: a.**
 
 ### 11. A Windows laptop: the computer Claude Code or Codex runs on
 
-Both clients run on Windows. Nothing on nervus's side would change: the same route, code and
+Both clients run on Windows. Nothing on nervus' side would change: the same route, code and
 token. What would be new is all on the laptop:
 
 - a second line on the Clients page, for PowerShell, beside the macOS and Linux one. Windows 10
@@ -340,10 +340,10 @@ nothing the mode has not already given up. **Decided 2026-11-24: a** ("Show it o
 
 ## Not chosen
 
-- `curl … | sudo bash` on nervus's machine (question 2 b).
+- `curl … | sudo bash` on nervus' machine (question 2 b).
 - A `.deb` and an apt repository: signing keys and a repository to run. ADR-0023 put it after the
   image, "if at all".
-- A Proxmox one-liner that makes nervus's container: familiar to some, but for one hypervisor
+- A Proxmox one-liner that makes nervus' container: familiar to some, but for one hypervisor
   only.
 - Homebrew, pipx or winget for the laptop (question 4 b).
 
@@ -363,9 +363,9 @@ nothing the mode has not already given up. **Decided 2026-11-24: a** ("Show it o
 2. **The release page becomes where nervus is installed from.** The README points there. The
    guide's own first steps change to the line, and the clone moves into "By hand".
 3. **nervus serves one more unauthenticated thing**, the laptop's script, on its MCP port, as it
-   serves enrollment's. It holds nervus's root and URL, both public. With question 5 a, the token
+   serves enrollment's. It holds nervus' root and URL, both public. With question 5 a, the token
    comes only with its one-time code.
-4. **`curl | sh` is used, on the laptop and on a machine nervus reaches, bounded:** nervus's key is
+4. **`curl | sh` is used, on the laptop and on a machine nervus reaches, bounded:** nervus' key is
    pinned in the line, and each script runs nothing until it has all arrived.
 5. **A Mac's "try it on this computer" waits for the image.**
 
@@ -378,11 +378,11 @@ Each step waits for the operator (rule 1).
 2. The release archive: a tool run at export, which makes it from the preview's export commit,
    checks it unpacks and installs as the tree does, and prints its SHA-256 and the release page's
    text. The export procedure gains the step.
-3. The installer: question 3, and nervus's key printed in its `sha256//` form.
+3. The installer: question 3, and nervus' key printed in its `sha256//` form.
 4. A machine's one line, and its script safe against a cut download (question 7). The Machines
    page and `docs/install.md` updated.
 5. First, verification 8 on a laptop with Codex: whether Codex's helper reaches a nervus that is
-   not on `localhost`. Then the laptop's line: nervus's route serving its script, the Clients page showing the line and
+   not on `localhost`. Then the laptop's line: nervus' route serving its script, the Clients page showing the line and
    the key to check, the one-time code, the client chosen from a list, and the helper. A second
    line, script and helper for Windows, in PowerShell (question 11). `docs/clients.md` rewritten
    around them.
@@ -405,7 +405,7 @@ Each step waits for the operator (rule 1).
    on purpose, runs nothing and changes nothing.
 5. On macOS, Linux and Windows, a client set up only by the laptop's line and the commands it printed
    makes a real call through nervus, with no clone on that laptop. The line refuses a server whose
-   key is not nervus's.
+   key is not nervus'.
 6. With question 5 a: the token appears in no command's arguments, on no screen and in no file but
    the one named. Its code works once, and not after 15 minutes.
 7. A client set up before this, by `tools/nervus-trust`, works unchanged after the upgrade.

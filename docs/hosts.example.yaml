@@ -1,4 +1,4 @@
-# nervus's inventory: the machines nervus may reach, read once at start.
+# nervus' inventory: the machines nervus may reach, read once at start.
 #
 # Copy to /opt/nervus/hosts.yaml and edit. Every field below is required except the last
 # two. nervus never contacts a host to fill these in: a value is only as good as where you
@@ -46,7 +46,7 @@ hosts:
   - name: hv-root
     address: hv.home.example.net
     os: Proxmox VE 9
-    role: root on the Proxmox VE host, nervus's own container included
+    role: root on the Proxmox VE host, nervus' own container included
     agent_user: agent
     status: onboarded
     issue: never

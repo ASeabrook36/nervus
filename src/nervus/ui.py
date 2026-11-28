@@ -15,7 +15,7 @@ A, ADR-0012). Later pieces add the rest of its screens.
                       change a machine's address, or remove one and show what
                       takes nervus off it (ADR-0026)
     GET  /enrolling   the progress of an enrollment by login, by its code's id
-    GET  /backups     nervus's backups, the last check that passed, and where
+    GET  /backups     nervus' backups, the last check that passed, and where
                       copies go (ADR-0027); with ?download=, one backup
     POST /backups     make a backup now
     GET  /setup       first-run setup: the non-goals, the tier, and the ranges
@@ -26,12 +26,23 @@ A, ADR-0012). Later pieces add the rest of its screens.
     POST /signin      the button: spend the link, start a session
     POST /signout     end this browser's session
     GET  /nervus.css  the stylesheet
+    GET  /nervus.js   the one script, for passkeys (ADR-0033 question 3)
+
+Passkeys (ADR-0033 questions 2 to 5), only where --ui-url names nervus by a
+DNS name over HTTPS (passkeys.site_of): every route a POST from that one
+origin, and every answer but Remove's for the script, in JSON.
+
+    POST /passkey-options       a challenge for signing in; needs no session
+    POST /passkey-signin        a passkey used: a session, as a link's
+    POST /passkey-make-options  a challenge for making one, for this session
+    POST /passkey-make          a new passkey, checked and kept
+    POST /passkey-remove        a passkey removed, after a page that asks first
 
 What protects it, beyond the link itself:
 - The session cookie goes only to this host, only over HTTPS, never to a
   script, and never with a request another site starts (SameSite=Strict).
 - A form posted from another origin is refused, and Sign out also needs a
-  token only nervus's own page carries, derived from the session.
+  token only nervus' own page carries, derived from the session.
 - Every response carries SECURITY_HEADERS: no script runs, nothing loads from
   elsewhere, no other site can frame a page, nothing is cached, and no
   address, such as the sign-in page's, is sent to another site as a referrer.
@@ -72,12 +83,12 @@ import anyio.to_thread
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from nervus.audit import AuditError, AuditLog
 from nervus import restore
-from nervus.audit_view import Cursor, Query, read_page, read_row
+from nervus.audit_view import Cursor, Query, count_since, read_page, read_row
 from nervus.backup import kept as backup_kept, made_at as backup_made_at
 from nervus.config import ConfigError
 from nervus.auth import Tokens
@@ -91,6 +102,10 @@ from nervus.first_run import FirstRun, SetupRefused
 from nervus.accounts import READONLY, READWRITE, MachineAccounts, has_both
 from nervus.host_enrollment import enroll_line, enroll_url, remove_commands, remove_readonly_commands
 from nervus.laptop import laptop_line, laptop_url, powershell_line
+from nervus import webauthn
+from nervus.passkeys import CHALLENGE_SECONDS, CREATE, GET, Passkeys, SignInRefused, Site, label_of
+from nervus.script import SCRIPT
+from nervus.webauthn import Refused
 from nervus.token_codes import CLIENTS, TokenCodes
 from nervus.host_login import LoginEnrollment, LoginRefused, LoginRun, fingerprint, key_file
 from nervus.pages import (
@@ -98,6 +113,7 @@ from nervus.pages import (
     PLAIN_HTTP_TOKENS,
     STYLESHEET,
     Markup,
+    Overview,
     Standing,
     page_audit,
     page_audit_row,
@@ -111,6 +127,8 @@ from nervus.pages import (
     page_machine_removed,
     page_machines,
     page_names_confirm,
+    page_passkey_remove,
+    page_passkey_removed,
     names_hidden,
     page_setup,
     page_signed_out,
@@ -118,10 +136,10 @@ from nervus.pages import (
     page_token_issued,
     page_token_shown,
 )
-from nervus.switches import Switches, SwitchesSwapped, SwitchesUnreadable, change_switches
+from nervus.switches import Switches, SwitchesSwapped, SwitchesUnreadable, change_switches, load_switches
 
 # Never Strict-Transport-Security. With a certificate nobody vouches for, as
-# nervus's own is, a browser that has seen it refuses to let the operator past
+# nervus' own is, a browser that has seen it refuses to let the operator past
 # its certificate warning at all.
 SECURITY_HEADERS = {
     "content-security-policy": (
@@ -140,12 +158,30 @@ SECURITY_HEADERS = {
     "cross-origin-opener-policy": "same-origin",
 }
 
-# Forms here hold a link or a token; anything larger is not a form of nervus's.
+
+
+def security_headers(site: Site | None = None) -> dict[str, str]:
+    """SECURITY_HEADERS, and where passkeys are offered, nervus' one script by
+    its address (the tag that loads it carries its fingerprint, so a browser
+    runs it only if every byte is nervus'), and its posts back to nervus
+    itself (ADR-0033 question 3). No other script, nothing inline, nothing
+    from elsewhere."""
+    if site is None:
+        return dict(SECURITY_HEADERS)
+    return {**SECURITY_HEADERS, "content-security-policy": (
+        f"default-src 'none'; style-src 'self'; script-src {site.origin}/nervus.js; connect-src 'self'; "
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")}
+
+
+# Forms here hold a link or a token; anything larger is not a form of nervus'.
 MAX_BODY_BYTES = 64 * 1024
 
+# All a browser signing in is told of a refused passkey, whatever the reason: the reason is in the audit log.
+REFUSED_PASSKEY = {"error": "refused"}
+PASSKEY_ID = re.compile(r"pk-[0-9a-f]{16}")
 REFUSED_LINK = "That link cannot be used. A link works once, within 5 minutes; make another with nervus-ctl signin."
-ANOTHER_SITE = "posted from another site, not from nervus's own page"
-NO_FORM_TOKEN = "posted without the token nervus's own page carries for this session"
+ANOTHER_SITE = "posted from another site, not from nervus' own page"
+NO_FORM_TOKEN = "posted without the token nervus' own page carries for this session"
 _ACTION = re.compile(r"[a-z][a-z-]{0,31}")
 
 
@@ -167,7 +203,7 @@ class Management:
     switches: Path
     hosts: list[str]
     never_issued: frozenset[str] = frozenset()
-    # ADR-0032 question 5: the one-time codes that hand each token issued here to its laptop; nervus's key as
+    # ADR-0032 question 5: the one-time codes that hand each token issued here to its laptop; nervus' key as
     # curl pins it, None while MCP serves plain HTTP; MCP's port; and the host a laptop reaches nervus at,
     # from --ui-url, or "" for the one the browser used.
     codes: TokenCodes | None = None
@@ -179,7 +215,7 @@ class Management:
 @dataclass(frozen=True)
 class Machines:
     """What the machines page works with (ADR-0024): the enrollment codes and
-    the enrolled-host store; nervus's key as curl pins it, read at each page,
+    the enrolled-host store; nervus' key as curl pins it, read at each page,
     None while MCP serves plain HTTP; MCP's port; the names hosts.yaml has,
     which are not enrolled here; the host a machine reaches nervus at, from
     --ui-url, or "" for the one the browser used; and, where nervus can log in
@@ -199,7 +235,7 @@ class Machines:
     # For each of those, the accounts every hosts.yaml entry at its address is
     # described with, none of which may be its read-only account (procedure 068, section 12).
     taken: dict = field(default_factory=dict)
-    # nervus's key words, its authority's and its own, as a line holds them: the removal commands take the line
+    # nervus' key words, its authority's and its own, as a line holds them: the removal commands take the line
     # off an account that was there before nervus by them (ADR-0031 question 9).
     key_words: Callable[[], tuple] = lambda: ()
     # The script a code's line fetches, by the code and its URL, shown beneath the line (ADR-0032 question 7),
@@ -234,10 +270,10 @@ class _Refused(Exception):
 
 
 def form_token(session_value: str) -> str:
-    """The token nervus's own pages put in their forms, for one session.
+    """The token nervus' own pages put in their forms, for one session.
 
     A page on another site can make the operator's browser post a form here,
-    with the session cookie if SameSite ever failed, but cannot read nervus's
+    with the session cookie if SameSite ever failed, but cannot read nervus'
     page to learn this. It is a hash of the session's value, so it needs no
     storage and tells nothing of the value.
     """
@@ -245,11 +281,12 @@ def form_token(session_value: str) -> str:
 
 
 class _SecurityHeaders:
-    """Put SECURITY_HEADERS on every response, the router's own 404 and 405
-    included, in place of any the application set."""
+    """Put the security headers on every response, the router's own 404 and
+    405 included, in place of any the application set."""
 
-    def __init__(self, app):
+    def __init__(self, app, headers: dict[str, str] | None = None):
         self.app = app
+        self.headers = SECURITY_HEADERS if headers is None else headers
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -259,8 +296,8 @@ class _SecurityHeaders:
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", [])
-                           if k.decode("latin-1").lower() not in SECURITY_HEADERS]
-                headers += [(k.encode("latin-1"), v.encode("latin-1")) for k, v in SECURITY_HEADERS.items()]
+                           if k.decode("latin-1").lower() not in self.headers]
+                headers += [(k.encode("latin-1"), v.encode("latin-1")) for k, v in self.headers.items()]
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -269,7 +306,8 @@ class _SecurityHeaders:
 
 def build_ui(database: Database, audit: AuditLog, secure: bool, management: Management | None = None,
              machines: Machines | None = None, setup: Setup | None = None,
-             backups: Backups | None = None) -> Starlette:
+             backups: Backups | None = None, passkeys: Passkeys | None = None,
+             site: Site | None = None) -> Starlette:
     """The UI as an ASGI application.
 
     `secure`: the UI is served over HTTPS, so its cookie is Secure and named
@@ -280,8 +318,20 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
     in tests of other pages, there is no setup page and no page is held back.
     `backups`: the backups page, and the warning on every page a day without
     a new backup gives (ADR-0027 question 4).
+    `passkeys`, `site`: signing in with a passkey (ADR-0033), offered only
+    with both, over HTTPS: `site` is where --ui-url says browsers reach nervus.
     """
     cookie = "__Host-nervus-session" if secure else "nervus-session"
+    if passkeys is None or not secure:
+        site = None
+
+    def signed_out(notice: str = "") -> Markup:
+        return page_signed_out(notice=notice, passkeys_at=site.origin if site is not None else "")
+
+    def with_session(response: Response, value: str, session: Session) -> Response:
+        response.set_cookie(cookie, value, max_age=int(session.expires_at - session.signed_in_at),
+                            path="/", secure=secure, httponly=True, samesite="strict")
+        return response
 
     def page(markup: Markup, status: int = 200) -> HTMLResponse:
         return HTMLResponse(str(markup), status_code=status)
@@ -298,7 +348,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         return origin == f"{request.url.scheme}://{request.headers.get('host', '')}"
 
     def refused() -> PlainTextResponse:
-        return PlainTextResponse("Refused: this request did not come from nervus's own page.", status_code=403)
+        return PlainTextResponse("Refused: this request did not come from nervus' own page.", status_code=403)
 
     def refusal(request: Request, page_name: str, action: str, reason: str, **named: object) -> None:
         """A form that changed nothing, on record: the page, what was asked and
@@ -317,7 +367,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             print(f"nervus: a refusal in the UI was not audited: {exc}", file=sys.stderr, flush=True)
 
     async def not_ours(request: Request, page_name: str, why: str, action: str | None = None) -> PlainTextResponse:
-        """A post that did not come from nervus's own page: refused, and
+        """A post that did not come from nervus' own page: refused, and
         recorded where the browser carries a session, since a signed-in browser
         was then made to send it. With no session there is no record, as for a
         call with no token: anyone who can reach the port could otherwise write
@@ -338,11 +388,21 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
     def read_standing() -> Standing:
         backup_warning = restore.stale(restore.listing(backups.folder)) if backups is not None else ""
         if setup is None:
-            return Standing(backup_warning=backup_warning)
+            return Standing(backup_warning=backup_warning, **passkeys_standing())
         tier = setup.store.tier()
         exposure = setup.exposure.with_declared(setup.store.declared())
         return Standing(tier=None if tier is None else tier.tier, warning=exposure.warning(),
-                        notes=tuple(exposure.notes()), backup_warning=backup_warning)
+                        notes=tuple(exposure.notes()), backup_warning=backup_warning, **passkeys_standing())
+
+    def passkeys_standing() -> dict:
+        """The header's passkeys, where they are offered; none where they
+        cannot be read, rather than a list that says there are none."""
+        if site is None:
+            return {}
+        try:
+            return {"passkeys": tuple(passkeys.listing()), "passkeys_at": site.origin}
+        except DatabaseUnusable:
+            return {}
 
     def restored_note() -> str:
         """After a restore, until the next backup (ADR-0027 question 6)."""
@@ -363,7 +423,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         in; or, until a tier is chosen, setup (ADR-0015 decision A)."""
         found = await session_of(request)
         if found is None:
-            return page(page_signed_out())
+            return page(signed_out())
         standing = await standing_now()
         if setup is not None and standing.tier is None:
             return RedirectResponse("setup", status_code=303)
@@ -378,11 +438,58 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         if isinstance(found, Response):
             return found
         value, session, standing = found
-        return page(page_home(until=session.expires_at, form_token=form_token(value), standing=standing))
+        return page(page_home(until=session.expires_at, form_token=form_token(value), standing=standing,
+                              overview=await overview_now()))
+
+    async def overview_now() -> Overview:
+        """The Overview's figures (ADR-0033 question 7), each read now, in a
+        worker thread. One that cannot be read is left out, or for the calls
+        said to be unknown; none stops the page."""
+        def read() -> Overview:
+            since = time.time() // 86400 * 86400  # midnight UTC, as every time on these pages is
+            machines_now: int | None = None
+            if management is not None or machines is not None:
+                names = set(management.hosts) if management is not None else set()
+                if machines is not None:
+                    names |= set(machines.described)
+                    try:
+                        names |= {m.name for m in machines.store.all()}
+                    except DatabaseUnusable:
+                        pass
+                machines_now = len(names)
+            clients = off = None
+            lockdown = unreadable = False
+            if management is not None:
+                try:
+                    tokens = [t.id for t in management.tokens.in_file()] + [i.token.id for i in database.issued_tokens()]
+                except DatabaseUnusable:
+                    tokens = None
+                try:
+                    state = load_switches(management.switches)
+                    lockdown, disabled = state.lockdown, state.disabled
+                except SwitchesUnreadable:
+                    unreadable, disabled = True, frozenset()
+                if tokens is not None:
+                    clients, off = len(tokens), sum(1 for t in tokens if t in disabled)
+            try:
+                count = count_since(audit.path, since)
+            except OSError:
+                count = None
+            last = None
+            if backups is not None:
+                found = restore.listing(backups.folder)
+                last = max((b.made_at for b in found), default=None)
+            return Overview(machines=machines_now, clients=clients, clients_off=off or 0, lockdown=lockdown,
+                            switches_unreadable=unreadable,
+                            calls=None if count is None else count.calls,
+                            refused=0 if count is None else count.refused,
+                            more=False if count is None else count.more, since=since,
+                            last_backup=last, backups=backups is not None)
+        return await anyio.to_thread.run_sync(read)
 
     async def signin_page(request: Request) -> Response:
         link = request.query_params.get("link", "")
-        return page(page_signin(link=link) if link else page_signed_out())
+        return page(page_signin(link=link) if link else signed_out())
 
     async def signin(request: Request) -> Response:
         if not same_origin(request):
@@ -394,7 +501,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         except LinkRefused as exc:
             audit.record_refusal("ui", {"actor": "operator", "action": "signin", "reason": exc.reason,
                                         "link": audit_id(link), "address": where})
-            return page(page_signed_out(notice=REFUSED_LINK), 403)
+            return page(signed_out(notice=REFUSED_LINK), 403)
         try:
             audit.record_operator("signin", {"link": audit_id(link), "session": audit_id(value),
                                              "expires": session.expires_at, "address": where}, tool="ui")
@@ -402,12 +509,9 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             # ADR-0001 section 10: what cannot be audited does not happen.
             await anyio.to_thread.run_sync(database.sign_out, value)
             print(f"nervus: a sign-in was undone: {exc}", file=sys.stderr, flush=True)
-            return page(page_signed_out(
+            return page(signed_out(
                 notice="nervus could not write its audit log, so you are not signed in."), 500)
-        response = RedirectResponse("./", status_code=303)
-        response.set_cookie(cookie, value, max_age=int(session.expires_at - session.signed_in_at),
-                            path="/", secure=secure, httponly=True, samesite="strict")
-        return response
+        return with_session(RedirectResponse("./", status_code=303), value, session)
 
     async def signout(request: Request) -> Response:
         if not same_origin(request):
@@ -425,7 +529,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             except AuditError as exc:
                 # Signing out only takes access away; it stands without its record.
                 print(f"nervus: a sign-out was not audited: {exc}", file=sys.stderr, flush=True)
-        response = page(page_signed_out(notice="Signed out."))
+        response = page(signed_out(notice="Signed out."))
         response.delete_cookie(cookie, path="/", secure=secure, httponly=True, samesite="strict")
         return response
 
@@ -475,7 +579,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
 
     def laptop_page(request: Request, token_id: str, code, code_value: str, session: Session, value: str,
                     standing: Standing) -> Markup:
-        """The lines that hand a token to its laptop, and nervus's key to check first (ADR-0032 questions 4,
+        """The lines that hand a token to its laptop, and nervus' key to check first (ADR-0032 questions 4,
         5 and 11), shown this once: nervus keeps only the code's hash."""
         pin = management.pin()
         host = management.nervus_host or request.url.hostname or ""
@@ -600,7 +704,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
                 if not client:
                     raise _Refused("Not issued: give the other client's name.")
                 if management.codes is None or management.pin() is None:
-                    # ADR-0032 question 13 a: over plain HTTP no line can pin nervus's key, so the value is shown
+                    # ADR-0032 question 13 a: over plain HTTP no line can pin nervus' key, so the value is shown
                     # once, as before ADR-0032.
                     try:
                         issued = await anyio.to_thread.run_sync(lambda: database.issue_token(
@@ -730,7 +834,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         return shown, None
 
     def account_names(form) -> tuple[str, str]:
-        """The accounts' names the form gives (ADR-0031 question 8), nervus's own where left blank."""
+        """The accounts' names the form gives (ADR-0031 question 8), nervus' own where left blank."""
         return (str(form.get("readwrite", "")).strip() or READWRITE, str(form.get("readonly", "")).strip() or READONLY)
 
     def carried(form) -> Markup:
@@ -740,7 +844,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
 
     def ask_names(form, *, name: str, level: str, action: str, value: str, session: Session, standing: Standing,
                   fields: dict) -> Response | None:
-        """As the operator added to question 8: a name other than nervus's own
+        """As the operator added to question 8: a name other than nervus' own
         is asked about first, and goes on only when it is typed again."""
         readwrite, readonly = account_names(form)
         unusual = [(n, f"typed_{which}") for n, which, default in
@@ -1074,7 +1178,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             return PlainTextResponse("Setup is not part of this nervus.", status_code=404)
         found = await session_of(request)
         if found is None:
-            return page(page_signed_out())
+            return page(signed_out())
         return await setup_page(*found)
 
     async def manage_setup(request: Request) -> Response:
@@ -1193,6 +1297,222 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
     async def stylesheet(request: Request) -> Response:
         return Response(STYLESHEET, media_type="text/css; charset=utf-8")
 
+    async def script(request: Request) -> Response:
+        return Response(SCRIPT, media_type="text/javascript; charset=utf-8")
+
+    # --- passkeys (ADR-0033) ------------------------------------------------------------
+
+    def from_site(request: Request) -> bool:
+        """A passkey route is posted by nervus' script, from the one page
+        origin passkeys work at, and a browser always names it."""
+        return request.headers.get("origin") == site.origin
+
+    def refused_passkey(request: Request, reason: str, passkey_id: str | None = None) -> JSONResponse:
+        """A refused sign-in: audited with its reason (ADR-0033 question 4,
+        verification 5), the browser told "refused" and no more, the same bytes
+        whatever the reason."""
+        fields = {"actor": "operator", "action": "signin", "method": "passkey", "reason": reason,
+                  "address": address(request)}
+        if passkey_id:
+            fields["passkey"] = passkey_id
+        try:
+            audit.record_refusal("ui", fields)
+        except AuditError as exc:
+            print(f"nervus: a refused passkey sign-in was not audited: {exc}", file=sys.stderr, flush=True)
+        return JSONResponse(REFUSED_PASSKEY, status_code=403)
+
+    def busy() -> JSONResponse:
+        return JSONResponse(REFUSED_PASSKEY, status_code=429, headers={"retry-after": str(CHALLENGE_SECONDS)})
+
+    async def passkey_options(request: Request) -> Response:
+        if not from_site(request):
+            return JSONResponse(REFUSED_PASSKEY, status_code=403)
+        try:
+            challenge = await anyio.to_thread.run_sync(passkeys.challenge, GET)
+        except DatabaseUnusable as exc:
+            print(f"nervus: no passkey challenge could be kept: {exc}", file=sys.stderr, flush=True)
+            return JSONResponse(REFUSED_PASSKEY, status_code=503)
+        if challenge is None:
+            return busy()
+        # No list of the passkeys there are: the page tells a stranger nothing of them.
+        return JSONResponse({"publicKey": {
+            "challenge": webauthn.b64url(challenge), "rpId": site.rp_id, "timeout": CHALLENGE_SECONDS * 1000,
+            "userVerification": "required", "allowCredentials": []}})
+
+    async def passkey_signin(request: Request) -> Response:
+        if not from_site(request):
+            return refused_passkey(request, "wrong_origin")
+        form = await request.form()
+        try:
+            credential_id = webauthn.from_b64url(form.get("credential_id"), webauthn.CREDENTIAL_ID_LIMIT)
+            raw = webauthn.from_b64url(form.get("client_data_json"), webauthn.CLIENT_DATA_LIMIT)
+            said = webauthn.client_data(raw)
+        except Refused as exc:
+            return refused_passkey(request, exc.reason)
+
+        def look():  # the challenge is used up here, by this attempt, whatever comes of it
+            return passkeys.use_challenge(said.challenge, GET), passkeys.by_credential(credential_id)
+
+        try:
+            unfresh, stored = await anyio.to_thread.run_sync(look)
+        except DatabaseUnusable as exc:
+            print(f"nervus: a passkey could not be checked: {exc}", file=sys.stderr, flush=True)
+            return refused_passkey(request, "database")
+        try:
+            if stored is None:
+                raise Refused("unknown_passkey")  # never made here, or removed
+            if said.type != webauthn.GET:
+                raise Refused("wrong_type")
+            if unfresh is not None:
+                raise Refused(unfresh)
+            used = webauthn.check_used(said, raw, form.get("authenticator_data"), form.get("signature"),
+                                       stored.public_key, origin=site.origin, rp_id=site.rp_id)
+            value, session = await anyio.to_thread.run_sync(passkeys.sign_in, stored.id, used.counter)
+        except (Refused, SignInRefused) as exc:
+            return refused_passkey(request, exc.reason, stored.id if stored is not None else None)
+        except DatabaseUnusable as exc:
+            print(f"nervus: a passkey sign-in could not be started: {exc}", file=sys.stderr, flush=True)
+            return refused_passkey(request, "database", stored.id)
+        try:
+            audit.record_operator("signin", {"method": "passkey", "passkey": stored.id, "session": audit_id(value),
+                                             "expires": session.expires_at, "address": address(request)}, tool="ui")
+        except AuditError as exc:
+            # ADR-0001 section 10: what cannot be audited does not happen.
+            await anyio.to_thread.run_sync(database.sign_out, value)
+            print(f"nervus: a passkey sign-in was undone: {exc}", file=sys.stderr, flush=True)
+            return JSONResponse(REFUSED_PASSKEY, status_code=500)
+        return with_session(JSONResponse({"signed_in": True}), value, session)
+
+    async def passkey_session(request: Request, action: str):
+        """The browser's session and form for making a passkey, which needs
+        one; or the refusal. JSON for the script, except for a post that is not
+        nervus' own page's, refused as every such post is."""
+        if not from_site(request):
+            return await not_ours(request, "passkeys", ANOTHER_SITE, action=action)
+        found = await session_of(request)
+        if found is None:
+            return JSONResponse({**REFUSED_PASSKEY, "reason": "signed_out"}, status_code=403)
+        form = await request.form()
+        token = form.get("form_token")
+        if not isinstance(token, str) or not hmac.compare_digest(token, form_token(found[0])):
+            return await not_ours(request, "passkeys", NO_FORM_TOKEN, action=action)
+        return found[0], form
+
+    def not_made(request: Request, reason: str, status: int = 400) -> JSONResponse:
+        """A passkey not made: audited as a refusal, and, since this is the
+        operator's own session, the reason said to the page."""
+        refusal(request, "passkeys", "passkey-make", reason)
+        return JSONResponse({**REFUSED_PASSKEY, "reason": reason}, status_code=status)
+
+    async def passkey_make_options(request: Request) -> Response:
+        found = await passkey_session(request, "passkey-make")
+        if isinstance(found, Response):
+            return found
+        value, _ = found
+        if setup is not None and (await standing_now()).tier is None:
+            return not_made(request, "tier_not_chosen")  # ADR-0015 decision A: no form changes anything yet
+        try:
+            challenge = await anyio.to_thread.run_sync(passkeys.challenge, CREATE, value)
+            known = await anyio.to_thread.run_sync(passkeys.credential_ids)
+        except DatabaseUnusable as exc:
+            print(f"nervus: no passkey challenge could be kept: {exc}", file=sys.stderr, flush=True)
+            return not_made(request, "database", 500)
+        if challenge is None:
+            return busy()
+        handle = hashlib.sha256(b"nervus operator for " + site.rp_id.encode()).digest()[:16]
+        return JSONResponse({"publicKey": {
+            "rp": {"id": site.rp_id, "name": "nervus"},
+            "user": {"id": webauthn.b64url(handle), "name": "operator", "displayName": "nervus operator"},
+            "challenge": webauthn.b64url(challenge),
+            "pubKeyCredParams": [{"type": "public-key", "alg": webauthn.ES256}],
+            "timeout": CHALLENGE_SECONDS * 1000,
+            "excludeCredentials": [{"type": "public-key", "id": webauthn.b64url(c)} for c in known],
+            "authenticatorSelection": {"residentKey": "required", "requireResidentKey": True,
+                                       "userVerification": "required"},
+            "attestation": "none"}})
+
+    async def passkey_make(request: Request) -> Response:
+        found = await passkey_session(request, "passkey-make")
+        if isinstance(found, Response):
+            return found
+        value, form = found
+        label = label_of(str(form.get("label") or ""), time.time())
+        if label is None:
+            return not_made(request, "label")
+        try:
+            raw = webauthn.from_b64url(form.get("client_data_json"), webauthn.CLIENT_DATA_LIMIT)
+            said = webauthn.client_data(raw)
+            unfresh = await anyio.to_thread.run_sync(passkeys.use_challenge, said.challenge, CREATE, value)
+            if said.type != webauthn.CREATE:
+                raise Refused("wrong_type")
+            if unfresh is not None:
+                raise Refused(unfresh)
+            made = webauthn.check_made(said, form.get("attestation_object"), origin=site.origin, rp_id=site.rp_id)
+            new_id = await anyio.to_thread.run_sync(passkeys.add, made.credential_id, made.point, made.counter,
+                                                    label)
+        except Refused as exc:
+            return not_made(request, exc.reason)
+        except DatabaseUnusable as exc:
+            print(f"nervus: a passkey could not be kept: {exc}", file=sys.stderr, flush=True)
+            return not_made(request, "database", 500)
+        if new_id is None:
+            return not_made(request, "already_made")
+        try:
+            audit.record_operator("passkey-made", {"passkey": new_id, "label": label, "session": audit_id(value),
+                                                   "address": address(request)}, tool="ui")
+        except AuditError as exc:
+            # What cannot be audited does not happen: the passkey is not kept.
+            try:
+                await anyio.to_thread.run_sync(passkeys.remove, new_id)
+            except DatabaseUnusable as again:
+                print(f"nervus: WARNING: the passkey {new_id} was kept without its record ({exc}) and could not be "
+                      f"taken back ({again}); remove it in the header", file=sys.stderr, flush=True)
+            print(f"nervus: a new passkey was not kept: {exc}", file=sys.stderr, flush=True)
+            return JSONResponse({**REFUSED_PASSKEY, "reason": "audit"}, status_code=500)
+        return JSONResponse({"passkey": new_id, "label": label})
+
+    async def passkey_remove(request: Request) -> Response:
+        """Remove, a plain form, asks a second time (ADR-0033 question 2).
+        Removing takes access away, so like Sign out it stands without its
+        record if that cannot be written, and it is not held back until a tier
+        is chosen."""
+        if not same_origin(request):
+            return await not_ours(request, "passkeys", ANOTHER_SITE, action="remove")
+        found = await session_of(request)
+        if found is None:
+            return page(signed_out(), 403)
+        value, session = found
+        form = await request.form()
+        token = form.get("form_token")
+        if not isinstance(token, str) or not hmac.compare_digest(token, form_token(value)):
+            return await not_ours(request, "passkeys", NO_FORM_TOKEN, action="remove")
+        standing = await standing_now()
+        passkey_id = str(form.get("passkey_id") or "")
+        listed = {p.id: p for p in (standing.passkeys or ())}
+        if not PASSKEY_ID.fullmatch(passkey_id) or passkey_id not in listed:
+            refusal(request, "passkeys", "remove", "no such passkey", passkey=passkey_id[:40])
+            return RedirectResponse("./", status_code=303)
+        if form.get("confirm") != "yes":
+            return page(page_passkey_remove(listed[passkey_id], session.expires_at, form_token(value), standing))
+        label = await anyio.to_thread.run_sync(passkeys.remove, passkey_id)
+        if label is None:
+            return RedirectResponse("./", status_code=303)
+        try:
+            audit.record_operator("passkey-removed", {"passkey": passkey_id, "label": label,
+                                                      "address": address(request)}, tool="ui")
+        except AuditError as exc:
+            print(f"nervus: a passkey's removal was not audited: {exc}", file=sys.stderr, flush=True)
+        return page(page_passkey_removed(label, session.expires_at, form_token(value), await standing_now()))
+
+    passkey_routes = [
+        Route("/nervus.js", script, methods=["GET"]),
+        Route("/passkey-options", passkey_options, methods=["POST"]),
+        Route("/passkey-signin", passkey_signin, methods=["POST"]),
+        Route("/passkey-make-options", passkey_make_options, methods=["POST"]),
+        Route("/passkey-make", passkey_make, methods=["POST"]),
+        Route("/passkey-remove", passkey_remove, methods=["POST"]),
+    ] if site is not None else []
+
     return Starlette(
         routes=[
             Route("/", home, methods=["GET"]),
@@ -1210,8 +1530,9 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             Route("/setup", setup_view, methods=["GET"]),
             Route("/setup", manage_setup, methods=["POST"]),
             Route("/nervus.css", stylesheet, methods=["GET"]),
+            *passkey_routes,
         ],
-        middleware=[Middleware(_SecurityHeaders)],
+        middleware=[Middleware(_SecurityHeaders, headers=security_headers(site))],
         max_body_size=MAX_BODY_BYTES,
     )
 

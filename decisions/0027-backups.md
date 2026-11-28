@@ -13,28 +13,28 @@ chosen. **Proposed 2026-10-28** the same day.
 **Date:** 2026-10-28
 **Asked for by:** the operator, item 5 of the order before friends are invited: "Backups: an ADR
 first (what, where, how a restore is proven)".
-**Settles what earlier records left here:** ADR-0005 consequence 6 (refuse loudly when nervus's key
+**Settles what earlier records left here:** ADR-0005 consequence 6 (refuse loudly when nervus' key
 is gone but enrolled machines remain), deferred to this record by ADR-0015 question G ("a database
-that names enrolled machines, without nervus's key ... left to the backups ADR"); ADR-0011
+that names enrolled machines, without nervus' key ... left to the backups ADR"); ADR-0011
 consequence 4 ("backups now include the database"); and whether audit-log retention (ADR-0005
 consequence 7, ADR-0013) is settled here (question 8).
 **Builds on:** ADR-0001 s10 (what cannot be audited does not happen); ADR-0005 s4 (no MCP tool reads
 the audit log); ADR-0007 (the assets, the tiers, decision 7's "no export path" for secrets);
 ADR-0009 decision 4 (a copy is pulled, by a key that can only read); ADR-0003 (the off switch and
 lockdown); ADR-0011, ADR-0012, ADR-0014, ADR-0022, ADR-0024, ADR-0026 (what the database holds);
-ADR-0021 (nervus's TLS root, issuer and certificate); ADR-0023 (where nervus may run, the installer);
-ADR-0025 (nervus's SSH certificate authority, which every machine trusts).
+ADR-0021 (nervus' TLS root, issuer and certificate); ADR-0023 (where nervus may run, the installer);
+ADR-0025 (nervus' SSH certificate authority, which every machine trusts).
 **Amends, now Accepted:** ADR-0007 decision 7 (question 2).
 **Evidence:** procedure 045, read-only, on the first installation: what nervus keeps, where, and
 what each piece's loss costs, read off the machine and from the code.
-**Written to the policy of ADR-0019:** this record names no system. Paths are those nervus's own
+**Written to the policy of ADR-0019:** this record names no system. Paths are those nervus' own
 unit and installer use.
 
 ## Context
 
 ### What nervus keeps
 
-Read from nervus's unit, installer and code, and observed on an installation by procedure 045:
+Read from nervus' unit, installer and code, and observed on an installation by procedure 045:
 
 | piece | where | secret | if it is lost |
 |---|---|---|---|
@@ -58,9 +58,9 @@ Today nothing in nervus backs any of it up, and the docs say nothing about backi
 ### What a backup is for, and what it is not for
 
 Two losses:
-- **A mistake on nervus's own machine:** an upgrade that goes wrong (item 6 of the order before
+- **A mistake on nervus' own machine:** an upgrade that goes wrong (item 6 of the order before
   friends, the upgrade path, will need this), a damaged database, a file removed by hand.
-- **nervus's machine itself lost:** a disk failing, a VM or container deleted, a laptop gone.
+- **nervus' machine itself lost:** a disk failing, a VM or container deleted, a laptop gone.
 
 Not a third: **a compromised nervus.** A backup brings back the same keys, so it brings back
 whatever an attacker took with them. Recovering from a compromise is new keys and every machine
@@ -69,7 +69,7 @@ enrolled again, which is not this record's subject.
 ### Four things that make this harder than copying a folder
 
 1. **The secrets.** A backup that can bring nervus back must hold the CA key, which signs a login to
-   every machine, at full access root. ADR-0007 decision 7 says nervus's secrets have "no export
+   every machine, at full access root. ADR-0007 decision 7 says nervus' secrets have "no export
    path". A backup is one, so this record has to say how it is protected, and amend decision 7.
 2. **The database cannot be copied as a file while nervus runs.** It is in WAL mode (write-ahead
    logging: recent changes sit in a side file until merged), observed by procedure 045; a copy of
@@ -87,12 +87,12 @@ enrolled again, which is not this record's subject.
 
 ADR-0023's tiers decide what a copy on another machine protects against:
 - **Tier 1:** nervus on a computer separate from the everyday one. A copy on the everyday computer
-  survives nervus's computer being lost; but the everyday computer is where hostile programs may run,
+  survives nervus' computer being lost; but the everyday computer is where hostile programs may run,
   so a copy there must give them nothing they can use.
 - **Tiers 2 and 3:** nervus on the everyday computer. A copy beside nervus guards only against
-  nervus's own mistakes; surviving the computer's loss needs another disk, or storage elsewhere.
+  nervus' own mistakes; surviving the computer's loss needs another disk, or storage elsewhere.
 
-A copy made by the platform nervus runs on (a hypervisor's backup of nervus's VM or container, a
+A copy made by the platform nervus runs on (a hypervisor's backup of nervus' VM or container, a
 whole-disk backup of a laptop) holds every secret in clear, and is reachable by whatever can reach
 that platform's storage. ADR-0025 decision 5 already says it: where a copy exists, no client may
 reach it.
@@ -128,17 +128,17 @@ back with it.
 - **a. In the backup, and the whole backup encrypted to a recovery key nervus never holds.** The
   installer makes a recovery key pair: nervus keeps the public half, which can lock a backup but not
   open it; the private half is printed once on the installer's terminal, never in a web page, to be
-  kept by the person in a password manager or on paper, and never on nervus's machine or on a machine
+  kept by the person in a password manager or on paper, and never on nervus' machine or on a machine
   a client reaches at full access. So nervus makes backups unattended and cannot read them, and a
   backup is safe to put anywhere. The format is `age` (a small, widely used file-encryption tool,
   packaged in Debian; procedure 045 found it offered there), so a backup can be opened with the
   standard `age` tool, without nervus. `nervus-ctl recovery-key` makes a new pair for an installation
   that has none, or replaces one; backups already made stay locked to the old key.
-  ADR-0007 decision 7 is amended: nervus's secrets leave it only inside a backup encrypted to a key
+  ADR-0007 decision 7 is amended: nervus' secrets leave it only inside a backup encrypted to a key
   nervus does not hold; never through an MCP tool, `put`/`get`, or in clear.
 - b. Encrypted with a passphrase the person chooses, which nervus keeps so that it can make
   scheduled backups. One secret to remember instead of a key file; but nervus holds what opens its
-  backups, so a platform's copy of nervus's machine carries both the backup and its passphrase.
+  backups, so a platform's copy of nervus' machine carries both the backup and its passphrase.
 - c. Secrets left out. A restore then makes new keys: every machine and every client again, which is
   most of what a backup is for.
 - d. Not encrypted; the place it goes is trusted to protect it.
@@ -152,7 +152,7 @@ still have it.
 - **a. nervus writes each backup into its own state folder (`/var/lib/nervus/backups`, `0600`), and
   getting a copy off the machine is the person's, in one of three ways the docs describe for each
   tier:** downloading it from the UI, signed in; a pull by another computer, as ADR-0009 decision 4's
-  audit copy is pulled; or the platform's own backup of nervus's machine, which now carries a
+  audit copy is pulled; or the platform's own backup of nervus' machine, which now carries a
   consistent, encrypted file. Since each backup is encrypted, any of these is safe; only the recovery
   key needs a careful home. The UI and `nervus-ctl status` say when the newest backup was made and
   when one was last downloaded, and the docs say, for tiers 2 and 3, that a backup on the same
@@ -160,10 +160,10 @@ still have it.
 - b. nervus sends each backup to a destination set in the UI (SFTP, S3-style storage, a network
   share). Off the machine without the person doing anything; but nervus then holds credentials for
   that destination, and a compromised nervus can delete what it pushed. More to build and support.
-- c. nervus makes no backup; the docs tell each tier how to back up nervus's machine with what they
+- c. nervus makes no backup; the docs tell each tier how to back up nervus' machine with what they
   have. Nothing to build; every secret in clear, and see question 1c.
 
-*Recommended: a.* **Decided 2026-10-28: a.** It keeps nervus's part small (make a file, keep a few) and puts the copy where each
+*Recommended: a.* **Decided 2026-10-28: a.** It keeps nervus' part small (make a file, keep a few) and puts the copy where each
 person's own arrangements already are. b can follow later without changing the file.
 
 ### 4. How often, and what starts a backup
@@ -207,7 +207,7 @@ second backup the same day removed it (procedure 051, finding 5).
   6. starts nervus, whose first audit record says which backup, made when, it was restored from.
   The installer gains `--restore <file>`: install as usual, but instead of making keys, run this.
   A database from a newer release is refused, as nervus already refuses one (its schema version).
-- b. Documented steps by hand (`age -d`, then `tar`, then permissions). Works without nervus's code,
+- b. Documented steps by hand (`age -d`, then `tar`, then permissions). Works without nervus' code,
   and is documented anyway as the last resort, but too many places to get one wrong.
 - c. In the UI: upload the backup and paste the recovery key. Restoring is mostly needed when
   nervus is not running, and the recovery key would be typed into a web page.
@@ -246,7 +246,7 @@ refusal cannot tell a key swapped by accident from one swapped on purpose; only 
 `nervus-ctl accept-keys` shows which key differs, its old and new fingerprints and what the change
 costs (the SSH key: nothing, machines trust the CA; the CA key: every machine enrolled again; the TLS
 issuer, or a certificate given to nervus: every client trusts nervus again), asks for the key's name
-typed, writes an operator record, and records the keys as nervus's own. All three keys stay checked.
+typed, writes an operator record, and records the keys as nervus' own. All three keys stay checked.
 A tool that replaces a key on purpose records the new one itself, as `nervus tls-init --upgrade`'s
 new issuer already is. A backup carries the keys and the database together, so restoring one brings
 back a set that matches.
@@ -257,7 +257,7 @@ back a set that matches.
   every installation, by the person, a check that their recovery key opens their newest backup.**
   - **The trial** (a procedure, run again before any preview export that changes this): install a
     throwaway nervus from the guide; set it up; add a throwaway machine by Connect; issue a token to
-    a real Claude Code and run a command on that machine; make a backup; **destroy nervus's machine**;
+    a real Claude Code and run a command on that machine; make a backup; **destroy nervus' machine**;
     install a second throwaway nervus with `--restore`, at the same name; switch the client back on;
     then the same Claude Code, its configuration unchanged, runs a command on the same machine,
     whose own journal names the client under the same CA. Every refusal of question 6 is then
@@ -278,7 +278,7 @@ most likely to be lost.
 
 **Decided 2026-10-28: a, kept simple, as the operator asked** ("i want to keep the restore proving
 simple because that could get really complicated"). The trial is the one path only: a throwaway nervus
-with one throwaway machine and one real client; a backup; nervus's machine destroyed; a new one
+with one throwaway machine and one real client; a backup; nervus' machine destroyed; a new one
 restored with `--restore`; the same client runs a command on the same machine. Question 6's refusals
 and question 5's checks are shown by tests, not by the trial. The check on each installation stays as
 written: it is one command and changes nothing.
@@ -301,11 +301,11 @@ which deserves its own question; this record needs only that backups do not deci
   ADR-0007 decision 7); the UI's backup page is the operator's, signed in (ADR-0012).
 - **What cannot be audited does not happen** (ADR-0001 s10): making a backup, downloading one, a
   restore, and starting empty on purpose are audited, actor `operator`.
-- **A restore keeps nervus's names.** nervus's TLS issuer is limited to its DNS names (ADR-0021), so
+- **A restore keeps nervus' names.** nervus' TLS issuer is limited to its DNS names (ADR-0021), so
   clients keep trusting a restored nervus only at the same name. Its address may change: machines
   trust the CA with no address restriction (procedure 045), and the installer writes the new address
   into the drop-in, as it does for any install.
-- **A backup is made by nervus's own code, as the account nervus runs as**, which can read
+- **A backup is made by nervus' own code, as the account nervus runs as**, which can read
   everything it backs up and write only its state folder; a timer runs `nervus-ctl backup` as root,
   which drops to that account, as `nervus-ctl` already does for the database.
 
@@ -347,7 +347,7 @@ the first change, and judge each step against it.
 **`age` is used as a program, not reimplemented.** Question 2 chose its format so that a backup
 opens with the standard tool; nervus runs that same tool (`age`, and `age-keygen` to make a key
 pair), found on `PATH`, and refuses with "age is not installed" without it. No encryption is written
-in nervus's own code. The tests that encrypt or decrypt need `age` installed where they run, and skip,
+in nervus' own code. The tests that encrypt or decrypt need `age` installed where they run, and skip,
 saying so, where it is not, as the tests that need `tmux` do.
 
 **Nothing is written in clear.** A backup is put together in memory and streamed into `age`, so no
@@ -382,7 +382,7 @@ a pipe, never a file.
      4. the audit log **last**, up to its size at that moment and cut back to its last whole line, so
         that it holds the record of every change in the database it travels with, and the backup's
         own `backup` record;
-     5. a `manifest.json`: the format (`1`), when it was made, nervus's version, the database's schema
+     5. a `manifest.json`: the format (`1`), when it was made, nervus' version, the database's schema
         version, and for each piece its role, its path, its mode, its size and its SHA-256;
      6. one `tar.gz` stream of `manifest.json` and `pieces/<role>` (drop-ins as
         `pieces/drop_ins/<name>`), piped into `age --encrypt --recipient <recipient>`, written to
@@ -420,7 +420,7 @@ a pipe, never a file.
    a TLS issuer appearing where none was recorded (`tls-init --upgrade`) is recorded, not refused.
    Every start now reads the SSH key's fingerprint, so tests that handed nervus a placeholder key
    now hand it a real one, and every test's audit log is kept in a folder of its own.
-   **Answered by the operator the same day (question 6, `nervus-ctl accept-keys`, step 3):** replacing nervus's SSH key, CA key or TLS issuer on purpose, or
+   **Answered by the operator the same day (question 6, `nervus-ctl accept-keys`, step 3):** replacing nervus' SSH key, CA key or TLS issuer on purpose, or
    moving to a certificate given to it, is now refused at start, and no command accepts it; question
    6 does not say how a deliberate change is made.
    - Two tables in `ADDED`; the version stays 1:
@@ -439,14 +439,14 @@ a pipe, never a file.
          at REAL NOT NULL
      );
      ```
-     `identity` holds the SHA-256 fingerprints of nervus's SSH key, CA key and TLS issuer key (`NULL`
+     `identity` holds the SHA-256 fingerprints of nervus' SSH key, CA key and TLS issuer key (`NULL`
      where nervus serves a certificate it was given, and has no issuer). `backup_event` holds what the
      UI and `status` show (step 5): `made`, `checked`, `downloaded` and `restored`, with the backup's
      file and when it was made.
    - `identity.check(database, ssh_key, ssh_ca_key, tls_issuer_key)`: the first start records the
      three fingerprints (so does the first start of an installation from before this step); every
      later start compares them, and a missing or different key raises `IdentityRefused`
-     (a `ConfigError`), naming the piece: "nervus's SSH certificate authority key is not the one its
+     (a `ConfigError`), naming the piece: "nervus' SSH certificate authority key is not the one its
      database was made with: restore that key, or the whole backup (`nervus-ctl restore`)".
    - `identity.check_history(database_path, audit_log)`, before `Database.open()`: no database beside
      an audit log holding a record refuses ("nervus has run here before and its database is gone");
@@ -474,7 +474,7 @@ a pipe, never a file.
      there ("Settled already"); the backup's are saved beside what was replaced, and `restore` says
      when they differ. A piece the unit does not name, such as the Proxmox settings on a fresh
      install, goes back to the path the backup recorded.
-   - Unfinished exports and uploads are not touched by `restore`: nervus's own start already fails
+   - Unfinished exports and uploads are not touched by `restore`: nervus' own start already fails
      them, and a ready export whose file is not there.
    - The check opens the database in memory, where SQLite cannot read the write-ahead mark in its
      header, so it checks a copy with the mark cleared; the file a restore writes keeps it.
@@ -483,7 +483,7 @@ a pipe, never a file.
    - nervus gains `--recovery-key` (default `secrets/recovery.pub`, so the unit needs no change);
      `Service` gains `recovery_key`, and `pieces(service) -> Pieces` reads every path from the unit,
      its drop-ins and, for `proxmox_ca`, the Proxmox settings file.
-   - `nervus-ctl backup`: `make_backup`, which prunes, as nervus's account (`_as_account`), and a
+   - `nervus-ctl backup`: `make_backup`, which prunes, as nervus' account (`_as_account`), and a
      `made` row. Without a recovery key it refuses, saying to make one with `recovery-key`.
    - `nervus-ctl backup --check <file>`: asks for the recovery key's private half on the terminal
      (`getpass`, never echoed, never saved), opens the backup in memory, and checks: every piece in
@@ -495,28 +495,28 @@ a pipe, never a file.
    - `nervus-ctl restore <file>` (`restore.py`): question 5a's six steps, in order. Step 1 is
      `--check`'s checks without the audit-log comparison; any failure refuses before anything changes.
      The state it replaces goes to `/var/lib/nervus/replaced-<UTC>/pieces/<role>`, never deleted.
-     Each piece is put where **this** installation's unit names its role, owned by nervus's account,
+     Each piece is put where **this** installation's unit names its role, owned by nervus' account,
      with the mode the manifest records. The short-lived rows are cleared (`session`, `signin_link`,
      unused `enrollment_code` and their `enrollment_login`), exports and uploads not finished marked
      failed, the switches file set to lockdown, a `restored` row written. nervus is started with
-     `systemctl start`, and the first record nervus's log gains is the operator record `restored`,
+     `systemctl start`, and the first record nervus' log gains is the operator record `restored`,
      naming the backup and when it was made. A backup whose database is a newer schema is refused.
      It asks for the recovery key as `--check` does, and for `restore` typed to go ahead (`--yes`
      skips only the second).
    - `nervus-ctl recovery-key`: runs `age-keygen`, writes the public half to the recovery key's path
-     (`0600`, nervus's), prints the private half once with how to keep it, and an operator record
+     (`0600`, nervus'), prints the private half once with how to keep it, and an operator record
      with the public half. An installation that has one is refused unless `--replace`, which says that
      backups already made stay locked to the old key.
    - `nervus-ctl start-empty`: for question 6's two refusals. With no database, it makes an empty one
-     (`Database.open`, as nervus's account); with no audit log, it starts one. Each asks for
+     (`Database.open`, as nervus' account); with no audit log, it starts one. Each asks for
      `start-empty` typed, and writes an operator record saying what it did and why, which is the
      new log's first record when the log was the missing piece.
    - `nervus-ctl accept-keys`: the operator's answer of question 6, added 2026-10-28. It reads
-     nervus's keys from the unit, compares them with the database's `identity` row, and with none
+     nervus' keys from the unit, compares them with the database's `identity` row, and with none
      different says so and changes nothing. Otherwise, for each key that differs, it prints the old
      and new fingerprints and the cost, asks for the key's role typed (`ssh_key`, `ssh_ca_key`,
      `tls_issuer`; several, space-separated), writes an operator record `accept_keys` with both
-     fingerprints of each, and replaces the row, as nervus's account.
+     fingerprints of each, and replaces the row, as nervus' account.
    - `nervus-ctl status` gains: the newest backup and its age, a warning when it is more than 26 hours
      old, the space the backup folder takes, the last check that passed, and, after a restore, the
      note of question 6.
@@ -530,7 +530,7 @@ a pipe, never a file.
    `deploy/nervus-backup.timer`; tests in `tests/test_install_sh.py`.~~ Built 2026-10-29, not deployed:
    9 tests, each guarantee broken on purpose and caught (18 breaks). Differences from the text below:
    - The recovery key is made once nervus is running, not after the TLS authority: `nervus-ctl`
-     writes its record to nervus's audit log as nervus's account, as `signin` does there. Its
+     writes its record to nervus' audit log as nervus' account, as `signin` does there. Its
      private half is printed after "installed and running", where the steps above do not scroll it
      past.
    - A backup carries the recovery key's public half (role `recovery_key`, optional), so a nervus
@@ -540,7 +540,7 @@ a pipe, never a file.
      fails leaves nervus installed and not started. `--restore` and `--proxmox` are refused together:
      restore first, then `--proxmox`. The installer prints how to add an address to the restored
      certificate (`nervus tls-reissue`) when clients reach nervus by one the backup's did not have.
-   - The backup's service runs with `ProtectSystem=strict`, writing only nervus's state folder and
+   - The backup's service runs with `ProtectSystem=strict`, writing only nervus' state folder and
      its log.
    - `age` joins the packages the installer installs when missing.
    - After the TLS authority, `nervus-ctl recovery-key`: its private half printed once on the
@@ -548,7 +548,7 @@ a pipe, never a file.
    - `--restore <file>`: install as usual up to the keys; instead of making keys and a recovery key,
      run `nervus-ctl restore <file>`; refused with `--proxmox`.
    - `nervus-backup.service`: `Type=oneshot`, `ExecStart=/opt/nervus/.venv/bin/nervus-ctl backup`, as
-     root (it drops to nervus's account). `nervus-backup.timer`: `OnCalendar=daily`,
+     root (it drops to nervus' account). `nervus-backup.timer`: `OnCalendar=daily`,
      `RandomizedDelaySec=1h`, `Persistent=true`, so a machine off at the hour backs up when it starts.
      The installer installs and enables both.
    - Tests: as `test_install_sh.py` runs the installer under `NERVUS_INSTALL_ROOT`: `age` asked for
@@ -599,16 +599,16 @@ a pipe, never a file.
 
 8. ~~**The first installation's deploy**, a procedure: the recovery key, the first backup and its
    check, and where copies go.~~ **Done 2026-11-01 by procedure 048:** the installation backs nervus
-   up daily, its recovery key opens the first backup, and the platform's weekly copy of nervus's
-   machine holds none of nervus's secrets or records; that copy's own keeping removed its first,
+   up daily, its recovery key opens the first backup, and the platform's weekly copy of nervus'
+   machine holds none of nervus' secrets or records; that copy's own keeping removed its first,
    which held every secret in clear.
    **Written 2026-10-31 as procedure 048**, with the operator's choice of the same day for
-   the platform's copy of nervus's machine ("Yes, option 1"): that copy leaves out nervus's keys,
-   tokens and records and keeps nervus's own locked backups, so a stolen copy holds nothing a
+   the platform's copy of nervus' machine ("Yes, option 1"): that copy leaves out nervus' keys,
+   tokens and records and keeps nervus' own locked backups, so a stolen copy holds nothing a
    recovery key does not lock, and a machine restored from it starts only after `nervus-ctl
    restore`. Proved once on throwaway machines first; where copies go, a question.
    **Amended 2026-11-01 at the operator's word ("Yes, leave it out")**, after procedure 048 step 11
-   found such a copy still held the system's journal, with nervus's own log in it: nervus's records
+   found such a copy still held the system's journal, with nervus' own log in it: nervus' records
    include that journal, and the copy leaves it out too. *Reason corrected the same day (ADR-0028
    question 3):* it said that log "names each command it runs". It names the commands nervus
    composes itself, with paths a client gave; a client's command goes on standard input and is not
@@ -616,7 +616,7 @@ a pipe, never a file.
    answered the same day ("Yes, build it later"):** the installation's everyday computer pulls each
    backup, as question 3a allows; built apart from this step. **Asked again 2026-11-15, whether to
    build it now: "Not now".** It stays unbuilt by that decision. Until it is built, a copy leaves
-   nervus's machine when the person downloads one from the Backups page (question 3a's first way).
+   nervus' machine when the person downloads one from the Backups page (question 3a's first way).
 
 ## Verification
 
@@ -624,7 +624,7 @@ Moves to Accepted when observed in tests first seen to fail, or on throwaway mac
 
 1. A backup made while clients are calling restores a database that passes SQLite's integrity check
    and holds every write made before the backup started.
-2. A backup cannot be opened without the recovery key, and nervus's machine holds nothing that opens
+2. A backup cannot be opened without the recovery key, and nervus' machine holds nothing that opens
    it; the standard `age` tool opens it with the key.
 3. A backup holds every piece of question 1a's list, and none of the files it leaves out.
 4. After a restore onto a new machine at the same name, a real client, its configuration unchanged,
@@ -641,7 +641,7 @@ Moves to Accepted when observed in tests first seen to fail, or on throwaway mac
    start of the live log, and changes nothing.
 9. No MCP tool, and no client's token, reaches a backup.
    *Observed 2026-11-01 with a token that does not hold ADR-0009's full level: that level is root on
-   nervus's machine and reaches every file there (ADR-0009 decision 3), a backup locked to the
+   nervus' machine and reaches every file there (ADR-0009 decision 3), a backup locked to the
    recovery key among them.*
 10. A day without a backup shows in the UI's header and in `nervus-ctl status`.
 
@@ -651,7 +651,7 @@ A backup is authenticated only by decrypting, and the recovery key's public half
 nervus holds it to make backups unattended — so a backup that decrypts is not proof that nervus made
 it. The security review before the 0.2.0 export (procedure 056, finding 1) found that `restore`, run
 as root, took from the backup's manifest *where* each piece went and *how*, and staged files at
-predictable names that a symlink planted in nervus's own folders could redirect.
+predictable names that a symlink planted in nervus' own folders could redirect.
 
 **Hardened 2026-11-12 (commit 6ae6cbd), recorded here.** Restore takes every destination from this
 installation, never from the backup: a role this installation has no place for, or a drop-in name
@@ -661,11 +661,11 @@ staged under an unpredictable name, made exclusively and renamed into place, so 
 a guessed name is never followed; and the plan — every destination — is shown before the
 confirmation. The recovery key's own staging file is made the same way.
 
-**Completed 2026-11-13.** One destination still came from a file nervus's account may edit: the
+**Completed 2026-11-13.** One destination still came from a file nervus' account may edit: the
 Proxmox CA's, read from the Proxmox settings' `ca_file`, where an absolute path is used as given.
 Pointed at a file root reads — a shell profile, say — a restore, even of an honest backup, moved that
-file aside and wrote the CA in its place, owned by nervus's account, which could then rewrite it.
-Restore now writes the Proxmox CA only beside the Proxmox settings, in nervus's secrets folder; a
+file aside and wrote the CA in its place, owned by nervus' account, which could then rewrite it.
+Restore now writes the Proxmox CA only beside the Proxmox settings, in nervus' secrets folder; a
 `ca_file` that names any other place is refused before anything changes. Under the shipped unit the
 service itself cannot edit those settings — trial A measured it from inside the running service's
 own mount namespace: `/opt/nervus/secrets` is read-only to it, `/var/lib/nervus` and
@@ -681,12 +681,12 @@ everything inside it is done through that handle, so neither a planted link nor 
 the restore runs is followed. A swap is refused before anything is moved, and nervus is started again.
 
 **And every folder by its handle (the class, swept 2026-11-13).** Each hole above was one instance of
-one thing: root acting on a *path* inside a folder nervus's account can change, where a name proves
+one thing: root acting on a *path* inside a folder nervus' account can change, where a name proves
 nothing. Sweeping for the rest of the kind found three more in restore. The audit log is staged beside
 the log before the operator confirms, while nervus still runs, and restore then chmodded and chowned it
 by name: swapped for a link while restore waited, the name carried both to whatever the link named. The
 renewed certificate's folder sits inside the state folder: a link planted at its name had root write the
-renewal, as nervus's own file, into any folder. And a folder or a pipe where a file belongs made restore
+renewal, as nervus' own file, into any folder. And a folder or a pipe where a file belongs made restore
 fail half-way, or wait for ever, after nervus was stopped. Restore now:
 - reaches each folder it writes into without following any link that sits in a folder another account
   can change, and refuses such a link, naming it, before anything changes;
@@ -705,7 +705,7 @@ while the installer said "nervus is installed and running": seen on a fresh inst
 (procedure 058), a race the installs before it had happened to win. The installer now asks nervus
 itself, as an upgrade does (ADR-0029 question 7): its MCP endpoint and its UI must answer before anything
 else writes to its log, and a nervus that never answers is not called running. Question 6 is unchanged:
-a record written before nervus's first start, by hand, still stops that start, with nervus's own words
+a record written before nervus' first start, by hand, still stops that start, with nervus' own words
 saying how to go on (`nervus-ctl start-empty`).
 
 **Not changed: authenticating backups.** A signature from a key nervus does not hold would refuse a

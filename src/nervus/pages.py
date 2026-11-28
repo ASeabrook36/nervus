@@ -42,7 +42,9 @@ from nervus.enrollment_codes import EnrollmentCode
 from nervus.exposure import Declared
 from nervus.first_run import TIER_WORDS
 from nervus.host_login import LoginRun
+from nervus.passkeys import Passkey
 from nervus.restore import BackupFile
+from nervus.script import SCRIPT_INTEGRITY
 
 
 class Markup(str):
@@ -78,7 +80,7 @@ def escape(value: object) -> Markup:
 
 
 def render(template: str, **values: object) -> Markup:
-    """Fill `template`, which is nervus's own, with `values`, each escaped.
+    """Fill `template`, which is nervus' own, with `values`, each escaped.
 
     Only the template's {name} fields are read; a value is put in whole and
     never read for fields of its own. Templates hold no braces of their own:
@@ -108,7 +110,7 @@ _DOCUMENT = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {refresh}<title>{title}</title>
 <link rel="stylesheet" href="nervus.css">
-</head>
+{script}</head>
 <body>
 {body}
 </body>
@@ -116,29 +118,61 @@ _DOCUMENT = """<!doctype html>
 """
 
 
-def _document(title: str, body: Markup, refresh_seconds: int | None = None) -> Markup:
+# The one script, by its address and its fingerprint (ADR-0033 question 3): a browser runs it only if every
+# byte is nervus' own. Only a page with a passkey part on it loads it.
+_SCRIPT_TAG = render('<script src="nervus.js" integrity="{integrity}" defer></script>\n',
+                     integrity=SCRIPT_INTEGRITY)
+
+
+def _document(title: str, body: Markup, refresh_seconds: int | None = None, script: bool = False) -> Markup:
     """`refresh_seconds`, given, makes the browser reload the page by itself
-    that often: how a page shows progress where no script may run."""
+    that often: how a page shows progress where no script may run. `script`
+    loads nervus' one script, for a page with a passkey part."""
     refresh = Markup(f'<meta http-equiv="refresh" content="{int(refresh_seconds)}">\n'
                      if refresh_seconds is not None else "")
-    return render(_DOCUMENT, title=title, body=body, refresh=refresh)
+    return render(_DOCUMENT, title=title, body=body, refresh=refresh,
+                  script=_SCRIPT_TAG if script else Markup(""))
 
 
-def page_signed_out(notice: str = "") -> Markup:
+def page_signed_out(notice: str = "", passkeys_at: str = "") -> Markup:
     """What anyone without a session sees, and all they see (ADR-0011
     verification 5): how to sign in. `notice` says why they are here, such as a
-    link that could not be used; never which reason it was (ADR-0012)."""
+    link that could not be used; never which reason it was (ADR-0012).
+    `passkeys_at`, the address passkeys work at, where nervus has one, adds
+    the passkey button above the link (ADR-0033 question 2): shown by the
+    script, and with scripts off, or at another address, the page says so."""
+    passkey = render(
+        """<section>
+<h1>Sign in to nervus</h1>
+<div id="passkey-signin" hidden>
+<button type="button" id="passkey-signin-button">Sign in with a passkey</button>
+</div>
+<p class="muted" id="passkey-signin-said" role="status" data-origin="{origin}">Signing in with a passkey works at
+{origin}, with this page&#x27;s script, which has not run here. Sign in with a link instead.</p>
+</section>
+""", origin=passkeys_at) if passkeys_at else Markup("")
     return _document("nervus: sign in", render(
-        """<main>
-<h1>nervus</h1>
-{notice}<p>To sign in, run this on the nervus machine, as root:</p>
+        """<header>
+<p class="brand"><span class="name">nervus</span></p>
+</header>
+<main>
+{notice}{passkey}<section>
+<h{level}>{heading}</h{level}>
+<p>{lead}, run this on the nervus machine, as root:</p>
 <pre><code>nervus-ctl signin</code></pre>
-<p>It prints a link that works once, within {minutes} minutes, and the certificate fingerprint
-to check your browser&#x27;s warning against.</p>
+<p class="muted">It prints a link that works once, within {minutes} minutes, and the certificate fingerprint
+to check your browser&#x27;s warning against.{first}</p>
+</section>
 </main>""",
         notice=render('<p class="notice">{notice}</p>\n', notice=notice) if notice else Markup(""),
+        passkey=passkey,
+        level="2" if passkeys_at else "1",
+        heading="Or sign in with a link" if passkeys_at else "Not signed in",
+        lead="To sign in with a link" if passkeys_at else "To sign in",
+        first=(" Your first passkey is made once you are signed in, from Passkeys at the top of the page."
+               if passkeys_at else ""),
         minutes=LINK_SECONDS // 60,
-    ))
+    ), script=bool(passkeys_at))
 
 
 def page_signin(link: str) -> Markup:
@@ -147,13 +181,18 @@ def page_signin(link: str) -> Markup:
     fetching ahead, cannot spend the link. `link` comes from the address, which
     anyone can write, so it is escaped like everything else."""
     return _document("nervus: sign in", render(
-        """<main>
+        """<header>
+<p class="brand"><span class="name">nervus</span></p>
+</header>
+<main>
+<section>
 <h1>Sign in to nervus</h1>
 <p>This link works once. Press Sign in to use it.</p>
 <form method="post" action="signin">
 <input type="hidden" name="link" value="{link}">
 <button type="submit">Sign in</button>
 </form>
+</section>
 </main>""",
         link=link,
     ))
@@ -171,40 +210,71 @@ class Standing:
     warning: str = ""
     notes: tuple[str, ...] = ()
     backup_warning: str = ""
+    # ADR-0033 question 2: the operator's passkeys, for the header, and the
+    # address they work at; None where nervus has no name for passkeys.
+    passkeys: tuple[Passkey, ...] | None = None
+    passkeys_at: str = ""
 
 
 NO_STANDING = Standing()
 
 
 
+# The header's tabs (ADR-0033 question 8): each its own page at its own address, in this order.
+TABS = (("./", "Overview"), ("audit", "Audit log"), ("clients", "Clients"), ("machines", "Machines"),
+        ("backups", "Backups"), ("setup", "Setup"))
+
+# Which tab each signed-in page belongs to, by its title: a page reached from a tab keeps that tab marked.
+_TAB_OF = {
+    "nervus": "./",
+    "nervus: audit log": "audit",
+    "nervus: clients": "clients", "nervus: token issued": "clients",
+    "nervus: machines": "machines", "nervus: add a machine": "machines", "nervus: log in to a machine": "machines",
+    "nervus: enrolling a machine": "machines", "nervus: machine removed": "machines",
+    "nervus: backups": "backups",
+    "nervus: setup": "setup",
+    # The passkeys are in the header, on every tab: their pages mark none.
+    "nervus: remove a passkey": "", "nervus: passkey removed": "",
+}
+
+
+def _tabs(current: str) -> Markup:
+    """The tabs, the one this page belongs to marked as the page you are on."""
+    return join(render('<a href="{href}"{here}>{name}</a>\n', href=href, name=name,
+                       here=Markup(' aria-current="page"' if href == current else ""))
+                for href, name in TABS)
+
+
 def _frame(title: str, content: Markup, until: float, form_token: str, standing: Standing,
            wide: bool = False, refresh_seconds: int | None = None) -> Markup:
     """Every page of a signed-in browser: which release of nervus runs
-    (ADR-0029 question 2a), the way to the audit log, when its session ends,
-    Sign out, the tier, and the standing warning or notes, which no page can
-    leave out."""
+    (ADR-0029 question 2a), the tabs, the audit log's among them, with this
+    page's marked (ADR-0033 question 8), when its session ends, Sign out, the
+    tier, and the standing warning or notes, which no page can leave out."""
     return _document(title, render(
         """<header>
-<a class="name" href="./">nervus</a>
-<span class="release">{release}</span>
-<a href="audit">Audit log</a>
-<a href="clients">Clients</a>
-<a href="machines">Machines</a>
-<a href="backups">Backups</a>
+<p class="brand"><a class="name" href="./">nervus</a>
+<span class="release">{release}</span></p>
+<nav class="tabs" aria-label="Sections">
+{tabs}</nav>
+<div class="state">
 <a class="tier" href="setup">{tier}</a>
 <span class="session">Signed in until {until}</span>
-<form method="post" action="signout">
+{passkeys}<form method="post" action="signout">
 <input type="hidden" name="form_token" value="{form_token}">
 <button type="submit">Sign out</button>
 </form>
+</div>
 </header>
 {banner}{backup}{notes}<main{wide}>
 {content}
 </main>""",
         release=nervus.__version__,
+        tabs=_tabs(_TAB_OF[title]),
         tier=TIER_WORDS.get(standing.tier, "Tier not chosen"),
         until=_when(until),
         form_token=form_token,
+        passkeys=_passkeys(standing, form_token),
         banner=(render('<div class="banner" role="alert">{warning}</div>\n', warning=standing.warning)
                 if standing.warning else Markup("")),
         notes=join(render('<div class="note" role="status">{note}</div>\n', note=note) for note in standing.notes),
@@ -212,18 +282,140 @@ def _frame(title: str, content: Markup, until: float, form_token: str, standing:
                        warning=standing.backup_warning) if standing.backup_warning else Markup("")),
         wide=Markup(' class="wide"' if wide else ""),
         content=content,
-    ), refresh_seconds)
+    ), refresh_seconds, script=standing.passkeys is not None)
 
 
-def page_home(until: float, form_token: str, standing: Standing = NO_STANDING) -> Markup:
-    """The page a browser lands on once signed in."""
-    return _frame("nervus", render(
-        """<h1>Signed in</h1>
-<p>Your session ends at {until}.</p>
-<p><a href="audit">Read the audit log</a>: every call agents made through nervus, every
-refusal, and everything done as operator.</p>""",
-        until=_when(until),
+def _passkeys(standing: Standing, form_token: str) -> Markup:
+    """The header's passkeys (ADR-0033 question 2): each with when it was last
+    used and Remove, a plain form that asks a second time; and making one,
+    which needs the script, shown by it."""
+    if standing.passkeys is None:
+        return Markup("")
+    rows = join(render(
+        """<li><span class="label">{label}</span> <span class="muted">{used}</span>
+<form method="post" action="passkey-remove" class="inline">
+<input type="hidden" name="form_token" value="{form_token}">
+<input type="hidden" name="action" value="remove">
+<input type="hidden" name="passkey_id" value="{id}">
+<button type="submit">Remove</button>
+</form></li>
+""", label=p.label, id=p.id, form_token=form_token,
+        used="last used " + _when(p.last_used_at) if p.last_used_at is not None else "not used yet")
+        for p in standing.passkeys)
+    return render(
+        """<details class="passkeys">
+<summary>Passkeys ({count})</summary>
+<div class="menu">
+{listing}<div id="passkey-make" hidden>
+<label>Name <input type="text" id="passkey-label" maxlength="64" autocomplete="off" placeholder="This Mac"></label>
+<button type="button" id="passkey-make-button">Make a passkey</button>
+</div>
+<p class="muted" id="passkey-make-said" role="status" data-origin="{origin}">Passkeys are made at {origin}, with
+this page&#x27;s script, which has not run here.</p>
+</div>
+</details>
+""", count=len(standing.passkeys), origin=standing.passkeys_at,
+        listing=render("<ul>\n{rows}</ul>\n", rows=rows) if standing.passkeys else Markup(
+            '<p class="muted">No passkey yet. Make one here, and from then on Sign in with a passkey uses it. '
+            "A sign-in link still works.</p>\n"))
+
+
+def page_passkey_remove(passkey: Passkey, until: float, form_token: str, standing: Standing = NO_STANDING) -> Markup:
+    """Remove asks a second time (ADR-0033 question 2), saying what removing
+    does and does not end."""
+    return _frame("nervus: remove a passkey", render(
+        """<h1>Remove the passkey {label}?</h1>
+<p>It will no longer sign in to nervus. Sessions it started go on until they end;
+<code>nervus-ctl signout --all</code> ends every session now. A sign-in link still works.</p>
+<form method="post" action="passkey-remove" class="inline">
+<input type="hidden" name="form_token" value="{form_token}">
+<input type="hidden" name="action" value="remove">
+<input type="hidden" name="passkey_id" value="{id}">
+<input type="hidden" name="confirm" value="yes">
+<button type="submit">Yes, remove it</button>
+</form>
+<p><a href="./">Keep it</a></p>""",
+        label=passkey.label, id=passkey.id, form_token=form_token,
     ), until, form_token, standing)
+
+
+def page_passkey_removed(label: str, until: float, form_token: str, standing: Standing = NO_STANDING) -> Markup:
+    return _frame("nervus: passkey removed", render(
+        """<h1>The passkey {label} is removed</h1>
+<p>It no longer signs in to nervus. <a href="./">Back to the overview</a></p>""",
+        label=label,
+    ), until, form_token, standing)
+
+
+@dataclass(frozen=True)
+class Overview:
+    """The home page's figures (ADR-0033 question 7), each read when the page
+    is made. None where that part of nervus is not set up here, or, for the
+    calls, where the log could not be read."""
+    machines: int | None = None
+    clients: int | None = None
+    clients_off: int = 0
+    lockdown: bool = False
+    switches_unreadable: bool = False
+    calls: int | None = None
+    refused: int = 0
+    more: bool = False
+    since: float = 0.0
+    last_backup: float | None = None
+    backups: bool = False
+
+
+def _figure(heading: str, figure: str, words: str, href: str, link: str) -> Markup:
+    return render("""<section>
+<h2>{heading}</h2>
+<p class="figure">{figure}</p>
+<p class="muted">{words}</p>
+<a href="{href}">{link}</a>
+</section>
+""", heading=heading, figure=figure, words=words, href=href, link=link)
+
+
+def _overview(o: Overview) -> Markup:
+    figures = []
+    if o.machines is not None:
+        figures.append(_figure("Machines", f"{o.machines:,}", "nervus reaches" if o.machines else "none yet",
+                               "machines", "Machines"))
+    if o.clients is not None:
+        off = f", {o.clients_off:,} switched off" if o.clients_off else ""
+        figures.append(_figure("Clients", f"{o.clients:,}", f"tokens{off}", "clients", "Clients"))
+    if o.calls is None:
+        figures.append(_figure("Calls today", "?", "nervus could not read its audit log", "audit", "Audit log"))
+    else:
+        refused = f"{o.refused:,}{'+' if o.more else ''} refused" if o.refused or o.more else "none refused"
+        figures.append(_figure("Calls today", f"{'over ' if o.more else ''}{o.calls:,}",
+                               f"{refused}, since {_when(o.since)}", "audit", "Audit log"))
+    if o.backups:
+        figures.append(_figure("Last backup", "none yet" if o.last_backup is None else _when(o.last_backup)[11:16],
+                               "" if o.last_backup is None else _when(o.last_backup)[:10] + " UTC",
+                               "backups", "Backups"))
+    if o.switches_unreadable:
+        stopped = "The switch file cannot be read, so every client is refused."
+    elif o.lockdown:
+        stopped = "Lockdown is on: every client is refused."
+    else:
+        stopped = ""
+    lockdown = (render('<p class="lockdown" role="status">{stopped} <a href="clients">Clients</a></p>\n',
+                       stopped=stopped) if stopped else Markup(""))
+    return render('{lockdown}<div class="figures">\n{figures}</div>\n', lockdown=lockdown, figures=join(figures))
+
+
+def page_home(until: float, form_token: str, standing: Standing = NO_STANDING,
+              overview: Overview | None = None) -> Markup:
+    """The page a browser lands on once signed in: the Overview (ADR-0033
+    question 7), and when the session ends."""
+    return _frame("nervus", render(
+        """<h1>Overview</h1>
+{overview}<p class="muted">Your session ends at {until}.
+<a href="audit">Read the audit log</a>: every call agents made through nervus, every
+refusal, and everything done as operator.</p>""",
+        overview=_overview(overview) if overview is not None else Markup(""),
+        until=_when(until),
+    ), until, form_token, standing, wide=True)
 
 
 # --- the audit log viewer (ADR-0013) ------------------------------------------------
@@ -535,13 +727,13 @@ this one.</p>
 def page_token_issued(token_id: str, client: str, pin: str, host: str, line: str, windows_line: str,
                       until: float, form_token: str, standing: Standing = NO_STANDING) -> Markup:
     """A newly issued token's lines, shown this once (ADR-0032 questions 4, 5 and 11): run on the
-    computer its client runs on, as the person, each fetches a script with nervus's key pinned,
+    computer its client runs on, as the person, each fetches a script with nervus' key pinned,
     which sets that computer up and fetches the token there, once. The token is never on the
-    screen. nervus's key comes first, for the person to check against the one the installer
+    screen. nervus' key comes first, for the person to check against the one the installer
     printed: a page that reached them through something other than nervus could carry another."""
     return _frame("nervus: token issued", render(
         """<h1>Token issued: {id}, for {client}</h1>
-<p><strong>First, check nervus&#x27;s key.</strong> The installer printed it when it installed nervus. The lines
+<p><strong>First, check nervus&#x27; key.</strong> The installer printed it when it installed nervus. The lines
 below carry this one, and refuse any server whose key is not it:</p>
 <pre class="lines"><code>{pin}</code></pre>
 <p>If it is not the one the installer printed, stop: something other than your nervus may have sent this page.</p>
@@ -590,14 +782,14 @@ LEVEL_WORDS = {
     # ADR-0025 question 3a: asked where full access is chosen, since nervus cannot tell.
     "full": "full: nervus can do anything, with sudo and no password. Never for the machine nervus runs on. "
             "Does nervus run on this machine, as a VM or container? Then a client given full access here can "
-            "rewrite nervus's audit log.",
+            "rewrite nervus' audit log.",
 }
 PLAIN_HTTP_TOKENS = ("This nervus serves MCP over plain HTTP, so no line can hand a token to the computer its client "
-                     "runs on: that computer checks nervus's key before it runs anything nervus sends, and there is no "
+                     "runs on: that computer checks nervus' key before it runs anything nervus sends, and there is no "
                      "key without HTTPS. So the next page shows the token's value once, for you to give the client by "
                      "hand (ADR-0032 question 13).")
 PLAIN_HTTP = ("This nervus serves MCP over plain HTTP, so it cannot enroll a machine: the machine checks "
-              "nervus's key before it runs anything nervus sends, and there is no key without HTTPS. Serve MCP "
+              "nervus' key before it runs anything nervus sends, and there is no key without HTTPS. Serve MCP "
               "over HTTPS first (docs/install.md).")
 
 
@@ -610,7 +802,7 @@ def _level_radios(chosen: str) -> Markup:
 
 
 def account_boxes(readwrite: str, readonly: str) -> Markup:
-    """The two accounts' names (ADR-0031 question 8), filled in with nervus's."""
+    """The two accounts' names (ADR-0031 question 8), filled in with nervus'."""
     return render(
         """<fieldset><legend>Accounts nervus makes there</legend>
 <label>Read-write, at standard or full <input type="text" name="readwrite" value="{readwrite}" autocomplete="off"
@@ -633,7 +825,7 @@ def names_hidden(readwrite: str, readonly: str, typed_readwrite: str = "", typed
 
 def page_names_confirm(name: str, names: list[tuple[str, str]], fields: dict[str, str], action: str, until: float,
                        form_token: str, standing: Standing = NO_STANDING) -> Markup:
-    """Before a code whose accounts are not nervus's own names (ADR-0031
+    """Before a code whose accounts are not nervus' own names (ADR-0031
     question 8, as the operator added): what happens to an account that is
     there already, and each such name typed again to go on. `fields` is
     what the form asked for, carried."""
@@ -644,9 +836,9 @@ def page_names_confirm(name: str, names: list[tuple[str, str]], fields: dict[str
     return _frame("nervus: add a machine", render(
         """<h1>Use {accounts} on {name}?</h1>
 <p class="notice">If {accounts} is already an account on {name}, nervus uses it as it is, and its own SSH keys are
-replaced by nervus&#x27;s line alone: whoever logs in to it with a key, you too, can no longer. nervus never uses
+replaced by nervus&#x27; line alone: whoever logs in to it with a key, you too, can no longer. nervus never uses
 root or one of the machine&#x27;s own system accounts.</p>
-<p>To keep nervus&#x27;s own names, go back and leave the boxes as they were filled in.</p>
+<p>To keep nervus&#x27; own names, go back and leave the boxes as they were filled in.</p>
 <form method="post" action="machines" class="enroll">
 <input type="hidden" name="form_token" value="{form_token}">
 <input type="hidden" name="action" value="{action}">
@@ -855,7 +1047,7 @@ def page_enroll_lines(name: str, level: str, line: str, root_line: str, pin: str
                       no_script: str = "") -> Markup:
     """The line for one code, shown this once: nervus keeps only the code's
     hash (ADR-0024 decision 2). One line, as ADR-0032 question 7 made the two:
-    it fetches nervus's script, checked against nervus's key, and runs it as
+    it fetches nervus' script, checked against nervus' key, and runs it as
     root. The key it pins is shown, for the owner to check against the one the
     installer printed; the script it runs is shown beneath it, for anyone who
     wants to read it first. Where the route would refuse the line,
@@ -876,13 +1068,13 @@ so reading it here costs nothing.</p>
                        why=no_script) if no_script else Markup("")
     return _frame("nervus: add a machine", render(
         """<h1>Add {name}, {level}</h1>
-<p>On {name}, run this line. It fetches nervus&#x27;s script, checks it came from this nervus by its key, and
+<p>On {name}, run this line. It fetches nervus&#x27; script, checks it came from this nervus by its key, and
 runs it as root.</p>
 <pre class="lines"><code>{line}</code></pre>
 <p>In a root shell, as on a machine without <code>sudo</code>, run it ending in <code>| sh</code> instead:</p>
 <pre class="lines"><code>{root_line}</code></pre>
-<p>The key it checks is <code>{pin}</code>. The installer printed nervus&#x27;s key when it installed nervus,
-and <code>nervus tls-fingerprint</code> prints it on nervus&#x27;s machine: if they differ, stop.</p>
+<p>The key it checks is <code>{pin}</code>. The installer printed nervus&#x27; key when it installed nervus,
+and <code>nervus tls-fingerprint</code> prints it on nervus&#x27; machine: if they differ, stop.</p>
 <p>It works once, within 15 minutes, and is shown only now. If curl says the URL returned error 404, the line
 was used or has expired: make another.</p>
 <p>If {name} reaches nervus by an address other than <code>{host}</code>, put that one in the line instead.</p>
@@ -927,7 +1119,7 @@ holding this key. If it does not match, stop: something else may be answering at
 <button type="submit">Enroll</button>
 </form>
 <p class="muted">nervus logs in once, becomes root, directly or with sudo and this password, and runs its
-enrollment script: it makes nervus&#x27;s accounts with nervus&#x27;s key and sets up the level. nervus keeps no
+enrollment script: it makes nervus&#x27; accounts with nervus&#x27; key and sets up the level. nervus keeps no
 password. Whoever controls this nervus right now could see it; if you would rather nervus never saw it, or you do
 not trust this network, use the line run on the machine yourself.</p>
 <form method="post" action="machines" class="enroll">
@@ -998,7 +1190,7 @@ Revoke them in <a href="clients">Clients</a> if that is not what you want.</p>
 """, name=name, ids=", ".join(tokens)) if tokens else Markup("")
     return _frame("nervus: machine removed", render(
         """<h1>{name} is forgotten</h1>
-<p>nervus no longer reaches {name}. To take nervus&#x27;s accounts and key off it, run this on {name} as
+<p>nervus no longer reaches {name}. To take nervus&#x27; accounts and key off it, run this on {name} as
 root:</p>
 <pre class="lines"><code>{commands}</code></pre>
 {naming}<p><a href="machines">Back to machines</a></p>""",
@@ -1021,13 +1213,13 @@ NON_GOALS = (
     "A client with full access to the machine underneath nervus: if nervus runs there as a VM or container, "
     "that client can stop nervus and rewrite its audit log. nervus refuses full access to its own machine, but "
     "cannot tell which machine hosts it, so the Machines page asks you.",
-    "Someone at an unlocked computer where a client runs, or where you are signed in to nervus's web UI.",
+    "Someone at an unlocked computer where a client runs, or where you are signed in to nervus' web UI.",
     "What you ask for: an agent with full access to a machine can do anything you could there, destroying it "
     "included. nervus records it; it does not prevent it.",
     "A machine attacking its own data.",
-    "Losing the recovery key, or giving it away. nervus's backups hold its keys, locked to a recovery key only "
+    "Losing the recovery key, or giving it away. nervus' backups hold its keys, locked to a recovery key only "
     "you hold: whoever has that key and a backup can open every secret nervus has, and without it no backup can "
-    "be opened, nervus's own included.",
+    "be opened, nervus' own included.",
     "A compromised nervus, by restoring it. A backup brings back the same keys, and so whatever an attacker took "
     "with them; recovering from that is new keys, and every machine and client enrolled again.",
     "Separate people. One nervus is one trust domain: everyone who can sign in here reads every client's audit "
@@ -1044,7 +1236,7 @@ TIERS = (
         "its files without admin rights."),
     (3, "Tier 3: nervus runs on your everyday computer, and your own account can get into it: run as you, in "
         "Docker Desktop or rootless Podman, or in a VM your everyday computer hosts. Any program you run could "
-        "read nervus's key and audit log, or act as nervus."),
+        "read nervus' key and audit log, or act as nervus."),
 )
 
 
@@ -1141,7 +1333,7 @@ _COPIES = {
 
 def page_backups(backups: list[BackupFile], last_check: str, has_key: bool, tier: int | None, until: float,
                  form_token: str, standing: Standing = NO_STANDING, notice: str = "", restored: str = "") -> Markup:
-    """nervus's backups (ADR-0027 questions 3, 4 and 7a): each one, newest
+    """nervus' backups (ADR-0027 questions 3, 4 and 7a): each one, newest
     first, to download; a button that makes one now; when a check last passed,
     and the command that makes one, which needs the recovery key and so is
     never done here; and where copies go for the tier declared."""
@@ -1157,7 +1349,7 @@ def page_backups(backups: list[BackupFile], last_check: str, has_key: bool, tier
 <button type="submit" name="action" value="make">Make a backup now</button>
 </form>
 """, form_token=form_token) if has_key else render(
-        '<p class="notice">There is no recovery key, so no backup can be made. On nervus&#x27;s machine, as root: '
+        '<p class="notice">There is no recovery key, so no backup can be made. On nervus&#x27; machine, as root: '
         '<code>nervus-ctl recovery-key</code></p>\n')
     check = (render("<p>The last check that passed: {last}.</p>\n", last=last_check) if last_check else
              render('<p class="notice">No backup has been checked yet.</p>\n'))
@@ -1178,7 +1370,7 @@ the recovery key, whose private half only you hold: nervus cannot open its own b
 <section>
 <h2>Checking that the recovery key opens them</h2>
 {check}<p class="muted">A backup nobody can open is the usual way backups fail. Check the newest once after
-installing and after each upgrade, on nervus&#x27;s machine, as root, with the recovery key to hand:
+installing and after each upgrade, on nervus&#x27; machine, as root, with the recovery key to hand:
 <code>nervus-ctl backup --check &lt;file&gt;</code>. It changes nothing.</p>
 </section>
 <section>
@@ -1188,80 +1380,177 @@ installing and after each upgrade, on nervus&#x27;s machine, as root, with the r
         restored=render('<p class="notice">{restored}</p>\n', restored=restored) if restored else Markup(""),
         notice=render('<p class="notice">{notice}</p>\n', notice=notice) if notice else Markup(""),
         make=make, rows=rows, check=check,
-        copies=_COPIES.get(tier, "Choose nervus's tier at setup, and this says where copies go."),
+        copies=_COPIES.get(tier, "Choose nervus' tier at setup, and this says where copies go."),
     ), until, form_token, standing)
 
 
 PAGES = (page_signed_out, page_signin, page_home, page_audit, page_audit_row, page_clients, page_token_issued,
          page_token_shown,
          page_machines, page_enroll_confirm, page_names_confirm, page_enroll_login, page_enrolling, page_enroll_lines,
-         page_machine_removed, page_setup, page_backups)
+         page_machine_removed, page_setup, page_backups, page_passkey_remove, page_passkey_removed)
 
 
 STYLESHEET = """\
+/* nervus' one stylesheet (ADR-0012 decision 2; ADR-0033 question 6): dark only, the system's own fonts, nothing
+   loaded from elsewhere. Every text colour keeps 4.5:1 against every ground it is used on (tests/test_pages.py
+   checks the variables below). Pages carry no style of their own: buttons that remove or revoke, and the main
+   button of a form, are picked out here by what their form does, so no page's markup changes for its look. */
 :root {
-  color-scheme: light dark;
-  --fg: #1d1d1f; --bg: #ffffff; --muted: #6e6e73; --line: #d2d2d7;
-  --alert-fg: #7a3e00; --alert-bg: #fff4e5;
+  color-scheme: dark;
+  --ground: #0E1317; --ground-top: #0B1014; --ground-strip: #11171C;
+  --panel: #151C22; --panel-2: #1B242C;
+  --line: #27323C; --line-2: #3A4752; --line-soft: #222C35;
+  --text: #E7EDF2; --quiet: #9BA9B5; --soft: #C9D3DB;
+  --blue: #6CB6FF; --green: #5FD38D; --amber: #F2A65A; --red: #FF9B9B;
+  --tint-blue: #1C2F45; --tint-green: #1F3A2B; --tint-amber: #3A2E1F; --tint-red: #3A1F1F;
+  --on-blue: #08121C; --on-amber: #1A1206;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius: 12px; --radius-small: 8px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fg: #f5f5f7; --bg: #1c1c1e; --muted: #a1a1a6; --line: #3a3a3c;
-    --alert-fg: #ffd8a8; --alert-bg: #3d2a12;
-  }
-}
-body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
-main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
-main.wide { max-width: 80rem; }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); }
-header .name { font-weight: 600; }
-header a { color: inherit; }
-header .session { margin-left: auto; color: var(--muted); font-size: 0.9rem; }
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--ground); }
+body { margin: 0; min-height: 100vh; font: 15px/1.45 var(--sans); color: var(--text); background: var(--ground); }
+a { color: var(--blue); }
+a:hover { color: #9CCEFF; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+h1 { font: 600 22px/1.25 var(--sans); margin: 0 0 14px; overflow-wrap: anywhere; }
+h2 { font: 600 16px/1.3 var(--sans); margin: 26px 0 10px; overflow-wrap: anywhere; }
+h3 { font: 600 15px/1.3 var(--sans); margin: 0 0 6px; }
+p { margin: 8px 0; }
+strong { font-weight: 600; }
+pre, code { font-family: var(--mono); font-size: 13px; line-height: 1.4; }
+pre { margin: 8px 0; padding: 10px 12px; background: var(--ground); border: 1px solid var(--line-2);
+  border-radius: var(--radius-small); overflow-x: auto; }
+pre.lines { white-space: pre-wrap; overflow-wrap: anywhere; border-color: var(--blue); }
+pre.script { max-height: 30rem; overflow: auto; }
+pre.value { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 0; border: 0; background: transparent; }
+mark { padding: 0 0.15em; border-radius: 3px; color: var(--amber); background: var(--tint-amber); font-weight: 600; }
+
+/* The header: the name and release, the tabs, and on the right the tier, the session and Sign out. */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 8px 24px;
+  background: var(--ground-top); border-bottom: 1px solid var(--line); }
+header .brand { display: flex; align-items: baseline; gap: 10px; margin: 0; }
+header .name { font: 600 20px var(--sans); letter-spacing: 0.02em; color: var(--text); text-decoration: none; }
+header .release { font-size: 12px; color: var(--quiet); }
+nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+nav.tabs a { padding: 12px 14px; border-radius: var(--radius-small); color: var(--quiet); text-decoration: none;
+  font-size: 14px; font-weight: 500; }
+nav.tabs a:hover { color: var(--text); }
+nav.tabs a[aria-current="page"] { background: var(--panel-2); color: var(--text); }
+header .state { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  font-size: 13px; color: var(--quiet); }
+header .tier { color: var(--quiet); }
+header .tier:hover { color: var(--text); }
 header form { margin: 0; }
-h1 { font-size: 1.5rem; margin: 0 0 1rem; }
-pre { padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
-button { font: inherit; padding: 0.4rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
-.banner { padding: 0.75rem 1rem; color: var(--alert-fg); background: var(--alert-bg); font-weight: 600; }
-.note { padding: 0.5rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
-header .tier { color: var(--muted); font-size: 0.9rem; }
-header .release { color: var(--muted); font-size: 0.9rem; }
-form.setup { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 1rem; margin: 0.5rem 0; }
-form.setup fieldset { flex-direction: column; }
-form.setup label { display: flex; flex-direction: column; font-size: 0.9rem; color: var(--muted); }
-form.setup label.tier { display: block; color: var(--fg); font-size: 1rem; }
-.notice { padding: 0.5rem 1rem; border-left: 3px solid var(--muted); }
-.muted { color: var(--muted); font-size: 0.9rem; }
-.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 1rem; margin-bottom: 1rem; }
-.filters label { display: flex; flex-direction: column; font-size: 0.9rem; color: var(--muted); }
-input, select { font: inherit; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
-.table { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
-th, td { text-align: left; vertical-align: top; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); }
-td.when { white-space: nowrap; }
-td.subject code { overflow-wrap: anywhere; }
-tr.refused td.outcome { color: var(--alert-fg); }
-.left-out { color: var(--muted); white-space: nowrap; }
-.pages { display: flex; gap: 1rem; margin-top: 1rem; }
-pre.value { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-dl { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr; gap: 0.5rem 1rem; }
-dt { font-weight: 600; }
+header button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+
+/* The header's passkeys: a list that opens under its name, with no script; making one, shown by the script. */
+details.passkeys { position: relative; margin: 0; }
+details.passkeys summary { padding: 6px 10px; border-radius: var(--radius-small); color: var(--quiet); list-style: none; }
+details.passkeys summary::-webkit-details-marker { display: none; }
+details.passkeys[open] summary, details.passkeys summary:hover { color: var(--text); background: var(--panel-2); }
+details.passkeys .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: min(26rem, 90vw);
+  padding: 12px 14px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius);
+  color: var(--text); font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+details.passkeys ul { list-style: none; margin: 0 0 10px; padding: 0; }
+details.passkeys li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 0;
+  border-top: 1px solid var(--line-soft); }
+details.passkeys li:first-child { border-top: 0; }
+details.passkeys li form { margin: 0 0 0 auto; }
+#passkey-make { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 6px 0; }
+#passkey-make label { display: flex; flex-direction: column; gap: 4px; color: var(--soft); }
+#passkey-make[hidden], #passkey-signin[hidden] { display: none; }
+#passkey-make-button, #passkey-signin-button {
+  background: var(--blue); border-color: var(--blue); color: var(--on-blue); font-weight: 600; }
+
+/* What no page may leave out: the warning, the backup warning and the notes, under the header. */
+.banner { padding: 10px 24px; color: var(--text); background: var(--tint-amber); border-bottom: 1px solid var(--amber);
+  font-weight: 600; }
+.note { padding: 8px 24px; color: var(--quiet); background: var(--ground-strip); border-bottom: 1px solid var(--line);
+  font-size: 13px; }
+
+main { max-width: 44rem; margin: 0 auto; padding: 24px 24px 40px; }
+main.wide { max-width: 1440px; }
+main section { margin: 14px 0; padding: 16px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); }
+main section > :first-child { margin-top: 0; }
+main section > :last-child { margin-bottom: 0; }
+/* The Overview's figures: a card each, as many to a row as fit. */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px;
+  margin: 14px 0; }
+.figures section { margin: 0; }
+.figures h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--quiet); }
+.figures .figure { margin: 8px 0 2px; font: 500 26px/1.15 var(--mono); }
+.figures .muted { margin: 0 0 8px; }
+.lockdown { margin: 14px 0; padding: 10px 14px; color: var(--text); background: var(--tint-amber);
+  border: 1px solid var(--amber); border-radius: var(--radius-small); font-weight: 600; }
+.notice { margin: 12px 0; padding: 10px 14px; color: var(--soft); background: var(--panel-2);
+  border: 1px solid var(--line-2); border-radius: var(--radius-small); overflow-wrap: anywhere; }
+.muted { color: var(--quiet); font-size: 13px; }
+ol.steps, main ul { padding-left: 1.4rem; }
+details { margin: 10px 0; }
+summary { cursor: pointer; padding: 6px 0; color: var(--soft); }
+dl { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr; gap: 6px 16px; margin: 12px 0; }
+dt { color: var(--quiet); font-size: 13px; }
 dd { margin: 0; min-width: 0; }
-h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
-form.inline { display: inline-flex; gap: 0.4rem; margin: 0 0.4rem 0.4rem 0; }
-form.issue { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 1rem; }
-form.issue label { display: flex; flex-direction: column; font-size: 0.9rem; color: var(--muted); }
-fieldset { border: 1px solid var(--line); border-radius: 6px; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
-label.host { color: var(--fg); }
-form.enroll { display: flex; flex-direction: column; align-items: start; gap: 0.75rem; }
-form.enroll label { display: flex; flex-direction: column; font-size: 0.9rem; color: var(--muted); }
-form.enroll fieldset { flex-direction: column; }
-form.enroll label.level { display: block; color: var(--fg); font-size: 1rem; }
+
+/* Buttons. The main button of a form is blue; one that removes, revokes or withdraws is red; lockdown is amber. */
+button { font: 500 14px var(--sans); min-height: 40px; padding: 0 16px; border-radius: var(--radius-small);
+  border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--quiet); }
+button.secondary { background: transparent; color: var(--soft); }
+form[action="signin"] button, form.issue button, form.enroll button:not(.secondary), form.filters button,
+button[value="connect"], button[value="make"] {
+  background: var(--blue); border-color: var(--blue); color: var(--on-blue); font-weight: 600; }
+form:has(input[name="action"][value="revoke"]) button, form:has(input[name="action"][value="remove"]) button,
+form:has(input[name="action"][value="forget-readonly"]) button, form:has(input[name="action"][value="withdraw"]) button {
+  background: transparent; border-color: #A85454; color: var(--red); }
+form:has(input[name="action"][value="lockdown-on"]) button {
+  background: var(--amber); border-color: var(--amber); color: var(--on-amber); font-weight: 600; }
+
+/* Forms. */
+form { margin: 10px 0; }
+form.inline { display: inline-flex; gap: 6px; margin: 0 6px 6px 0; }
+form.inline button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+form.setup, form.issue, form.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
+form.enroll { display: flex; flex-direction: column; align-items: start; gap: 12px; }
+form.setup label, form.issue label, form.filters label, form.enroll label { display: flex; flex-direction: column;
+  gap: 4px; font-size: 13px; color: var(--soft); }
+form.setup label.tier, form.enroll label.level, label.host { display: block; font-size: 14px; color: var(--text); }
+fieldset { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: var(--radius-small); }
+form.setup fieldset, form.enroll fieldset { flex-direction: column; }
+legend { padding: 0 4px; font-size: 13px; color: var(--soft); }
+input, select { font: 400 14px var(--sans); min-height: 40px; padding: 6px 10px; color: var(--text);
+  background: var(--ground); border: 1px solid var(--line-2); border-radius: var(--radius-small); max-width: 100%; }
 form.enroll input[type="text"], form.enroll input[type="password"] { width: min(24rem, 80vw); }
-button.secondary { color: var(--muted); }
-ol.steps { padding-left: 1.5rem; }
-pre.lines { white-space: pre-wrap; overflow-wrap: anywhere; }
-pre.script { max-height: 30rem; overflow: auto; font-size: 0.85rem; }
-details summary { cursor: pointer; }
+input[type="checkbox"], input[type="radio"] { min-height: 0; width: 16px; height: 16px; accent-color: var(--blue); }
+
+/* Tables. */
+.table { overflow-x: auto; padding: 4px 16px 8px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); }
+main section .table { padding: 0; background: transparent; border: 0; border-radius: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; }
+th { color: var(--quiet); font-size: 12px; font-weight: 500; }
+td { border-top: 1px solid var(--line-soft); }
+td.when { white-space: nowrap; font-family: var(--mono); }
+td.subject code { overflow-wrap: anywhere; color: var(--soft); }
 td.actions { white-space: nowrap; }
-mark { padding: 0 0.15em; border-radius: 3px; color: var(--alert-fg); background: var(--alert-bg); font-weight: 600; }
+tr.refused td { background: #1E1719; }
+tr.refused td.outcome { color: var(--red); }
+.left-out { color: var(--quiet); white-space: nowrap; }
+nav.pages { display: flex; gap: 16px; margin-top: 14px; }
+
+@media (max-width: 640px) {
+  header { padding: 8px 12px; gap: 4px 12px; }
+  nav.tabs a { padding: 10px; }
+  .banner, .note { padding-left: 12px; padding-right: 12px; }
+  main { padding: 16px 12px 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
 """

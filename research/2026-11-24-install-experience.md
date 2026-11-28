@@ -12,7 +12,7 @@ A newcomer meets three places, and has to work out for themselves which is which
 
 | place | what they do there today |
 |---|---|
-| **nervus's machine** | clone the repository, run `sudo ./install.sh`, copy down a recovery key, a fingerprint and a sign-in link |
+| **nervus' machine** | clone the repository, run `sudo ./install.sh`, copy down a recovery key, a fingerprint and a sign-in link |
 | **each machine nervus reaches** | nothing, if it takes a password login with `sudo`: the web UI's Connect does it. Otherwise, open a root shell there and paste two lines |
 | **each computer an agent runs on** | clone the repository again; run `tools/nervus-trust`; copy a token out of the web UI into an environment variable or the keychain; write the client's settings by hand; restart the client; run `tools/nervus-status` |
 
@@ -32,7 +32,7 @@ Told as one person's first hour. Each step says which record decides it, or that
 **2. They install it with one command or one file.** On a Linux box: a command they copy from
 the release page, which downloads that release, checks it and shows what it will do before it does
 it. With Docker: a compose file. Either way, no clone. *(Not decided: question 1.)* At the end the
-installer prints three things and says what each is for: a sign-in link, nervus's fingerprint,
+installer prints three things and says what each is for: a sign-in link, nervus' fingerprint,
 and the recovery key.
 
 **3. They open the link.** Setup asks where nervus runs (built: ADR-0015).
@@ -52,14 +52,14 @@ question 2.)*
 **6. They add nervus to Claude Code or Codex**, with the one command the connector prints for
 each (`claude mcp add …`, `codex mcp add …`), or the connector does it for them *(question 3)*.
 
-**7. The first time the agent uses nervus, a browser tab opens on nervus's approval page**:
+**7. The first time the agent uses nervus, a browser tab opens on nervus' approval page**:
 "Claude Code wants to use nervus. It will reach: *build-box*, read-write; *media-server*,
 read-only. Approve?" They approve. From then on it just works. They never see a token
 (decided: ADR-0006).
 
 **8. Day to day** they read the audit log and switch a client off from the same web UI (built).
 
-What the person runs, in all: one command on nervus's box, a password per machine in the browser,
+What the person runs, in all: one command on nervus' box, a password per machine in the browser,
 and one command per laptop. Everything else is a page in the browser.
 
 ## Already decided, not built
@@ -72,7 +72,7 @@ The operator confirmed the order on 2026-11-15: client sign-in (ADR-0006), then 
   researched, not observed (ADR-0006, "What the clients support"). One open Codex bug on macOS
   could leave no usable login.
 - **The connector (ADR-0008)** removes the certificate step and the laptop's clone. The coding tool
-  talks to the connector on `localhost`, and the connector talks to nervus over TLS with nervus's
+  talks to the connector on `localhost`, and the connector talks to nervus over TLS with nervus'
   key pinned. ADR-0008 requires it to install without administrator rights, on macOS, Linux and
   Windows.
 - **The container image (ADR-0005 decision 1)** is the compose-file door in step 2.
@@ -115,7 +115,7 @@ order puts it. Still open: whether b replaces a or sits beside it.
 **2. How the connector, and until then the certificate step, reaches a laptop.**
 
 - a. *Served by nervus itself*, fetched by a one-line command that refuses any server whose key is
-  not nervus's, the way the Machines page's two lines already work. No third party, and the
+  not nervus', the way the Machines page's two lines already work. No third party, and the
   version always matches nervus. The catch: the line is shown in a browser page, and the browser's
   view of nervus has not been checked. So the key in it has to be compared once with the
   fingerprint the installer printed, as step 5 says.

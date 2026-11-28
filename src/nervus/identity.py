@@ -2,7 +2,7 @@
 with, and refuses to start as someone else, or as no one, without being told.
 
 What it holds to:
-- The first start records the fingerprints of nervus's SSH key, its SSH
+- The first start records the fingerprints of nervus' SSH key, its SSH
   certificate authority key and its TLS issuer key in the database, and says
   so in the audit log first. An installation from before this records them at
   its first start with it, the same way.
@@ -17,7 +17,7 @@ What it holds to:
   has run here before and its database is gone, and an empty one would forget
   every machine without a word. A database that has recorded who nervus is,
   beside a missing or empty audit log, refuses likewise, since nervus never
-  removes its log. Neither is skipped by any flag of nervus's own; starting
+  removes its log. Neither is skipped by any flag of nervus' own; starting
   empty on purpose is `nervus-ctl start-empty`'s, and audited.
 - Reading and comparing change nothing; the only write is the first record.
 - A key replaced on purpose is accepted only by the person, with
@@ -41,15 +41,15 @@ from nervus.database import Database
 from nervus.tls import key_file_fingerprint
 
 WORDS = {
-    "ssh_key": "nervus's SSH key",
-    "ssh_ca_key": "nervus's SSH certificate authority key",
-    "tls_issuer": "nervus's TLS issuer key",
+    "ssh_key": "nervus' SSH key",
+    "ssh_ca_key": "nervus' SSH certificate authority key",
+    "tls_issuer": "nervus' TLS issuer key",
 }
 ROLES = ("ssh_key", "ssh_ca_key", "tls_issuer")
 # What replacing each costs, for `nervus-ctl accept-keys` (question 6, as the
 # operator added it on 2026-10-28).
 COST = {
-    "ssh_key": "costs nothing: machines trust nervus's certificate authority, which vouches for whatever key "
+    "ssh_key": "costs nothing: machines trust nervus' certificate authority, which vouches for whatever key "
                "nervus presents",
     "ssh_ca_key": "every machine refuses nervus until it is enrolled again from the Machines page",
     "tls_issuer": "every client must trust nervus again (tools/nervus-trust)",
@@ -66,7 +66,7 @@ class IdentityRefused(ConfigError):
 
 @dataclass(frozen=True)
 class Keys:
-    """nervus's keys, by role. `tls_issuer` is None where nervus has no issuer
+    """nervus' keys, by role. `tls_issuer` is None where nervus has no issuer
     of its own: it serves a certificate it was given, or plain HTTP."""
 
     ssh_key: Path
@@ -138,15 +138,15 @@ def check(database: Database, keys: Keys, audit: AuditLog, now: float | None = N
     for role in ("ssh_key", "ssh_ca_key"):
         if found[role] != recorded[role]:
             raise IdentityRefused(
-                f"{WORDS[role]} ({getattr(keys, role)}) is not the one nervus's database was made with "
+                f"{WORDS[role]} ({getattr(keys, role)}) is not the one nervus' database was made with "
                 f"({recorded[role]}, found {found[role]}): {RESTORE}")
     if recorded["tls_issuer"] is not None and found["tls_issuer"] is None:
         raise IdentityRefused(
-            f"{WORDS['tls_issuer']} is missing, but nervus's database was made with one "
+            f"{WORDS['tls_issuer']} is missing, but nervus' database was made with one "
             f"({recorded['tls_issuer']}), which every client trusts: {RESTORE}")
     if recorded["tls_issuer"] is not None and found["tls_issuer"] != recorded["tls_issuer"]:
         raise IdentityRefused(
-            f"{WORDS['tls_issuer']} ({keys.tls_issuer}) is not the one nervus's database was made with "
+            f"{WORDS['tls_issuer']} ({keys.tls_issuer}) is not the one nervus' database was made with "
             f"({recorded['tls_issuer']}, found {found['tls_issuer']}): {RESTORE}")
     if recorded["tls_issuer"] is None and found["tls_issuer"] is not None:
         _record(database, audit, found, now, "identity_issuer_recorded")

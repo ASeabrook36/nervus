@@ -54,7 +54,7 @@ def ca(tmp_path) -> CertificateAuthority:
 def _chosen(username: str) -> None:
     """ADR-0031: a client's call chooses its account before it connects
     (nervus.accounts); these tests connect directly, so they choose here, as
-    the read-write account they log in to; and for nervus's own work, which may
+    the read-write account they log in to; and for nervus' own work, which may
     connect unchosen, so that one chosen by work before it does not linger."""
     caller = certs.current()
     if caller is not None:
@@ -63,7 +63,7 @@ def _chosen(username: str) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_caller():
-    """Each test starts outside any call, as nervus's own tasks do."""
+    """Each test starts outside any call, as nervus' own tasks do."""
     token = certs._caller.set(None)
     yield
     certs._caller.reset(token)
@@ -155,7 +155,7 @@ async def test_work_a_call_starts_carries_the_call():
 
 @pytest.fixture
 async def ca_server(tmp_path, ca):
-    """asyncssh's server, trusting nervus's CA alone: a machine moved to the
+    """asyncssh's server, trusting nervus' CA alone: a machine moved to the
     `cert-authority` line."""
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     keys = tmp_path / "ca_server_authorized_keys"
@@ -309,7 +309,7 @@ def sshd(tmp_path):
 
 
 def _shell(server: Sshd) -> str:
-    """The command nervus's script runs under, with this test's HOME, so
+    """The command nervus' script runs under, with this test's HOME, so
     nothing lands in the home of the account running the tests."""
     return f'command="env HOME={server.home} bash -s"'
 
@@ -387,7 +387,7 @@ async def test_a_certificate_past_its_window_is_refused(sshd, ca, tmp_path):
     server.wait_for(r"(?i)expired|not yet valid|outside")
     assert str(refused.value).startswith("Permission denied")
     assert "certificate valid 5 minutes either side of its own clock" in str(refused.value)
-    assert "a clock on 127.0.0.1 further than that from nervus's" in str(refused.value)
+    assert "a clock on 127.0.0.1 further than that from nervus'" in str(refused.value)
 
 
 async def test_a_client_refused_for_the_clock_is_told_the_clock_is_one_cause(sshd, ca, tmp_path, ssh_server):
@@ -413,7 +413,7 @@ async def test_a_client_refused_for_the_clock_is_told_the_clock_is_one_cause(ssh
     assert result.is_error
     text = result.content[0].text
     assert "PermissionDenied: Permission denied for user" in text, text
-    assert "one cause is a clock on 127.0.0.1 further than that from nervus's" in text, text
+    assert "one cause is a clock on 127.0.0.1 further than that from nervus'" in text, text
 
 
 async def test_a_machine_still_on_the_bare_key_takes_the_plain_key(sshd, ca, tmp_path):
@@ -575,8 +575,8 @@ def test_the_ca_public_line_carries_nothing_but_the_key_and_its_name(tmp_path):
 async def test_the_line_host_enrollment_writes_admits_nervus_by_certificate_alone(level, sshd, ca, tmp_path,
                                                                                    monkeypatch):
     """Decision 4: the host script, run for a level, writes the CA's line with
-    that level's options; a real sshd given that line admits nervus's
-    certificate, logs it, and refuses nervus's plain key. The read-only
+    that level's options; a real sshd given that line admits nervus'
+    certificate, logs it, and refuses nervus' plain key. The read-only
     shell's path is pointed at a stand-in, the line otherwise as written."""
     import test_host_enrollment_script as script_tests
     monkeypatch.setattr(script_tests, "KEY", ca.public_key())
@@ -606,7 +606,7 @@ async def test_the_line_host_enrollment_writes_admits_nervus_by_certificate_alon
 async def test_nervus_ctl_reaches_a_ca_only_machine_signed_for_its_own_records(sshd, ca, tmp_path):
     """nervus-ctl's listing logs in signed `operator run=<its list_jobs
     record>`, and its kill `operator run=<the lock record>`, on a machine
-    whose line admits nervus's CA alone (the operator's choice, 2026-10-27).
+    whose line admits nervus' CA alone (the operator's choice, 2026-10-27).
     The line's command stands in for tmux, naming one job."""
     from nervus import ctl
     server = sshd(lambda s: f'cert-authority,command="echo nervus-abc" {ca.public_key()}')
@@ -625,7 +625,7 @@ async def test_nervus_ctl_reaches_a_ca_only_machine_signed_for_its_own_records(s
         f"[Service]\nWorkingDirectory={root}\nExecStart=/opt/nervus/.venv/bin/nervus --hosts hosts.yaml "
         f"--tokens tokens.yaml --switches switches.yaml --known-hosts {server.known} --ssh-key {key} "
         f"--ssh-ca-key {ca.path} --audit-log {audit_log} --ssh-port {server.port}\n")
-    # nervus's database, as every installation has once nervus has started: nervus-ctl reads the
+    # nervus' database, as every installation has once nervus has started: nervus-ctl reads the
     # machines added from the web UI and the VMs used by id from it, and says so when it cannot.
     from nervus.database import Database
     Database(ctl.read_unit(unit).database).open()
@@ -644,7 +644,7 @@ async def test_nervus_ctl_reaches_a_ca_only_machine_signed_for_its_own_records(s
 async def test_the_clean_up_after_a_restart_is_signed_for_its_own_record(sshd, ca, tmp_path, store):
     """An upload a restart cut off left a temporary file. Its clean-up has an
     audit record of its own, `actor: operator`, and logs in signed for it,
-    on a machine that admits nervus's CA alone; its port is recorded."""
+    on a machine that admits nervus' CA alone; its port is recorded."""
     from nervus.config import Host
     from nervus.upload_targets import HostDelivery, temp_path
     from nervus.uploader import Uploader
@@ -703,7 +703,7 @@ def _install_block(name: str) -> str:
 
 @pytest.mark.parametrize("level", ["standard", "read-only"])
 def test_the_docs_move_a_machine_and_check_it_as_nervus_will_connect(level, sshd, ca, tmp_path):
-    """docs/install.md: the line that moves a machine to nervus's CA, then the
+    """docs/install.md: the line that moves a machine to nervus' CA, then the
     by-hand check, run as written but for this test's paths, port and account:
     the check's certificate logs in and its log names it; the plain key is
     refused. The read-only shell is a stand-in; `sudo` is left out."""

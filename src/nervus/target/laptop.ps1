@@ -28,7 +28,7 @@ function Invoke-NervusLaptop {
     $dir = Join-Path $HOME '.config\nervus'
     # The helper's path goes into each client's settings, inside quotes PowerShell would expand.
     if ($dir -match '[`$"'']') {
-        Fail "the folder nervus's files go in, $dir, holds a character a client's settings would expand. $unchanged"
+        Fail "the folder nervus' files go in, $dir, holds a character a client's settings would expand. $unchanged"
     }
     $fwd = $dir -replace '\\', '/'
 
@@ -36,11 +36,11 @@ function Invoke-NervusLaptop {
     $first = & curl.exe -sSk --pinnedpubkey $nervusPin -o NUL -w '%{http_code}' $nervusUrl
     if ($LASTEXITCODE -ne 0) { Fail "could not reach nervus at $nervusOrigin. $unchanged" }
     if ("$first" -ne '200') {
-        Fail "this line's code is used or expired (nervus answered $first): on nervus's Clients page, give the token a new line, or issue another. $unchanged"
+        Fail "this line's code is used or expired (nervus answered $first): on nervus' Clients page, give the token a new line, or issue another. $unchanged"
     }
 
-    # 2. nervus's root, carried above, checked before it is saved: nervus must answer at its host as the root
-    #    vouches, since that is how each client will check it. --ssl-no-revoke: nervus's own authority publishes no
+    # 2. nervus' root, carried above, checked before it is saved: nervus must answer at its host as the root
+    #    vouches, since that is how each client will check it. --ssl-no-revoke: nervus' own authority publishes no
     #    revocation list for Windows to ask.
     $tmp = [IO.Path]::GetTempFileName()
     try {
@@ -56,12 +56,12 @@ function Invoke-NervusLaptop {
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         $rootFile = Join-Path $dir "root-$nervusSafe.pem"
         if ((Test-Path $rootFile) -and ([IO.File]::ReadAllText($rootFile) -eq [IO.File]::ReadAllText($tmp))) {
-            Say "nervus's root for $nervusHost is saved already, at $rootFile"
+            Say "nervus' root for $nervusHost is saved already, at $rootFile"
         } else {
             $was = ''
-            if (Test-Path $rootFile) { $was = ", in place of the one saved there before, another nervus's at that name" }
+            if (Test-Path $rootFile) { $was = ", in place of the one saved there before, another nervus' at that name" }
             [IO.File]::WriteAllText($rootFile, [IO.File]::ReadAllText($tmp))
-            Say "saved nervus's root at $rootFile$was"
+            Say "saved nervus' root at $rootFile$was"
         }
     } finally {
         Remove-Item -Force $tmp -ErrorAction SilentlyContinue
@@ -86,13 +86,13 @@ function Invoke-NervusLaptop {
     #    arguments: PowerShell holds it, and Windows encrypts it for this account alone.
     $got = @(& curl.exe -sSk --pinnedpubkey $nervusPin -X POST -w '\n%{http_code}' $nervusUrl)
     if ($LASTEXITCODE -ne 0) {
-        Fail "could not reach nervus to fetch the token. nervus's root and the helper are saved; run this line again while it works, or make a new one on nervus's Clients page."
+        Fail "could not reach nervus to fetch the token. nervus' root and the helper are saved; run this line again while it works, or make a new one on nervus' Clients page."
     }
     $status = $got[-1]
     $value = (@($got | Select-Object -SkipLast 1) -join "`n").Trim()
     if ("$status" -ne '200') { Fail ("nervus did not hand over the token: " + ($value -replace '^nervus: ', '')) }
     if ($value -notmatch '^[A-Za-z0-9_-]{32,}$') {
-        Fail "what nervus sent is not a token. nervus's root and the helper are saved; the token is not."
+        Fail "what nervus sent is not a token. nervus' root and the helper are saved; the token is not."
     }
     $tokenFile = Join-Path $dir "token-$nervusName"
     try {
@@ -101,7 +101,7 @@ function Invoke-NervusLaptop {
         [IO.File]::WriteAllText($tokenFile, (ConvertFrom-SecureString -SecureString $secure))
     } catch {
         $value = $null
-        Fail "nervus handed the token over, and it could not be kept here, so it is lost: revoke $nervusToken on nervus's Clients page and issue another"
+        Fail "nervus handed the token over, and it could not be kept here, so it is lost: revoke $nervusToken on nervus' Clients page and issue another"
     }
     Say "kept the token $nervusToken in $tokenFile, which only your Windows account can read"
 
@@ -128,7 +128,7 @@ function Invoke-NervusLaptop {
                 Write-Host ''
                 Write-Host "  Claude Code's settings ($settings) name $named as the file of roots it trusts, and it reads that"
                 Write-Host "  one alone. To reach nervus, name $bundleFwd there instead, or, if that file holds a root you"
-                Write-Host "  need besides nervus's, add nervus's to it: Get-Content '$bundle' | Add-Content '$named'"
+                Write-Host "  need besides nervus', add nervus' to it: Get-Content '$bundle' | Add-Content '$named'"
             } else {
                 Write-Host "  `$p = '$settings'; New-Item -ItemType Directory -Force (Split-Path `$p) | Out-Null; `$s = if (Test-Path `$p) { [IO.File]::ReadAllText(`$p) | ConvertFrom-Json } else { New-Object PSObject }; if (-not `$s.env) { `$s | Add-Member -NotePropertyName env -NotePropertyValue (New-Object PSObject) }; `$s.env | Add-Member -NotePropertyName NODE_EXTRA_CA_CERTS -NotePropertyValue '$bundleFwd' -Force; [IO.File]::WriteAllText(`$p, (`$s | ConvertTo-Json -Depth 32))"
             }
@@ -158,10 +158,29 @@ function Invoke-NervusLaptop {
             Write-Host 'If codex mcp get nervus shows a server already, run codex mcp remove nervus before the rest.'
         }
         default {
-            Write-Host "For your client: nervus's MCP address is $nervusMcp. For a client that can run a command for its"
+            Write-Host "For your client: nervus' MCP address is $nervusMcp. For a client that can run a command for its"
             Write-Host "headers, $helper prints them, {`"Authorization`": `"Bearer ...`"}. The roots it should trust are in $bundle."
         }
     }
+
+    # 6. Your browsers' trust in nervus' root, for its web page and its passkeys (ADR-0033 question 1): printed,
+    #    never run, with the line that undoes it, which names the root by its SHA-1, as Windows does.
+    $der = [Convert]::FromBase64String((($nervusRoot -replace '-----[A-Z ]+-----', '') -replace '\s', ''))
+    $thumb = (([Security.Cryptography.SHA1]::Create().ComputeHash($der) | ForEach-Object { $_.ToString('X2') }) -join '')
+    Write-Host ''
+    Write-Host "To sign in to nervus' web page with a passkey, your browsers must trust nervus' root too: a browser"
+    Write-Host 'turns passkeys off on a page whose certificate it does not trust. This trusts it for your Windows'
+    Write-Host 'account alone; Windows asks you to confirm:'
+    Write-Host ''
+    Write-Host "  Import-Certificate -FilePath '$rootFile' -CertStoreLocation Cert:\CurrentUser\Root"
+    Write-Host ''
+    Write-Host "Then quit your browser and open it again: Edge and Chrome open nervus' web page with no certificate"
+    Write-Host 'page first. Firefox may keep its own list: if it still stops at one, in its Settings, Privacy &'
+    Write-Host "Security, View Certificates, Authorities, import $rootFile, trusted to identify websites."
+    Write-Host "Every program you run will then trust nervus' authority, which can vouch only for nervus' own names and"
+    Write-Host 'for sites reached by a bare address. To undo it:'
+    Write-Host ''
+    Write-Host "  Remove-Item 'Cert:\CurrentUser\Root\$thumb'"
 }
 
 # Only now, with every line of it here, does anything run.

@@ -1,5 +1,5 @@
-"""nervus's own two-layer certificate authority (ADR-0021 A1, B1, C1): a root
-whose key is never saved, an issuer limited to nervus's DNS names, and nervus's
+"""nervus' own two-layer certificate authority (ADR-0021 A1, B1, C1): a root
+whose key is never saved, an issuer limited to nervus' DNS names, and nervus'
 certificate under it, which nervus re-issues with the issuer's key.
 
 The checks that matter are made by real TLS clients: Python's own, verifying as
@@ -152,7 +152,7 @@ def test_without_a_dns_name_it_refuses_and_makes_nothing(tmp_path):
 
 def _impostor(made, tmp_path, san: x509.GeneralName):
     """A certificate the issuer's key signs for `san`: what a thief holding
-    that key, and only that key, could make. Served with nervus's chain."""
+    that key, and only that key, could make. Served with nervus' chain."""
     leaf, issuer, root = _chain(made[0])
     issuer_key = serialization.load_pem_private_key(issuer_key_path(made[1]).read_bytes(), None)
     key = ec.generate_private_key(ec.SECP256R1())
@@ -548,7 +548,7 @@ def test_a_certificate_nervus_did_not_make_is_not_upgraded(tmp_path, pki):
     shutil.copy(pki["good_key"], key)
     os.chmod(key, 0o600)
     before = cert.read_bytes()
-    with pytest.raises(ConfigError, match="not nervus's to upgrade"):
+    with pytest.raises(ConfigError, match="not nervus' to upgrade"):
         upgrade_to_own_authority(cert, key)
     assert cert.read_bytes() == before
     assert sorted(p.name for p in tmp_path.iterdir()) == ["tls.crt", "tls.key"]

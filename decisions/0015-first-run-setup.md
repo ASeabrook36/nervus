@@ -166,7 +166,7 @@ line.
 ## Questions F to I: after ADR-0021 to ADR-0024
 
 *Added 2026-10-20.* Between this record's decision and its building, ADR-0023 made an installer
-that makes nervus's keys, ADR-0024 built enrollment, and ADR-0021 made HTTPS the normal transport.
+that makes nervus' keys, ADR-0024 built enrollment, and ADR-0021 made HTTPS the normal transport.
 Four questions this record did not answer followed.
 
 ### F. Which wording of the tiers the setup page uses
@@ -183,7 +183,7 @@ case ADR-0007's wording misses: a VM looks like a machine of its own and is not.
 
 **Decided: 1.**
 
-### G. A database that names enrolled machines, without nervus's key
+### G. A database that names enrolled machines, without nervus' key
 
 ADR-0005 consequence 6 asks nervus to refuse to start when its key is gone but enrolled machines
 remain; "Not proposed here" left that to the container image. Since ADR-0022 and ADR-0024 the
@@ -232,12 +232,12 @@ already refuses to show enrollment's lines over plain HTTP (ADR-0024).
   leave it out. Signed out, nothing shows but how to sign in (ADR-0011 verification 5): the
   banner is for someone signed in.
 - **Choosing or changing the tier is audited**, actor `operator`, tool `ui`, with the browser's
-  address (ADR-0003 decision 6, ADR-0012 decision 6). Every form needs nervus's own origin and
+  address (ADR-0003 decision 6, ADR-0012 decision 6). Every form needs nervus' own origin and
   the session's form token.
 
 ## Not proposed here
 
-- **Making the fleet key and nervus's TLS key at setup**, and refusing a volume that has
+- **Making the fleet key and nervus' TLS key at setup**, and refusing a volume that has
   enrolled hosts but no key (ADR-0005 consequence 6, ADR-0010 decision 4). Both belong with
   packaging nervus as a container for others; on the first installation both already exist.
   *Since 2026-10-19 the installer makes both keys (ADR-0023 6a); the refusal is the backups ADR's

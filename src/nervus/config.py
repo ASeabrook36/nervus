@@ -60,10 +60,10 @@ class Settings:
     bind_host: str
     bind_port: int
     ssh_port: int = 22
-    # The off switch (ADR-0003). nervus's entrypoint always sets it.
+    # The off switch (ADR-0003). nervus' entrypoint always sets it.
     switches_path: Path | None = None
-    # nervus's SSH certificate authority (ADR-0025), which signs a certificate
-    # for each connection made on a client's call. nervus's entrypoint always
+    # nervus' SSH certificate authority (ADR-0025), which signs a certificate
+    # for each connection made on a client's call. nervus' entrypoint always
     # sets it; without it, nervus offers its plain key alone, as before.
     ssh_ca: CertificateAuthority | None = None
 

@@ -197,13 +197,13 @@ class Server:
 
 @pytest.fixture
 async def servers(tmp_path):
-    """Make SSH servers that accept only nervus's key and answer the check
+    """Make SSH servers that accept only nervus' key and answer the check
     with `answer`, counting every authentication a client begins."""
     nervus_key = asyncssh.generate_private_key("ssh-ed25519")
     key_path = tmp_path / "nervus_ed25519"
     key_path.write_bytes(nervus_key.export_private_key())
     key_path.chmod(0o600)
-    # nervus's CA beside its key, as the installer makes it (ADR-0025).
+    # nervus' CA beside its key, as the installer makes it (ADR-0025).
     ca_path = _ca_path(key_path)
     ca_path.write_bytes(asyncssh.generate_private_key("ssh-ed25519").export_private_key())
     ca_path.chmod(0o600)
@@ -252,7 +252,7 @@ def _ca_path(key_path):
 
 
 def _ca(key_path):
-    """nervus's CA beside `key_path`, where `servers` puts it; None without one."""
+    """nervus' CA beside `key_path`, where `servers` puts it; None without one."""
     return CertificateAuthority(_ca_path(key_path)) if _ca_path(key_path).exists() else None
 
 
@@ -268,7 +268,7 @@ def _in_a_call():
 
 
 def _connector(key_path, standing_in, tried):
-    """nervus's own connector, pointed at the server standing in for each
+    """nervus' own connector, pointed at the server standing in for each
     reported address, and pinned under loopback exactly as nervus pins."""
     async def connect(address, keys, machine=None):
         tried.append(address)

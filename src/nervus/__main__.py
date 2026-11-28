@@ -31,6 +31,7 @@ from nervus.enrolled_hosts import EnrolledHostStore, merged
 from nervus.enrollment_codes import EnrollmentCodes
 from nervus.host_enrollment import HostEnrollment, own_machine_id
 from nervus.laptop import LaptopRoute
+from nervus.passkeys import Passkeys, site_of
 from nervus.host_login import LoginEnrollment
 from nervus.export_sources import VM_RESPONSE_BYTES
 from nervus.exporter import Exporter
@@ -78,7 +79,7 @@ KEEP_ALIVE_SECONDS = 5
 MAX_CONCURRENCY = 256
 
 
-# nervus's own key and certificate: where `nervus tls-init` puts them, and
+# nervus' own key and certificate: where `nervus tls-init` puts them, and
 # where an off-loopback start looks for them, unless told otherwise. Beside
 # the other secrets, as --tokens and --ssh-key default to.
 DEFAULT_TLS_CERT = "secrets/tls.crt"
@@ -303,7 +304,7 @@ def _default(env_var: str, fallback: str) -> str:
 
 def _pull_url(text: str) -> str:
     """--upload-pull-url: where a VM fetches an upload from nervus (ADR-0020
-    decision E): nervus's MCP port as the VM reaches it, ending /upload-pull.
+    decision E): nervus' MCP port as the VM reaches it, ending /upload-pull.
     Plain HTTP is allowed, as for MCP itself: what crosses is one file and a
     secret good for one fetch of it."""
     if not text:
@@ -318,7 +319,7 @@ def _pull_url(text: str) -> str:
     if parts.query or parts.fragment or parts.username or parts.password:
         raise argparse.ArgumentTypeError(f"{text!r} has more than a scheme, host, port and path")
     if parts.path != "/upload-pull":
-        raise argparse.ArgumentTypeError(f"{text!r} must end with nervus's pull route, /upload-pull")
+        raise argparse.ArgumentTypeError(f"{text!r} must end with nervus' pull route, /upload-pull")
     return text
 
 
@@ -375,7 +376,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--ssh-ca-key",
         default=_default("NERVUS_SSH_CA_KEY", "secrets/nervus_ca_ed25519"),
         help=(
-            "Path to nervus's SSH certificate authority key (must be 0600), which signs a "
+            "Path to nervus' SSH certificate authority key (must be 0600), which signs a "
             "certificate naming the client and the run for each connection (ADR-0025)"
         ),
     )
@@ -396,7 +397,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--database",
         default=_default("NERVUS_DATABASE", "nervus.db"),
         help=(
-            "Path to nervus's database: what it writes while it runs, such as the "
+            "Path to nervus' database: what it writes while it runs, such as the "
             "operator's sign-in links and sessions (ADR-0011 decision 1, ADR-0012 decision 3)"
         ),
     )
@@ -515,7 +516,7 @@ def tls_certificate(args: argparse.Namespace) -> ServingCertificate | None:
 
     ADR-0010 decision 1: secure by default, insecure only by a named choice.
     - On loopback, plain HTTP unless --tls-cert and --tls-key are given.
-    - Off loopback, HTTPS: with the files given, or else with nervus's own,
+    - Off loopback, HTTPS: with the files given, or else with nervus' own,
       made once by `nervus tls-init`. Without either, nervus refuses to start.
     - Plain HTTP off loopback only with --insecure-plain-http, which main()
       warns about at every start. The operator's instance runs that way on its
@@ -531,7 +532,7 @@ def tls_certificate(args: argparse.Namespace) -> ServingCertificate | None:
     if not given:
         if is_loopback(args.bind_host):
             return None
-        args.tls_cert, args.tls_key = DEFAULT_TLS_CERT, DEFAULT_TLS_KEY  # nervus's own
+        args.tls_cert, args.tls_key = DEFAULT_TLS_CERT, DEFAULT_TLS_KEY  # nervus' own
     elif not (args.tls_cert and args.tls_key):
         raise ConfigError("give both --tls-cert and --tls-key, or neither")
     cert, key = Path(args.tls_cert), Path(args.tls_key)
@@ -557,7 +558,7 @@ def tls_certificate(args: argparse.Namespace) -> ServingCertificate | None:
 def served_key(args: argparse.Namespace) -> str | None:
     """The TLS key nervus serves with, MCP's or else the UI's, as tls_certificate
     and ui_certificate choose it, without reading any file; None when it serves
-    plain HTTP alone. Beside it is nervus's own issuer, where it has one
+    plain HTTP alone. Beside it is nervus' own issuer, where it has one
     (ADR-0027 question 6), so nervus-ctl reads the same one nervus does."""
     if not args.insecure_plain_http and (args.tls_cert or args.tls_key):
         return args.tls_key or None
@@ -580,7 +581,7 @@ def ui_certificate(
     - When MCP serves HTTPS, the UI serves with the same certificate.
     - On loopback without one, plain HTTP, as for MCP.
     - Off loopback with MCP on plain HTTP, which only --insecure-plain-http
-      allows, the UI still serves HTTPS, with nervus's own certificate: the
+      allows, the UI still serves HTTPS, with nervus' own certificate: the
       flag names what MCP gives up, and the UI never gives it up. Without that
       certificate nervus refuses to start, as it would for MCP.
     """
@@ -611,7 +612,7 @@ def _certificate_name(text: str) -> str:
 
 
 def tls_init(argv: list[str]) -> int:
-    """`nervus tls-init`: make nervus's own certificate authority and nervus's
+    """`nervus tls-init`: make nervus' own certificate authority and nervus'
     key and certificate under it, once (ADR-0021 A1).
 
     The deliberate act ADR-0010 decision 4 requires: starting nervus never
@@ -625,12 +626,12 @@ def tls_init(argv: list[str]) -> int:
     root's fingerprint, which a user compares before a client trusts the root.
 
     With --upgrade (ADR-0021 G1) it puts a certificate it made before, self-
-    signed, under a new authority of nervus's own, keeping the key: the names
+    signed, under a new authority of nervus' own, keeping the key: the names
     are the old certificate's, without `localhost`, plus each --name.
     """
     parser = argparse.ArgumentParser(
         prog="nervus tls-init",
-        description="Make nervus's own TLS certificate authority, key and certificate, once (ADR-0021).",
+        description="Make nervus' own TLS certificate authority, key and certificate, once (ADR-0021).",
     )
     parser.add_argument("--tls-cert", default=_default("NERVUS_TLS_CERT", DEFAULT_TLS_CERT))
     parser.add_argument("--tls-key", default=_default("NERVUS_TLS_KEY", DEFAULT_TLS_KEY))
@@ -645,14 +646,14 @@ def tls_init(argv: list[str]) -> int:
         type=_certificate_name,
         help=(
             "A name clients and browsers use to reach nervus, such as its DNS name, added to "
-            "the certificate; repeat for more. Fixed once made: nervus's issuer is limited to them"
+            "the certificate; repeat for more. Fixed once made: nervus' issuer is limited to them"
         ),
     )
     parser.add_argument(
         "--upgrade",
         action="store_true",
         help=(
-            "Put a certificate tls-init made before, self-signed, under nervus's own authority, "
+            "Put a certificate tls-init made before, self-signed, under nervus' own authority, "
             "keeping its key (ADR-0021). Its names, without localhost, plus each --name"
         ),
     )
@@ -678,7 +679,7 @@ def tls_init(argv: list[str]) -> int:
         )
         return 1
     _console(
-        f"made a TLS key {key} and certificate {cert}, under nervus's own certificate authority, "
+        f"made a TLS key {key} and certificate {cert}, under nervus' own certificate authority, "
         f"for {', '.join(named)}: {certificate.describe()}"
     )
     _console_root(root, root_fp)
@@ -704,7 +705,7 @@ def _tls_upgrade(cert: Path, key: Path, names: list[str]) -> int:
         print(f"nervus: {exc}. Nothing was changed.", file=sys.stderr)
         return 1
     _console(
-        f"upgraded the TLS certificate {cert} to nervus's own certificate authority, keeping its "
+        f"upgraded the TLS certificate {cert} to nervus' own certificate authority, keeping its "
         f"key, for {', '.join(named)}: {certificate.describe()}. A browser that accepted the old "
         "certificate asks once more; a running nervus loads the new one within seconds"
     )
@@ -713,7 +714,7 @@ def _tls_upgrade(cert: Path, key: Path, names: list[str]) -> int:
 
 
 def tls_fingerprint(argv: list[str]) -> int:
-    """`nervus tls-fingerprint`: print nervus's public-key fingerprint, on demand.
+    """`nervus tls-fingerprint`: print nervus' public-key fingerprint, on demand.
 
     Run on the nervus machine, this is one of the two references a user
     compares a connector's fingerprint with (ADR-0010 decision 6); the other is
@@ -736,7 +737,7 @@ def tls_fingerprint(argv: list[str]) -> int:
     """
     parser = argparse.ArgumentParser(
         prog="nervus tls-fingerprint",
-        description="Print nervus's TLS public-key fingerprint (ADR-0010 decision 6).",
+        description="Print nervus' TLS public-key fingerprint (ADR-0010 decision 6).",
     )
     parser.add_argument("--tls-cert", default=_default("NERVUS_TLS_CERT", DEFAULT_TLS_CERT))
     parser.add_argument("--tls-key", default=_default("NERVUS_TLS_KEY", DEFAULT_TLS_KEY))
@@ -757,18 +758,18 @@ def tls_fingerprint(argv: list[str]) -> int:
 
 
 def tls_reissue(argv: list[str]) -> int:
-    """`nervus tls-reissue --name <address>`: nervus's certificate again, from
-    the same issuer, with an address added (ADR-0022 10a), for when nervus's
+    """`nervus tls-reissue --name <address>`: nervus' certificate again, from
+    the same issuer, with an address added (ADR-0022 10a), for when nervus'
     address moves. Clients keep the root they saved; a browser asks once more.
     Run as the nervus user, as tls-init is."""
     parser = argparse.ArgumentParser(
         prog="nervus tls-reissue",
-        description="Add an address to nervus's TLS certificate, from the same issuer (ADR-0022).",
+        description="Add an address to nervus' TLS certificate, from the same issuer (ADR-0022).",
     )
     parser.add_argument("--tls-cert", default=_default("NERVUS_TLS_CERT", DEFAULT_TLS_CERT))
     parser.add_argument("--tls-key", default=_default("NERVUS_TLS_KEY", DEFAULT_TLS_KEY))
     parser.add_argument("--name", action="append", required=True,
-                        help="An address to add to nervus's certificate; repeat for more")
+                        help="An address to add to nervus' certificate; repeat for more")
     args = parser.parse_args(argv)
     cert, key = Path(args.tls_cert), Path(args.tls_key)
     try:
@@ -779,7 +780,7 @@ def tls_reissue(argv: list[str]) -> int:
         print(f"nervus: {exc}", file=sys.stderr)
         return 1
     _console(
-        f"re-issued the TLS certificate {cert} from nervus's own issuer, for {', '.join(named)}: "
+        f"re-issued the TLS certificate {cert} from nervus' own issuer, for {', '.join(named)}: "
         f"{certificate.describe()}. Clients keep the root they saved; a browser asks once more; a running "
         "nervus loads it within seconds"
     )
@@ -863,7 +864,7 @@ def main(argv: list[str] | None = None) -> int:
                  f"cannot tell their calls apart: {', '.join(both)}. Revoke one in the UI.")
     tokens = Tokens(tokens, database.token)
     # VMs named by id, enrolled through the guest agent on first use, over
-    # nervus's own key with the host keys their guest agents report (ADR-0022).
+    # nervus' own key with the host keys their guest agents report (ADR-0022).
     # Machines enrolled from the UI, read at every call beside hosts.yaml (ADR-0024).
     enrolled = EnrolledHostStore(database)
     # What each machine's accounts are, read-only and read-write (ADR-0031).
@@ -907,7 +908,7 @@ def main(argv: list[str] | None = None) -> int:
         # given a read-only account from the Machines page (question 4).
         machine_accounts=machine_accounts, described=lambda: described(hosts),
         connect_described=lambda host: connect_host(settings, host),
-        # nervus's own key, which a machine enrolled before ADR-0025 holds (procedure 068, section 12).
+        # nervus' own key, which a machine enrolled before ADR-0025 holds (procedure 068, section 12).
         nervus_key=lambda: public_words(ssh_key),
         # The accounts every hosts.yaml entry at a machine's address is described with (procedure 068, section 12).
         taken=lambda name: accounts_at(hosts, name),
@@ -943,12 +944,14 @@ def main(argv: list[str] | None = None) -> int:
     for line in exposure.lines():
         _console(line)
     # The backups page's button makes the backup `nervus-ctl backup` makes,
-    # of the pieces nervus's unit and its drop-ins name (ADR-0027).
+    # of the pieces nervus' unit and its drop-ins name (ADR-0027).
     service = ctl.service_of(args, Path.cwd(), None,
                              tuple(ctl.unit_files(ctl.UNIT)[1:]) if ctl.UNIT.exists() else ())
     backups = Backups(folder=restore.backups_folder(service), recovery_key=service.recovery_key,
                       make=lambda: restore.backup_now(service, database, audit, tool="ui"))
     ui_app = build_ui(database, audit, secure=ui_cert is not None, setup=Setup(first_run, exposure), backups=backups,
+                      # Signing in with a passkey, at the name --ui-url gives, where it gives one (ADR-0033).
+                      passkeys=Passkeys(database), site=site_of(args.ui_url),
                       # Each token issued with the line that hands it to its laptop, naming nervus as
                       # --ui-url does (ADR-0032 question 5).
                       management=Management(tokens, Path(args.switches), sorted(hosts), never_issued(hosts),
@@ -964,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
                                         # ADR-0031: each machine's accounts, and question 4's machines.
                                         accounts=machine_accounts, described=described(hosts),
                                         taken={n: accounts_at(hosts, n) for n in described(hosts)},
-                                        # nervus's key words, for the removal commands (ADR-0031 question 9).
+                                        # nervus' key words, for the removal commands (ADR-0031 question 9).
                                         key_words=lambda: tuple(w for w in (
                                             " ".join(ssh_ca.public_key().split()[:2]), public_words(ssh_key)) if w),
                                         # The script each line fetches, shown beneath it (ADR-0032 question 7).

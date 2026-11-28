@@ -18,7 +18,7 @@ A plain file with no secrets in it:
 - A refused client learns nothing about why (question B). The reason goes only
   to the audit log, which is where the operator reads it.
 - The UI and nervus-ctl both change it, with change_switches(), one at a time
-  (ADR-0014). Since 2026-10-12 it lives in nervus's state directory,
+  (ADR-0014). Since 2026-10-12 it lives in nervus' state directory,
   /var/lib/nervus/switches.yaml, where nervus may write it (decision A).
 """
 
@@ -49,7 +49,7 @@ class SwitchesUnreadable(Exception):
 
 class SwitchesSwapped(SwitchesUnreadable):
     """The new copy of the switches file was swapped for something else while it
-    was being written, so nothing was changed. The file's folder is nervus's
+    was being written, so nothing was changed. The file's folder is nervus'
     account's, and nervus-ctl writes there as root: only a process of that
     account can do this."""
 
@@ -133,7 +133,7 @@ def _write(path: Path, switches: Switches) -> None:
     reads half a file.
 
     The new copy's owner and mode are set through its handle, and it is renamed
-    only while its name still means it. The folder is nervus's account's and
+    only while its name still means it. The folder is nervus' account's and
     nervus-ctl writes here as root: a process of that account can swap the name
     for a link while root writes, and the name must never carry root's chmod and
     chown to what the link names (procedure 058)."""

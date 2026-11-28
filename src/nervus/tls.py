@@ -1,4 +1,4 @@
-"""nervus's own TLS: the certificate it serves, the fingerprint people compare,
+"""nervus' own TLS: the certificate it serves, the fingerprint people compare,
 the certificate authority it makes for itself, and replacing the certificate
 while nervus runs.
 
@@ -7,8 +7,8 @@ and does not care where they came from. ADR-0008 decision 9: it can make its
 own on first run, and prints the fingerprint a user compares when pairing.
 ADR-0006 consequence 8: it watches the files it was given and reloads them when
 they change, so a renewed certificate needs no restart. ADR-0021: what tls-init
-makes is a small certificate authority of nervus's own, so that a client can be
-told to trust it once without trusting nervus's key for every other name.
+makes is a small certificate authority of nervus' own, so that a client can be
+told to trust it once without trusting nervus' key for every other name.
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ from nervus.config import ConfigError, require_private_file
 SELF_SIGNED_VALIDITY_DAYS = 825
 SELF_SIGNED_COMMON_NAME = "nervus"
 
-# ADR-0021 C1: the root and the issuer of nervus's own authority live 20 years,
-# so a client saves the root once in that time. nervus's certificate under them
+# ADR-0021 C1: the root and the issuer of nervus' own authority live 20 years,
+# so a client saves the root once in that time. nervus' certificate under them
 # keeps SELF_SIGNED_VALIDITY_DAYS, the longest Apple's platforms accept for a
 # server certificate, and is re-issued as ADR-0010 decision 3 says.
 AUTHORITY_VALIDITY_DAYS = 7305
@@ -95,7 +95,7 @@ def _key_file_public(key_path: Path):
 
 def key_file_fingerprint(key_path: Path) -> str:
     """The public-key fingerprint of the private key in `key_path`, which is
-    nervus's identity whatever certificate currently carries it."""
+    nervus' identity whatever certificate currently carries it."""
     return key_fingerprint(_key_file_public(key_path))
 
 
@@ -168,7 +168,7 @@ def default_names(bind_host: str) -> list[str]:
 
 
 def machine_addresses(run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> list[str]:
-    """This machine's own stable addresses, for nervus's certificate (ADR-0022
+    """This machine's own stable addresses, for nervus' certificate (ADR-0022
     10a), so a client or a VM can reach nervus by address where no name
     resolves. Read from `ip -j address` (Linux's iproute2): global ones only,
     never loopback or link-local, and never an IPv6 privacy address, which
@@ -195,9 +195,9 @@ def machine_addresses(run: Callable[..., subprocess.CompletedProcess] = subproce
 
 
 def add_addresses(cert_path: Path, issuer_key: Path, addresses: list[str]) -> list[str]:
-    """`nervus tls-reissue` (ADR-0022 10a): nervus's certificate again, from
+    """`nervus tls-reissue` (ADR-0022 10a): nervus' certificate again, from
     the same issuer, for the same key, with `addresses` added to its names, so
-    a client keeps the root it saved when nervus's address moves. Only
+    a client keeps the root it saved when nervus' address moves. Only
     addresses: the issuer is limited to the DNS names it was made for, so a
     new name could never be vouched for. Everything else is kept: subject,
     key, the other names and extensions, the issuer and root after it.
@@ -209,7 +209,7 @@ def add_addresses(cert_path: Path, issuer_key: Path, addresses: list[str]) -> li
             new.append(str(ipaddress.ip_address(text)))
         except ValueError:
             raise ConfigError(
-                f"{text!r} is not an address. Only an address can be added: nervus's issuer is limited to "
+                f"{text!r} is not an address. Only an address can be added: nervus' issuer is limited to "
                 f"the DNS names tls-init was given (ADR-0021 B1)"
             ) from None
     require_private_file(issuer_key)
@@ -218,7 +218,7 @@ def add_addresses(cert_path: Path, issuer_key: Path, addresses: list[str]) -> li
     cert = certs[0]
     if len(certs) < 2 or certs[1].subject != cert.issuer or _spki(certs[1].public_key()) != _spki(
             signing_key.public_key()):
-        raise ConfigError(f"{cert_path} is not a certificate of nervus's own issuer {issuer_key}; nothing changed")
+        raise ConfigError(f"{cert_path} is not a certificate of nervus' own issuer {issuer_key}; nothing changed")
     san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     had = [str(n.value) for n in san]
     names = list(dict.fromkeys(had + new))
@@ -273,20 +273,20 @@ def _subject_alt_names(names: list[str]) -> list[x509.GeneralName]:
 
 
 def root_cert_path(cert_path: Path) -> Path:
-    """Where tls-init puts the root of nervus's own authority, beside its
+    """Where tls-init puts the root of nervus' own authority, beside its
     certificate: the one file a client is told to trust (ADR-0021 E2, F1). Not
-    a secret, but written 0600 like everything in nervus's secrets."""
+    a secret, but written 0600 like everything in nervus' secrets."""
     return cert_path.with_name(f"{cert_path.stem}-root{cert_path.suffix}")
 
 
 def issuer_cert_path(cert_path: Path) -> Path:
-    """The issuer's certificate, beside nervus's. It is also in nervus's chain."""
+    """The issuer's certificate, beside nervus'. It is also in nervus' chain."""
     return cert_path.with_name(f"{cert_path.stem}-issuer{cert_path.suffix}")
 
 
 def issuer_key_path(key_path: Path) -> Path:
-    """The issuer's key, beside nervus's: what nervus re-issues its certificate
-    with. Limited to nervus's DNS names, it can vouch for no other name (ADR-0021
+    """The issuer's key, beside nervus': what nervus re-issues its certificate
+    with. Limited to nervus' DNS names, it can vouch for no other name (ADR-0021
     A1), but for any address: the limit cannot name addresses (B1), so whoever
     holds this key could impersonate a site reached by address (procedure 056, C5)."""
     return key_path.with_name(f"{key_path.stem}-issuer{key_path.suffix}")
@@ -331,7 +331,7 @@ def _spki(public_key) -> bytes:
 
 
 def _key_usage(*, signs_certificates: bool) -> x509.KeyUsage:
-    """A CA's usage signs certificates; nervus's own signs TLS handshakes."""
+    """A CA's usage signs certificates; nervus' own signs TLS handshakes."""
     return x509.KeyUsage(
         digital_signature=not signs_certificates, content_commitment=False, key_encipherment=False,
         data_encipherment=False, key_agreement=False, key_cert_sign=signs_certificates,
@@ -352,23 +352,23 @@ def _private_pem(key) -> bytes:
 def generate_own_authority(
     cert_path: Path, key_path: Path, names: list[str], validity_days: int = SELF_SIGNED_VALIDITY_DAYS
 ) -> list[str]:
-    """Make nervus's own certificate authority and nervus's certificate under it
+    """Make nervus' own certificate authority and nervus' certificate under it
     (ADR-0021 A1, B1, C1), all written 0600, and return the names it is for.
 
     - A root, which signs the issuer once. Its key is made here, used for that
       one signature, and never written anywhere, so nothing can ever sign with
       it again. Clients trust the root (root_cert_path).
-    - An issuer, limited by a name constraint to nervus's DNS names, whose key
-      is kept (issuer_key_path) to re-issue nervus's certificate. A client
+    - An issuer, limited by a name constraint to nervus' DNS names, whose key
+      is kept (issuer_key_path) to re-issue nervus' certificate. A client
       checks the limit, so that key cannot vouch for any other DNS name; for
       addresses, see below.
-    - nervus's certificate, for its DNS names and addresses, presented with the
+    - nervus' certificate, for its DNS names and addresses, presented with the
       issuer and the root after it: the root, so tools/nervus-trust can read it
       from the handshake (ADR-0021 E2).
 
     `localhost` is never named: no client elsewhere reaches nervus by it, and
     allowing it would let the issuer vouch for every client's own local
-    services (B1). Addresses go in nervus's certificate but not in the limit,
+    services (B1). Addresses go in nervus' certificate but not in the limit,
     which Claude Code's TLS library cannot apply to addresses (procedure 030).
     The names are fixed once made, as ADR-0010 decision 4 says of the key.
 
@@ -396,7 +396,7 @@ def generate_own_authority(
 
 def upgrade_to_own_authority(cert_path: Path, key_path: Path, names: list[str] = ()) -> list[str]:
     """`tls-init --upgrade` (ADR-0021 G1): put a certificate `tls-init` made
-    before ADR-0021, self-signed, under nervus's own authority, keeping its key.
+    before ADR-0021, self-signed, under nervus' own authority, keeping its key.
 
     The key is the identity (ADR-0010 decision 2), so its fingerprint, and
     anything pinned to it, survive; only the certificate around it changes,
@@ -416,7 +416,7 @@ def upgrade_to_own_authority(cert_path: Path, key_path: Path, names: list[str] =
         old = x509.load_pem_x509_certificates(plainfile.read_bytes(cert_path))[0]
         key = serialization.load_pem_private_key(plainfile.read_bytes(key_path), password=None)
     except (OSError, ValueError, TypeError) as exc:
-        raise ConfigError(f"cannot read nervus's certificate {cert_path} and key {key_path}: {exc}") from exc
+        raise ConfigError(f"cannot read nervus' certificate {cert_path} and key {key_path}: {exc}") from exc
     own_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, SELF_SIGNED_COMMON_NAME)])
     try:
         old.verify_directly_issued_by(old)
@@ -426,7 +426,7 @@ def upgrade_to_own_authority(cert_path: Path, key_path: Path, names: list[str] =
     if not made_by_nervus:
         raise ConfigError(
             f"{cert_path} is not a certificate tls-init made for this key, self-signed, so it is "
-            "not nervus's to upgrade"
+            "not nervus' to upgrade"
         )
     try:
         san = old.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
@@ -456,7 +456,7 @@ def upgrade_to_own_authority(cert_path: Path, key_path: Path, names: list[str] =
 
 
 def _split_names(names: list[str]) -> tuple[list[str], list[str]]:
-    """The DNS names and the addresses a certificate of nervus's own authority
+    """The DNS names and the addresses a certificate of nervus' own authority
     is for. Never `localhost` (ADR-0021 B1); at least one DNS name, since the
     issuer is limited to them."""
     dns, ips = [], []
@@ -475,7 +475,7 @@ def _split_names(names: list[str]) -> tuple[list[str], list[str]]:
     dns, ips = list(dict.fromkeys(dns)), list(dict.fromkeys(ips))
     if not dns:
         raise ConfigError(
-            "nervus's certificate needs at least one DNS name for nervus, which its issuer is "
+            "nervus' certificate needs at least one DNS name for nervus, which its issuer is "
             "limited to (ADR-0021 B1); give one with --name"
         )
     return dns, ips
@@ -535,7 +535,7 @@ def _make_authority(dns: list[str], not_before: datetime.datetime):
 
 
 def _issue(issuer, issuer_key, public_key, names: list[str], not_before, validity_days: int) -> x509.Certificate:
-    """nervus's certificate for `public_key`, from its issuer. No common name: a
+    """nervus' certificate for `public_key`, from its issuer. No common name: a
     subject that reads as a host name is checked against the issuer's limit
     too, so the names live only in the alternative names."""
     own = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, SELF_SIGNED_COMMON_NAME)])
@@ -591,7 +591,7 @@ def generate_self_signed(
 ) -> None:
     """Make a new key and a self-signed certificate for `names`, both written 0600.
 
-    Never replaces either file. Replacing nervus's certificate invalidates every
+    Never replaces either file. Replacing nervus' certificate invalidates every
     pairing made against it (ADR-0008 decision 9), so it must never happen by
     accident; deleting both files and starting again is the deliberate way.
     """
@@ -657,7 +657,7 @@ def reissue_self_signed(cert_path: Path, key_path: Path, dest: Path | None = Non
 
 
 def reissue_under_issuer(cert_path: Path, issuer_key: Path, dest: Path | None = None) -> None:
-    """Re-issue nervus's certificate under its own issuer (ADR-0021 A1): the
+    """Re-issue nervus' certificate under its own issuer (ADR-0021 A1): the
     same subject, key, names and extensions, signed again by the issuer, and
     presented with the same issuer and root after it. Written to `dest`, or
     over `cert_path` when none is given."""
@@ -812,9 +812,9 @@ class ServingCertificate:
         return f"reloaded the TLS certificate {self.serving}: {self.describe()}"
 
     def _own_signer(self) -> Callable[[], None] | None:
-        """How to re-issue this certificate, if it is nervus's own; else None.
+        """How to re-issue this certificate, if it is nervus' own; else None.
 
-        Only nervus's own are its to re-issue (ADR-0010 decision 3):
+        Only nervus' own are its to re-issue (ADR-0010 decision 3):
         - what `nervus tls-init` makes since ADR-0021: signed by the issuer
           next in its chain, whose key nervus holds beside its own;
         - what it made before: self-signed by the key nervus serves with, and
@@ -855,7 +855,7 @@ class ServingCertificate:
 
         A certificate nervus made is re-issued for the same key, and loaded at
         once. Any other, a self-signed one someone gave nervus included, is not
-        nervus's to renew, so it is warned about instead; the file watch loads
+        nervus' to renew, so it is warned about instead; the file watch loads
         its replacement.
         """
         now = datetime.datetime.now(datetime.timezone.utc)

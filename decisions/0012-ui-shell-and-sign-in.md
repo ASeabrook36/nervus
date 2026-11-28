@@ -19,6 +19,9 @@ the session recommended them in a draft of this ADR ("all as recommended").
 ADR-0003 decisions 5 and 6, ADR-0007 decisions 4 and 10, ADR-0010 decisions 2, 4 and 6
 **Amends:** ADR-0011 question B, on what the operator compares (decision 7a), and ADR-0011
 consequence 2, on where the database lives (decision 3). Each is marked where it stands.
+**Amended 2026-11-28** by ADR-0033, Accepted by the operator the same day: decision 2, the pages
+carry one script, nervus' own, for passkeys; decision 4, the signed-out page offers a passkey above
+the link.
 **Decided by:** the operator, 2026-10-06
 
 ## Context
@@ -26,7 +29,7 @@ consequence 2, on where the database lives (decision 3). Each is marked where it
 ADR-0011 settled two things on 2026-10-06:
 - **A:** the operator signs in with a one-time link printed by a command on the nervus
   machine, with no password, and the browser keeps a 12-hour session.
-- **B:** off loopback, the UI always uses HTTPS, on its own port, with nervus's own
+- **B:** off loopback, the UI always uses HTTPS, on its own port, with nervus' own
   certificate.
 
 No ADR said how the UI is built: what serves it, how its pages are made, where sign-in
@@ -34,7 +37,7 @@ state is kept, or the details A and B leave open. Two facts from the code shape 
 answers.
 
 - **The deploy cannot add a dependency.** The first installation's deploy installs nervus
-  with `pip install --no-deps --no-index`, which brings nervus's own package and nothing
+  with `pip install --no-deps --no-index`, which brings nervus' own package and nothing
   else. A new library would need a new way onto the nervus machine, and none exists.
 - **The UI will display text an attacker can write.** The audit log, which the UI shows
   from piece 3, holds the commands agents ran and what came back. An agent steered by
@@ -64,9 +67,14 @@ no build step, and no new dependency.**
 - Starlette, the web library MCP already runs on, serves them. It becomes a declared
   dependency at the version installed (1.7.0), not a new one.
 - Python's standard library escapes every value put into a page, unless the code marks it
-  as nervus's own markup. A test pushes hostile text through every page and fails if any
+  as nervus' own markup. A test pushes hostile text through every page and fails if any
   comes out unescaped.
 - One stylesheet, served by nervus. Nothing is loaded from anywhere else.
+
+*Amended 2026-11-28 by ADR-0033 question 3:* one script, served by nervus, for the passkey button
+and for making a passkey. The page's policy allows that one file at nervus' own address, and its tag
+carries its fingerprint; no other script, nothing written into a page. Every other page and button
+works with scripts off, as before.
 
 *Why:* the screens are tables, forms and buttons. A JavaScript application would add a
 second language, a build toolchain and hundreds of npm packages to a security tool's
@@ -82,7 +90,7 @@ decision 1, at `/var/lib/nervus/nervus.db`.** They are the first thing it holds.
 - Only a hash of each link and session is stored: a one-way fingerprint that can be
   checked but not turned back into the link. A copy of the database signs no one in.
 - `nervus-ctl` writes to it as the `nervus` user, not as root, so every database file
-  stays nervus's.
+  stays nervus'.
 
 *Why:* a session survives a restart or a deploy, and signing out really ends it. Pieces 4,
 5 and 7 need the database anyway. The cost: a unit change and a new directory now, rather
@@ -96,13 +104,17 @@ with a single Sign in button, and pressing that is what uses the link.**
 - The button means a link preview (a chat app fetching the address to show a summary) or a
   browser loading ahead cannot use the link up. Those fetch pages; they do not press
   buttons.
-- The UI's listener keeps no web access log, so no link reaches nervus's journal.
+- The UI's listener keeps no web access log, so no link reaches nervus' journal.
   Decision 6's records take its place.
+
+*Amended 2026-11-28 by ADR-0033 question 2:* where nervus has a DNS name, the signed-out page offers
+Sign in with a passkey above the link. A passkey is made only from a signed-in session, so the link
+makes the first one, and stays the way back in.
 
 *Why 5 minutes:* the link goes from a terminal to a browser straight away. One left in
 scrollback or a transcript is dead soon after.
 
-A connection that holds the full level on nervus's own host (ADR-0009 decision 3) can run
+A connection that holds the full level on nervus' own host (ADR-0009 decision 3) can run
 `nervus-ctl signin` through nervus. That is no new authority, since the full level can
 already change everything the UI controls, and the call is audited.
 
@@ -171,14 +183,14 @@ None of these needed a decision; each follows from an ADR or from standard pract
 - **Standard browser protections on every page:**
   - the session cookie travels only over HTTPS, scripts cannot read it, and other sites
     cannot make the browser send it;
-  - every form carries a value only nervus's own page could know, so another site cannot
+  - every form carries a value only nervus' own page could know, so another site cannot
     submit it on the operator's behalf (cross-site request forgery);
   - a page may load nothing from elsewhere, and none is cached.
 - **Signed out, the UI shows only how to sign in** (ADR-0011 verification 5).
 
 ## Left for later pieces
 
-- **Piece 7:** whether approving a client's sign-in on nervus's approval page needs a
+- **Piece 7:** whether approving a client's sign-in on nervus' approval page needs a
   signed-in UI session. It changes nothing in piece 2, but it decides who can approve.
 - **Piece 4:** under `ProtectSystem=strict`, the switch file is read-only to nervus. The UI
   cannot flip it until the unit lets nervus write that one file.

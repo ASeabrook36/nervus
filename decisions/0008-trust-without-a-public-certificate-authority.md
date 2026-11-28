@@ -6,7 +6,7 @@ before nervus is published more widely is three projects, in this order: client 
 (ADR-0006), the connector (ADR-0008), and the container image (ADR-0005 decision 1). This record
 is the second of them: unbuilt, and Proposed until it is built and observed. **Amended
 2026-10-02** by ADR-0010, decided by the operator: decisions 2 and 9 and verification 3.
-What a connector pins, and a user compares, is nervus's public key, not its certificate;
+What a connector pins, and a user compares, is nervus' public key, not its certificate;
 where this ADR still says "pinned certificate", read the key.
 **Amended 2026-10-17** by ADR-0021, decided by the operator: the Context's account of Claude
 Code, decision 8's v1 paths, and the first alternative. Each is marked where it stands.
@@ -50,7 +50,7 @@ mishandled private root is worse than the problem it solves.
 honour `NODE_EXTRA_CA_CERTS`, and Codex honours `CODEX_CA_CERTIFICATE` (procedure 030). Each is a
 setting of that client alone, not the machine's trust store. What remains true is that a
 certificate trusted directly vouches for any name, and ADR-0021 answers that with a root above an
-issuer limited to nervus's names.
+issuer limited to nervus' names.
 
 We cannot add a trust prompt to somebody else's client. We can stop needing one.
 
@@ -60,13 +60,13 @@ We cannot add a trust prompt to somebody else's client. We can stop needing one.
 machine.** It listens on `127.0.0.1`, speaks plain HTTP to the coding tools, and carries
 that traffic onward to nervus over TLS.
 
-**2. The connector — not the coding tool — holds the trust decision.** It pins nervus's
+**2. The connector — not the coding tool — holds the trust decision.** It pins nervus'
 public key, not its certificate (amended 2026-10-02, ADR-0010 decision 2). On first
 pairing it shows that key's fingerprint; nervus prints the same fingerprint on its console
 and through a command run on its own machine, and those are what the user compares it
-with (ADR-0010 decision 6). nervus's interface shows it too, but reached over the network
+with (ADR-0010 decision 6). nervus' interface shows it too, but reached over the network
 it is a convenience, not an independent check. The user compares them and
-accepts. That is the "I trust this machine" moment, recorded in nervus's own software
+accepts. That is the "I trust this machine" moment, recorded in nervus' own software
 where we can put it, and it is SSH's trust-on-first-use model, with the same strengths
 and the same limits.
 
@@ -96,9 +96,9 @@ specification's HTTPS requirement.
 **6. The organisational case is configuration, not new machinery.** A company that cares
 already runs a certificate authority its machines trust, so nervus takes a certificate
 from it and the connector is unnecessary. For identity, the MCP specification allows the
-authorization server to be a separate entity from the MCP server: nervus's
+authorization server to be a separate entity from the MCP server: nervus'
 protected-resource metadata can point at an existing identity provider instead of
-nervus's own sign-in. That path is designed for here and built later; what this ADR
+nervus' own sign-in. That path is designed for here and built later; what this ADR
 commits to is not foreclosing it.
 
 **7. The connector is optional, always.** Anyone with a certificate — from their domain,
@@ -120,7 +120,7 @@ a user is choosing:
 3. nervus elsewhere, reached over an overlay network that issues its own certificates.
 
 *Amended 2026-10-17 by ADR-0021 0 and A1:* v1 ships a fourth path, and it is the normal one:
-nervus elsewhere, with nervus's own root trusted by each client in its own setting. It needs no
+nervus elsewhere, with nervus' own root trusted by each client in its own setting. It needs no
 domain and no account. The connector stays after v1, as the way to remove even that step.
 
 **Until the connector exists, the tier ADR-0007 recommends costs either a domain or
@@ -128,11 +128,11 @@ somebody else's account.** That is the gap this ADR was written to close, and v1
 documentation must state it rather than let a user discover it after enrolling their
 first host.
 
-**9. nervus's key and certificate are made once, at setup, by a deliberate act**
+**9. nervus' key and certificate are made once, at setup, by a deliberate act**
 (amended 2026-10-02, ADR-0010 decision 4; it said "nervus generates its own certificate
 on first run"), alongside the keypair ADR-0005 consequence 6 already has it generate, and
 stored in the same volume. Starting nervus never makes them. Its fingerprint is printed on
-the console and by a command run on nervus's machine, because that is what a user
+the console and by a command run on nervus' machine, because that is what a user
 compares during pairing; the UI shows it as a convenience. Replacing that key invalidates
 every pairing and requires each connector to be paired again; re-issuing the certificate
 for the same key does not (ADR-0010 decisions 2 and 3). That is the correct behaviour,
@@ -149,7 +149,7 @@ and joins no overlay still gets an encrypted link, because both ends of it are o
   to an attacker. *Amended 2026-10-17 by ADR-0021 A1 and F1: adopted, narrowed.* The root goes
   in each client's own setting, not the machine's store; Claude Code's binary honours it
   (procedure 030); and the root's key is never kept, so a compromise of nervus hands over only an
-  issuer limited to nervus's names.
+  issuer limited to nervus' names.
 - **Require a domain and DNS API token.** Open to an operator who has a domain, and no
   answer at all for a user without one.
 - **Require an overlay service such as Tailscale.** It genuinely solves certificates
@@ -165,14 +165,14 @@ and joins no overlay still gets an encrypted link, because both ends of it are o
 
 ## Consequences
 
-1. **A new component, on the client machine.** nervus's argument is that nothing runs on
+1. **A new component, on the client machine.** nervus' argument is that nothing runs on
    the *managed* machines; the connector runs on the machine doing the managing, which
    does not contradict ADR-0005 but is easy to misread. The README must be precise
    about that distinction, because it is the project's central claim.
 2. **It must be small, boring, and installable without administrator rights**, as a
    background service on macOS, Linux and Windows. If it needs elevation, it has failed
    its purpose, since its whole job is to make the easy path easy.
-3. **nervus's identity becomes per-connector, and that needs care.** Tokens are bound to
+3. **nervus' identity becomes per-connector, and that needs care.** Tokens are bound to
    the address the client used (ADR-0006, and the specification's audience rules), which
    with a connector is a loopback URL that differs per machine and port. nervus must
    therefore learn each connector's local address at pairing and accept it only for that
@@ -211,7 +211,7 @@ on a different machine from the clients and holding only a self-signed certifica
 3. The pairing shows a fingerprint that matches what nervus prints on its console and
    through its local command, and a connector paired against a different key refuses to
    connect rather than warning and continuing. (Amended 2026-10-02, ADR-0010 decisions 2
-   and 6; it compared against nervus's interface, and a different certificate.)
+   and 6; it compared against nervus' interface, and a different certificate.)
 4. Traffic between the connector and nervus is TLS, confirmed by capture on the wire,
    not by configuration.
 5. The connector installs and runs as a background service on macOS, Linux and Windows

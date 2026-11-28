@@ -58,7 +58,7 @@ WINDOW_SECONDS = 5 * 60
 # can put text of its own into a machine's log. A run id is a uuid4 nervus
 # made; a token id is the operator's, from the UI (database.TOKEN_ID) or the
 # token file, which checks none. Anything outside this alphabet is
-# percent-encoded, so the id stays readable and the line stays one of nervus's.
+# percent-encoded, so the id stays readable and the line stays one of nervus'.
 _SAFE = "._-"
 
 
@@ -90,7 +90,7 @@ class Caller:
     connection made for it (decision 3), for the call's result record; `notes`
     what nervus did to a VM on its way, for the same record.
 
-    No token is nervus's own work for its operator, which the audit record
+    No token is nervus' own work for its operator, which the audit record
     attributes to `actor: operator`: checking a machine just added from its
     page. Its key ID says `operator`, as the operator chose on 2026-10-27; a
     client's always says `token=`, so the two cannot be confused."""
@@ -105,7 +105,7 @@ class Caller:
 
     def key_id(self) -> str:
         """`token=<id> run=<run>`, the words decision 2's label line uses too;
-        `operator run=<run>` for nervus's own work for its operator."""
+        `operator run=<run>` for nervus' own work for its operator."""
         who = "operator" if self.token_id is None else f"token={_word(self.token_id)}"
         return f"{who} run={_word(self.run_id)}"
 
@@ -172,8 +172,8 @@ def vm_note() -> dict:
 
 
 class CertificateAuthority:
-    """nervus's CA key, read once at start-up (question 1a): made by the
-    installer beside nervus's SSH key and kept as it is, `0600` and readable by
+    """nervus' CA key, read once at start-up (question 1a): made by the
+    installer beside nervus' SSH key and kept as it is, `0600` and readable by
     nervus alone. No tool, page or transfer path reads it (ADR-0007
     decision 7); it lives with the other secrets."""
 
@@ -182,7 +182,7 @@ class CertificateAuthority:
         try:
             self._key = asyncssh.import_private_key(plainfile.read_bytes(path))
         except (OSError, asyncssh.KeyImportError) as exc:
-            raise ConfigError(f"cannot read nervus's SSH certificate authority key {path}: {exc}") from exc
+            raise ConfigError(f"cannot read nervus' SSH certificate authority key {path}: {exc}") from exc
         self.path = path
 
     def public_key(self) -> str:

@@ -16,8 +16,8 @@ becomes state nervus writes); ADR-0009 consequence 1 and decision 8 (the scoped 
 every VM's guest agent; new VMs' enrollment deferred); ADR-0011 decisions 1 and 3 (enrolled hosts in
 the database; a host is enrolled by a command a person runs as root); ADR-0017 J1 and L2 (VMs that do
 more than short work are enrolled through the guest agent, how being "its own ADR, the next one"; one
-internal interface for nervus's own work inside a guest); ADR-0020 E1 (a VM pulls an upload from
-nervus); ADR-0021 B1 (nervus's issuer is limited to DNS names; addresses stay unlimited)
+internal interface for nervus' own work inside a guest); ADR-0020 E1 (a VM pulls an upload from
+nervus); ADR-0021 B1 (nervus' issuer is limited to DNS names; addresses stay unlimited)
 **Written to the policy of ADR-0019:** this record names no system; the evidence is in the
 procedures it cites.
 
@@ -53,10 +53,10 @@ And, the same day:
   guest agent at 0.17 MB/s under 32 MiB (ADR-0020, procedures 026 and 031); out by `export`, read
   through the guest agent at under 1 MB/s (procedure 024).
 - **What enrollment would add** was measured in procedure 024: making a VM reachable by SSH took
-  three guest-agent calls and nine seconds (read nervus's public key, create `agent` with it, read
+  three guest-agent calls and nine seconds (read nervus' public key, create `agent` with it, read
   the host key), and then each command costs one call instead of two and files move 28 times faster.
   What was not built is nervus *learning* about the VM: today that is a root edit of `hosts.yaml` and
-  `known_hosts` on nervus's machine, and a restart.
+  `known_hosts` on nervus' machine, and a restart.
 
 ### Where names come in, by direction
 
@@ -65,15 +65,15 @@ Each connection needs the far end to be found, and, over HTTPS, to prove its nam
 | connection | needs a name today? | why |
 |---|---|---|
 | nervus → VM, SSH | no | SSH checks the host **key**, not a name; nervus can connect by address |
-| VM → nervus, an upload's pull | yes, once HTTPS is used | the VM's `curl` checks nervus's certificate against the URL's host |
-| a person's client (Claude Code, Codex) → nervus | yes | the client checks nervus's certificate; it is told the URL once |
+| VM → nervus, an upload's pull | yes, once HTTPS is used | the VM's `curl` checks nervus' certificate against the URL's host |
+| a person's client (Claude Code, Codex) → nervus | yes | the client checks nervus' certificate; it is told the URL once |
 | a person's browser → a service an agent runs in a VM | only if HTTPS | outside nervus today |
 
 **What testing showed:**
 - On the operator's machine, connected over a VPN, the trial VM **could not be reached by name**
   without a line added to that machine's `/etc/hosts`: the name was in no DNS the machine asked, and
   multicast DNS does not cross the VPN (procedure 032).
-- Claude Code accepts nervus's certificate **by address** when the address is in the certificate's
+- Claude Code accepts nervus' certificate **by address** when the address is in the certificate's
   alternative names, under the two-layer authority (procedure 030, case F, on loopback). It cannot
   apply a name limit written as an address, which is why ADR-0021 B1 limits the issuer to DNS names
   and leaves addresses unlimited. A LAN address, and Codex by address, are not yet tested.
@@ -82,11 +82,11 @@ Each connection needs the far end to be found, and, over HTTPS, to prove its nam
 
 1. **An upload's pull does not survive HTTPS.** The script nervus runs in the VM calls `curl` with no
    certificate to trust (`upload_targets.py`, `PULL_SCRIPT`). Against an HTTPS nervus, the VM refuses
-   nervus's certificate, the pull fails, and nervus falls back to the guest-agent push: 0.17 MB/s,
+   nervus' certificate, the pull fails, and nervus falls back to the guest-agent push: 0.17 MB/s,
    and nothing over 32 MiB. The first installation pulls over plain HTTP, so this has not shown yet.
 2. **A fresh install sets no pull address.** `docs/install.md` never gives `--upload-pull-url`, so
    on a friend's nervus every VM upload takes the slow push.
-3. **`tls-init` already accepts an address** as a `--name`, and writes it into nervus's certificate,
+3. **`tls-init` already accepts an address** as a `--name`, and writes it into nervus' certificate,
    outside the issuer's limit (`tls.py`, `_split_names`; ADR-0021 B1). The install doc does not say
    so, and says names "cannot be added later". For DNS names that is true: the issuer's limit is
    fixed when it is made. For an address it is only true of today's commands: the issuer could sign
@@ -124,7 +124,7 @@ VM, with nothing for anyone to add by hand.
 - b. nervus enrolls a VM when a client starts it through the `proxmox` tool, in the background,
   waiting for its guest agent. Closest to "when the VM is spun up" in time. But nervus would watch
   passthrough calls and act on its own afterwards, the new kind of actor ADR-0017 I2 held back; it
-  misses VMs started any other way; and every 60-second test VM would get an account and nervus's key
+  misses VMs started any other way; and every 60-second test VM would get an account and nervus' key
   it never uses, which ADR-0017 J3 rejected.
 - c. A tool, `enroll`, the agent calls once. Explicit, but it is one more step to remember, and an
   agent that forgets it falls back to the guest agent's slower path without knowing why.
@@ -139,7 +139,7 @@ through the `proxmox` tool's guest-agent calls, such as a short test, is never t
 - **a. nervus does it all through the guest agent, and the template is unchanged.** One fixed
   script, composed and quoted by nervus as uploads' are (ADR-0020 consequence 2), run as root in the
   VM:
-  - creates `agent` if it is missing, with exactly nervus's public key in `authorized_keys` and a
+  - creates `agent` if it is missing, with exactly nervus' public key in `authorized_keys` and a
     `sudoers.d` file giving it passwordless `sudo`, checked by `visudo -c` (ADR-0001 s4);
   - makes sure `sshd` is running, and waits for the VM's host keys to exist;
   - prints the host public keys.
@@ -152,8 +152,8 @@ through the `proxmox` tool's guest-agent calls, such as a short test, is never t
   and the guest agent stays usable.
 - b. The template carries an `agent` account with no key; enrollment adds the key. Saves one line of
   the script, and every template must be rebuilt.
-- c. The template carries nervus's key. Rejected by ADR-0017 J3: every clone, a 60-second test
-  included, would carry nervus's key from birth.
+- c. The template carries nervus' key. Rejected by ADR-0017 J3: every clone, a 60-second test
+  included, would carry nervus' key from birth.
 
 *Recommended: a.* The guest agent is the trust anchor, as a person at the console is for a host.
 What it reports can only be lied about by root in that VM, who is root there anyway. **A VM that
@@ -237,16 +237,16 @@ the same one, whatever state the VM is in.
 
 ### 8. The VM reaching nervus, under HTTPS (finding 1 and 2)
 
-- **a. nervus hands the VM what it needs, with each pull.** The pull script receives nervus's root
+- **a. nervus hands the VM what it needs, with each pull.** The pull script receives nervus' root
   certificate on standard input with the one-time secret, writes it to a temporary file, and gives it
   to `curl` as `--cacert`; nothing stays in the VM. The pull address names nervus **by address**,
-  which nervus's certificate carries (question 10), so no DNS is asked. `docs/install.md` sets
+  which nervus' certificate carries (question 10), so no DNS is asked. `docs/install.md` sets
   `--upload-pull-url` at install, from the address it names in the certificate.
 - b. The same, but the pull address keeps a name, and the script passes `curl --resolve
   <name>:<port>:<address>`, so the VM checks the name without looking it up. Equally DNS-free, one
   more value to configure.
-- c. Enrollment installs nervus's root into the VM's own trust store. Then only enrolled VMs pull
-  fast over HTTPS, and every program in the VM trusts nervus's issuer (ADR-0021 F rejected this for
+- c. Enrollment installs nervus' root into the VM's own trust store. Then only enrolled VMs pull
+  fast over HTTPS, and every program in the VM trusts nervus' issuer (ADR-0021 F rejected this for
   client machines).
 - d. The pull stays on plain HTTP even when MCP is HTTPS. What crosses is one file and a secret good
   for one fetch (ADR-0020 E1), but the file itself is then readable and alterable on the network,
@@ -261,7 +261,7 @@ With 2a to 8a, **no VM ever needs a name**: nervus reaches it by an address it r
 guest agent, and the VM reaches nervus by an address nervus gives it. Names remain where a person's
 own program connects over HTTPS:
 
-1. **nervus itself, named once at install.** Every client is told nervus's URL once. Question 10.
+1. **nervus itself, named once at install.** Every client is told nervus' URL once. Question 10.
 2. **A service an agent runs in a VM, reached from the user's browser**, such as a web app under
    test. Is that in scope?
    - **a. Not in this ADR.** The agent tells the user the VM's address and port, from `hosts`. Plain
@@ -274,7 +274,7 @@ own program connects over HTTPS:
    *Recommended: a.* The user's need is to look at the service, which an address meets. If agents
    come to build services users keep, a proxy deserves its own decision then.
 
-### 10. Addresses in nervus's certificate, and a fresh install with no local DNS (finding 3)
+### 10. Addresses in nervus' certificate, and a fresh install with no local DNS (finding 3)
 
 The issuer must be limited to at least one DNS name, and the machine's hostname always counts
 (ADR-0021 B1), so this is about what else the certificate names, and what the install doc tells a
@@ -282,8 +282,8 @@ friend.
 
 - **a. `tls-init` names the machine's current non-loopback addresses by default, beside its
   hostname and any `--name`, and prints them. The install doc says: if nothing on your network
-  answers for nervus's name, use its address in each client's URL, and reserve that address in
-  your router if you can. A new command, `tls-reissue --name <address>`, re-issues nervus's
+  answers for nervus' name, use its address in each client's URL, and reserve that address in
+  your router if you can. A new command, `tls-reissue --name <address>`, re-issues nervus'
   certificate with an added address under the same issuer, so clients keep their saved root if the
   address ever moves.** Names in DNS stay the better choice where they exist, and the doc says so.
 - b. Addresses only when the user passes them, as today, and the doc says how. The friend without
@@ -292,7 +292,7 @@ friend.
   or a `.local` name, which does not cross a VPN.
 
 *Recommended: a.* It costs no trust: a stolen issuer key could already impersonate any bare
-address (ADR-0021 consequence 3), so naming nervus's own adds nothing a thief lacks. It gives a
+address (ADR-0021 consequence 3), so naming nervus' own adds nothing a thief lacks. It gives a
 friend with no DNS a working URL with nothing to edit by hand, and the operator's note that DHCP
 addresses rarely move is what makes an address good enough, with `tls-reissue` for the rare move.
 Testing still to do: Claude Code and Codex by a LAN address over the network, not only loopback.
@@ -304,13 +304,13 @@ Testing still to do: Claude Code and Codex by a LAN address over the network, no
    VM that cannot be enrolled. The recipe in `docs/clients.md` loses its "enrollment is not built
    yet" paragraph and most of step 5.
 2. **For a friend:** nothing per VM, and nothing to give nervus but what install already asks.
-   No DNS, firewall or router change; a router reservation for nervus's address is advised, not
+   No DNS, firewall or router change; a router reservation for nervus' address is advised, not
    required.
 3. **For nervus:** it writes inventory for the first time (a table beside exports' and uploads');
    it composes one more fixed script inside a guest (ADR-0017 L2's "run a command" half); `vmid`
    joins `host` on each tool; the pull script carries a root certificate.
-4. **nervus's key ends up in every VM a client uses over SSH**, and nowhere else. A destroyed VM
-   takes it with it; a VM kept for years keeps it until nervus's key is rotated, which ADR-0001 s3
+4. **nervus' key ends up in every VM a client uses over SSH**, and nowhere else. A destroyed VM
+   takes it with it; a VM kept for years keeps it until nervus' key is rotated, which ADR-0001 s3
    handles as removal from `authorized_keys`, and which for VMs nervus could do through the guest
    agent. Not designed here.
 5. **Reach does not change.** Every token that can SSH into an enrolled VM could already run
@@ -328,7 +328,7 @@ Each step is one module with its tests, and waits for the operator (rule 1).
 ahead of steps 1 to 4, which they do not depend on ("do the two upload gaps first, ahead of
 ADR-0022 steps 1 to 4"). They are taken out of step 5 as 0a and 0b.
 
-0a. ~~The pull over HTTPS (8a): the pull script is handed nervus's root with the secret, and gives it
+0a. ~~The pull over HTTPS (8a): the pull script is handed nervus' root with the secret, and gives it
     to `curl`, leaving nothing in the VM; with tests.~~ Built 2026-10-18 (`1ed176e`), not deployed.
 0b. ~~`docs/install.md` sets `--upload-pull-url` at install, naming nervus by an address its
     certificate carries; tested as written.~~ Done 2026-10-18 (`d772109`).
@@ -379,7 +379,7 @@ through nervus:
 7. Against an HTTPS nervus, an upload into a fresh, unenrolled VM is pulled, by address, with
    certificate checking on, and leaves no certificate in the VM. **Observed, procedure 033 step 8.**
 8. On a fresh install from `docs/install.md` with no DNS entry for nervus, Claude Code and Codex
-   connect by nervus's address with certificate checking on; after `tls-reissue` adds a new address,
+   connect by nervus' address with certificate checking on; after `tls-reissue` adds a new address,
    they connect by it without saving a new root. **Observed, procedure 033 step 10: Claude Code
    headless and `nervus-status` from the Mac, Codex in the ChatGPT app by the re-issued address.**
 9. No step needed DNS, a firewall change, or a person acting per VM. **Observed, procedure 033.**
@@ -391,7 +391,7 @@ VM that reports another machine's address gains nothing" — did not hold under 
 This ADR takes the guest agent as the trust anchor, "as a person at the console is for a host." A VM
 compromised at root controls its own guest agent, so it can report, through the agent, *another
 enrolled machine's* real host keys and address. nervus pins those (the keys are public), connects to
-that machine, and the machine — trusting nervus's CA like any enrolled machine — answers `agent` then
+that machine, and the machine — trusting nervus' CA like any enrolled machine — answers `agent` then
 `root`, so nervus stored the row **vmid → the other machine**. Because a token holding the hypervisor
 entry may name any vmid (decision 6a), a client could then reach that machine **outside its own
 allowlist**, recorded only as the vmid. Reproduced against a scratch nervus (procedure 056).
@@ -400,7 +400,7 @@ allowlist**, recorded only as the vmid. Reproduced against a scratch nervus (pro
 already belong to a machine it knows under another identity — another enrolled VM or a host enrolled
 from the UI (`enrollments.py`, `_key_clash`, in the enrollment transaction). A machine's host public
 keys are its identity here, so a shared key betrays the aliasing. With the existing rule that only a
-machine trusting nervus's CA passes the enrollment check, a compromised VM can no longer alias itself
+machine trusting nervus' CA passes the enrollment check, a compromised VM can no longer alias itself
 to a machine nervus already trusts. A cloned VM that kept a template's host keys is refused with a
 message to regenerate them. Verification item 2 gains: *and a VM that reports host keys already
 belonging to a machine nervus knows is refused (tests in `test_enrollments.py`, seen to fail first).*

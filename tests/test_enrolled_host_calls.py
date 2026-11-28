@@ -1,4 +1,4 @@
-"""Machines enrolled from the web UI, used by nervus's tools (ADR-0024 step 2):
+"""Machines enrolled from the web UI, used by nervus' tools (ADR-0024 step 2):
 read at every call beside hosts.yaml, so enrolling needs no restart; reached
 as `agent` with the host keys their own row pins, not the known_hosts file;
 listed by `hosts` with their level; reached only by a token whose allowlist
@@ -46,7 +46,7 @@ def world(tmp_path, ssh_server):
 
 
 def _enroll(store, host_key, name="web", level="standard"):
-    # Standard: a read-only call needs nervus's certificate authority (ADR-0031), which this
+    # Standard: a read-only call needs nervus' certificate authority (ADR-0031), which this
     # nervus has not got, and these tests are of how the machine is reached, not of its level.
     store.add(name, address="127.0.0.1", level=level, host_keys=[host_key], machine_id=MACHINE,
               enrolled_by="operator")

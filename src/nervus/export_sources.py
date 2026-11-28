@@ -3,7 +3,7 @@ what nervus copied is what the source holds (decision F).
 
 Two sources:
 
-- **a host**, over SFTP with nervus's own SSH connection, as `get` reads one;
+- **a host**, over SFTP with nervus' own SSH connection, as `get` reads one;
 - **a VM**, through Proxmox's guest agent: nervus reads the file with the
   API's `file-read`, at most 1 MiB per call. Above 1 MiB, Proxmox 9.2.3 joins
   base64 pieces that each carry their own padding, and returns corrupt data
@@ -13,7 +13,7 @@ Two sources:
 Either way the source is asked for its size and SHA-256 before the copy and
 again after it, by one small shell script run there (over SSH, or by the guest
 agent's `exec`). The copy is kept only if all three agree: the source before,
-the source after, and nervus's own hash of what it wrote. A file that changed
+the source after, and nervus' own hash of what it wrote. A file that changed
 while it was read, or a source that cannot hash, is refused, so a hash nervus
 reports always means the source agreed.
 
@@ -159,7 +159,7 @@ class VMSource:
             guests = await self._call("GET", "/cluster/resources", {"type": "vm"}) or []
             match = [g for g in guests if isinstance(g, dict) and g.get("vmid") == self.vmid]
             if not match or match[0].get("type") != "qemu":
-                raise ExportRefused("no_such_vm", f"no QEMU VM {self.vmid} that nervus's Proxmox token can see")
+                raise ExportRefused("no_such_vm", f"no QEMU VM {self.vmid} that nervus' Proxmox token can see")
             self._node = str(match[0]["node"])
         return self._node
 

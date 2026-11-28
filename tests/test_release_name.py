@@ -273,7 +273,7 @@ def test_an_archive_whose_number_is_not_in_its_form_is_refused(tmp_path):
 
 
 def test_it_needs_only_the_standard_library(repo):
-    # -S: no site-packages, so nothing installed beside Python can be imported, as on nervus's machine
+    # -S: no site-packages, so nothing installed beside Python can be imported, as on nervus' machine
     # before any venv exists.
     for args, stdin in ((["--archive"], _archive(repo)), ([str(repo)], None)):
         alone = _run(*args, stdin=stdin, python=(sys.executable, "-I", "-S"))

@@ -12,8 +12,8 @@ were put to the operator before the build and answered the same day (questions 4
 procedure 068): the accounts nervus makes are named for nervus, `nervusagent` and
 `nervusagent-readonly`, and the person adding a machine may give other names.** **Three more, found
 by the independent review before 0.3.0, were answered the same day (questions 9 to 11, procedure
-068): removing a machine takes only nervus's parts off an account that was there before nervus; a
-rollback reaching a machine as `agent` is accepted and recorded; and the old accounts keep nervus's
+068): removing a machine takes only nervus' parts off an account that was there before nervus; a
+rollback reaching a machine as `agent` is accepted and recorded; and the old accounts keep nervus'
 line until nervus has accepted the new ones.**
 **Two more, found while building those answers, were answered the same day (questions 12 and
 13, procedure 068): an add nervus refuses leaves the machine exactly as it was, and nervus
@@ -64,7 +64,7 @@ Answered the same day: yes. Their word on having it written here: "record it".
 
 ### What it comes to
 
-1. **A machine that clients may change has two accounts of nervus's:** the read-write one, `agent`,
+1. **A machine that clients may change has two accounts of nervus':** the read-write one, `agent`,
    as today, and a read-only one, `agent-readonly`, set up as a read-only machine's `agent` is. The
    machine keeps the second read-only, by the sandbox its kernel enforces (Context). **Since question
    8 they are named `nervusagent` and `nervusagent-readonly`, or as the person adding the machine
@@ -76,7 +76,7 @@ Answered the same day: yes. Their word on having it written here: "record it".
    read-only on one machine and read-write on another. It is set in the web UI.
 4. **nervus chooses the account from that assignment, and the client has no say.** nervus does not
    sort commands into reading and writing (ADR-0001 s5); the machine refuses the writes.
-5. **The machine checks nervus's choice too.** The certificate nervus signs for a read-only call
+5. **The machine checks nervus' choice too.** The certificate nervus signs for a read-only call
    names the read-only account alone, so the machine admits it to no other (Context).
 
 ### How the record got here
@@ -104,8 +104,8 @@ read that same machine without being able to change it.
 
 ### How a machine keeps read-only now
 
-A read-only machine's `agent` has one line in `authorized_keys`: trust nervus's certificate
-authority, `restrict`, and a forced command, nervus's read-only shell. The machine's own SSH server
+A read-only machine's `agent` has one line in `authorized_keys`: trust nervus' certificate
+authority, `restrict`, and a forced command, nervus' read-only shell. The machine's own SSH server
 runs that shell whatever nervus asks. The shell runs every command inside bubblewrap, a sandbox the
 kernel enforces: every file read-only except `agent`'s own `~/.nervus`; file transfer is the SFTP
 server in its read-only mode. Observed on Debian 13 and Ubuntu 24.04 and 26.04 (procedures 036,
@@ -195,7 +195,7 @@ command differs from the line's to nothing.
 - **a. `exec`, `exec_bg`, `job`, `get`, `export` and its download work. `put` and uploads to that
   machine are refused by nervus before anything is sent, saying the client is read-only there. On a
   hypervisor machine where the client is read-only, the `proxmox` tool and a VM named by its id are
-  refused too, saying why.** The hypervisor's API is one credential of nervus's for every client,
+  refused too, saying why.** The hypervisor's API is one credential of nervus' for every client,
   with no look-only half; and a VM nervus enrolls has one account, with `sudo`.
 - b. As a, and the `proxmox` tool for `GET` requests only. A filter nervus keeps on another
   program's API, where some reads are privileged ones.
@@ -308,7 +308,7 @@ Put with these options, each word of the question defined in it:
 
 - a. Both accounts renamed, no box for the names (Recommended).
 - **b. Both accounts renamed, and a box for each name on the form that adds a machine, filled in
-  with nervus's names, where the owner may name an existing account instead.**
+  with nervus' names, where the owner may name an existing account instead.**
 - c. Only the new account renamed; `agent` everywhere as today.
 
 **Decided: b**, "Both renamed, with a name box". What it comes to, as it was put:
@@ -318,18 +318,18 @@ Put with these options, each word of the question defined in it:
   read-only alone it keeps only `nervusagent-readonly`, so a change of level adds or takes off
   `nervusagent`.
 - **The form's two boxes** are filled in with those names, and its owner may name an existing
-  account instead. The script replaces that account's SSH keys with nervus's line alone, as it does
+  account instead. The script replaces that account's SSH keys with nervus' line alone, as it does
   `agent`'s today, so naming a person's own account shuts their own keys out. nervus refuses root
   and the machine's system accounts, and the same account for both. **The operator added, the same
   day:** "We should include a warning on that name box when a user tries to reuse their own name
   about the whole keys being locked out thing if it's a pre-existing account". nervus cannot see
-  the machine's accounts from its page, so a name other than nervus's own is asked about first, as
+  the machine's accounts from its page, so a name other than nervus' own is asked about first, as
   a raised level is (ADR-0024 question 8): the page says that if that account already exists, its
-  own SSH keys are replaced by nervus's line and whoever logs in to it with a key, its owner too,
+  own SSH keys are replaced by nervus' line and whoever logs in to it with a key, its owner too,
   is shut out, and goes on only when the name is typed again. The script says so when it replaces
   an existing account's keys.
 - **A machine added before this release** keeps `agent` until it is added again. Adding it again
-  moves it to the names given, and takes nervus's line and its sudo line off the old `agent`.
+  moves it to the names given, and takes nervus' line and its sudo line off the old `agent`.
 - **A machine described by hand** keeps the account its entry names, and gains the read-only
   account by the two lines of question 4. Applied by the session that built it, and said to the
   operator: those two lines' form has the read-only account's box too.
@@ -351,8 +351,8 @@ Question 8 lets the person adding a machine name an existing account, their own 
 machine is removed, the Machines page showed commands that deleted every account nervus had recorded
 there, home folder included. nervus could not tell which accounts its script had made.
 
-- **a. "Take nervus's parts off" (Recommended).** For an account that was already there, only
-  nervus's line and nervus's sudo file are removed, so the account and its home stay. Accounts
+- **a. "Take nervus' parts off" (Recommended).** For an account that was already there, only
+  nervus' line and nervus' sudo file are removed, so the account and its home stay. Accounts
   nervus made are deleted as now. The script tells nervus which accounts it made, and nervus
   records it.
 - b. "Delete it like the others".
@@ -361,8 +361,8 @@ there, home folder included. nervus could not tell which accounts its script had
 - Where nervus cannot tell, the account is treated as one that was there before, so nothing an
   owner made is deleted. That includes every account of a machine added before this release, and
   every account whose record says nothing.
-- For an account that stays, the commands remove nervus's line and its sudo file, and nothing else:
-  not its processes, and not what nervus's calls saved in its `~/.nervus`.
+- For an account that stays, the commands remove nervus' line and its sudo file, and nothing else:
+  not its processes, and not what nervus' calls saved in its `~/.nervus`.
 
 ### 10. A machine this release added, reached by 0.2.2 after a rollback
 
@@ -376,22 +376,22 @@ are refused by 0.2.2 anyway ("Settled already").
 
 **Decided: a.** Nothing is built: this is a limit of rolling back to a release before this one.
 
-### 11. When nervus's line comes off the old accounts, when a machine is added again under the new names
+### 11. When nervus' line comes off the old accounts, when a machine is added again under the new names
 
-Question 8 takes nervus's line and its sudo line off the accounts nervus used on a machine before,
+Question 8 takes nervus' line and its sudo line off the accounts nervus used on a machine before,
 when the machine is added again under the new names. The script did that before nervus had checked
 the new accounts. A re-add nervus then refused left the machine with no account nervus could use.
 
 The question was first put in this record's terms. The operator asked: "I don't understand this
 question please explain in more plain terms and what these lines are that you're talking about".
-It was put again, a line being nervus's key to an account. The option they chose:
+It was put again, a line being nervus' key to an account. The option they chose:
 
-- **"Only after it passes" (Recommended).** The old accounts keep nervus's line until nervus has
+- **"Only after it passes" (Recommended).** The old accounts keep nervus' line until nervus has
   accepted the new ones, so a refused re-add leaves the machine as it was.
 
-The other option was the order as built: the line comes off before nervus's check.
+The other option was the order as built: the line comes off before nervus' check.
 
-**Decided: only after it passes.** What it comes to: the script takes nervus's line, and its sudo
+**Decided: only after it passes.** What it comes to: the script takes nervus' line, and its sudo
 file, off the accounts nervus used there before only once nervus has answered that it added the
 machine. Where nervus refuses, or cannot be reached, those accounts stay as they were.
 
@@ -399,15 +399,15 @@ machine. Where nervus refuses, or cannot be reached, those accounts stay as they
 
 ### 12. What a refused add leaves, where question 11 does not reach
 
-Question 11 keeps nervus's line on the accounts nervus used before, under other names, until nervus
+Question 11 keeps nervus' line on the accounts nervus used before, under other names, until nervus
 has added the machine. Building it showed three cases it does not reach:
 - **The same names.** Where the names stay, as when only the level changes, the accounts nervus used
-  before are the new ones. Undo took nervus's line off them, and at full their sudo file, so a
+  before are the new ones. Undo took nervus' line off them, and at full their sudo file, so a
   refused re-add left nervus no access there.
-- **nervus's copy of bubblewrap**, where AppArmor needs it, is one copy for one group. The script
+- **nervus' copy of bubblewrap**, where AppArmor needs it, is one copy for one group. The script
   made it again for the new read-only account before nervus checked that account, so a refused
   re-add under a new read-only name left the old read-only account unable to start its sandbox.
-- **Accounts the refused run made** stayed, with no line of nervus's.
+- **Accounts the refused run made** stayed, with no line of nervus'.
 
 The question was first put in these terms. The operator answered: "I need more help with this
 question because I don't think I quite understand whether you're presenting me with a problem or
@@ -423,8 +423,8 @@ near its end, and nervus locked out of a machine it could use a minute earlier. 
 - c. "Leave it as built".
 
 **Decided: a.** What it comes to:
-- Before it changes anything, the script notes nervus's lines on each account it will use, each
-  one's sudo file, nervus's read-only shell, and the group of nervus's copy of bubblewrap. Where
+- Before it changes anything, the script notes nervus' lines on each account it will use, each
+  one's sudo file, nervus' read-only shell, and the group of nervus' copy of bubblewrap. Where
   nervus refuses, or cannot be reached, it puts each back as it was, takes off what it put there
   new, and deletes the accounts it made.
 - The packages it installed stay, as removal leaves them: they give no account any access.
@@ -432,9 +432,9 @@ near its end, and nervus locked out of a machine it could use a minute earlier. 
 ### 13. The accounts nervus made, once a re-add has moved the machine to other names
 
 Question 9 deletes, when a machine is removed, the accounts nervus made there, and only those. A
-machine added again under other names kept in nervus's record only the accounts of its new names.
+machine added again under other names kept in nervus' record only the accounts of its new names.
 The old accounts nervus had made were forgotten, and after question 11 they stay on the machine
-with no line of nervus's, so removing the machine would have left them.
+with no line of nervus', so removing the machine would have left them.
 
 - **a. "Remember them" (Recommended).** nervus keeps a record of every account it made on a
   machine until the machine is removed, and the removal commands delete those too. The operator
@@ -478,7 +478,7 @@ none, as question 9 has it.
 - **How a client knows.** `hosts` gives, for each machine, the level this client has there. A write
   a command attempts is refused by the machine, as "Read-only file system"; a tool the client may
   not call there is refused by nervus in words.
-- **nervus's scratch folder is its account's alone, at every level.** Today `~/.nervus` under a
+- **nervus' scratch folder is its account's alone, at every level.** Today `~/.nervus` under a
   full or standard `agent` is made with the account's ordinary permissions, so on a machine whose
   home folders are open to other accounts, any of them can read what clients' calls saved there.
   A read-only client is such an account. nervus makes the folder its owner's alone whenever it
@@ -496,14 +496,14 @@ It does not see what takes privilege to see. Containers are the plain case: a co
 socket has no look-only side, so the read-only account is not in its group and cannot list
 containers or read their logs through it.
 
-**Against the client, the machine enforces all of this. Against nervus itself it is nervus's
+**Against the client, the machine enforces all of this. Against nervus itself it is nervus'
 promise:** a nervus that was taken over could sign a certificate for `agent`. Only a machine
 enrolled read-only stays read-only then (ADR-0007 decision 6, unchanged).
 
 ## Consequences
 
 1. **One token can be read-only on one machine and read-write on another.**
-2. **A machine that takes both has two accounts of nervus's**, the second made at enrollment.
+2. **A machine that takes both has two accounts of nervus'**, the second made at enrollment.
 3. **A read-only client sees less than `agent` does**, by the groups `agent` has and it has not.
 4. **Enrollment changes at standard and full:** one more question, and a script that may make a
    second account. That is every such machine's script, so it has a trial of its own.
@@ -531,7 +531,7 @@ Each step waits for the operator (rule 1), unless they say otherwise. When it st
 4. The tools: what question 2 refuses, each with a record; `hosts`' answer.
 5. Enrollment: the question, the second account made by the script, the machine recorded as having
    it; adding a machine again to gain it. For a machine described by hand, the Machines page's two
-   lines, nervus's check and its record (question 4). A machine where no read-only account can be
+   lines, nervus' check and its record (question 4). A machine where no read-only account can be
    made, added read-write alone and saying so (question 5). The accounts named as question 8
    decides, from the form's boxes; a machine added before moved to them when it is added again.
 6. The web UI: the choice for each machine when a token is issued, offered only where the machine
@@ -568,8 +568,8 @@ Every step with tests, each guarantee broken on purpose and seen caught.
 9. `nervus-ctl` lists a read-only client's running job and stops it.
 10. An add nervus refuses leaves the machine as it was (questions 11 and 12): after a refused re-add
     under the same names, and after one under new names, every call that worked before still works,
-    read-only included where AppArmor needs nervus's copy of bubblewrap; an account that was there
+    read-only included where AppArmor needs nervus' copy of bubblewrap; an account that was there
     before keeps its own keys; and the accounts the refused run made are gone.
 11. Removing a machine deletes the accounts nervus made there, those of names it had before
     included, and no other; an account that was there before nervus keeps itself, its home and its
-    own keys, and loses nervus's line and sudo file (questions 9 and 13).
+    own keys, and loses nervus' line and sudo file (questions 9 and 13).

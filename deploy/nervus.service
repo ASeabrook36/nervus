@@ -1,13 +1,13 @@
 # systemd unit for the nervus MCP bastion.
 #
-# nervus's own unit, naming no installation (ADR-0019). It expects nervus's
+# nervus' own unit, naming no installation (ADR-0019). It expects nervus'
 # venv at /opt/nervus/.venv, a link to the running release's own (ADR-0029),
 # secrets under /opt/nervus/secrets/ as 0600 files owned by the nervus service
 # account, and the audit log under /var/log/nervus.
 #
 # Its defaults are secure ones (ADR-0007: no network is trusted): it listens on
 # every address, since nervus is there to be reached from other machines, and
-# serves both MCP and the UI over HTTPS with nervus's own certificate (ADR-0010),
+# serves both MCP and the UI over HTTPS with nervus' own certificate (ADR-0010),
 # so `nervus tls-init` must have run first. It offers no Proxmox tool and names
 # no address for sign-in links.
 #
@@ -33,7 +33,7 @@ User=nervus
 Group=nervus
 WorkingDirectory=/opt/nervus
 # Headroom above systemd's default 1024 so a flood of idle connections cannot
-# exhaust nervus's file descriptors (procedure 056, C22); uvicorn's own
+# exhaust nervus' file descriptors (procedure 056, C22); uvicorn's own
 # limit_concurrency caps concurrent connections well below this.
 LimitNOFILE=16384
 # --switches: the off switch (ADR-0003), re-read on every request and set with
@@ -45,7 +45,7 @@ LimitNOFILE=16384
 # state directory below; first, the operator's sign-in links and sessions
 # (ADR-0012 decision 3).
 # --ui-port: the UI, beside MCP at the same address (ADR-0012 decision 1). Off
-# loopback it serves only HTTPS (ADR-0011 question B), with nervus's own
+# loopback it serves only HTTPS (ADR-0011 question B), with nervus' own
 # certificate, /opt/nervus/secrets/tls.crt: nervus refuses to start until
 # `nervus tls-init` has made it. --ui-url, where `nervus-ctl signin` points its
 # links, is the installation's address, so it belongs in a drop-in.
@@ -97,7 +97,7 @@ MemoryDenyWriteExecute=true
 ReadWritePaths=/var/log/nervus /opt/nervus/transfer
 # The database's home (ADR-0011 consequence 2, ADR-0012 decision 3). systemd
 # makes /var/lib/nervus, owned by nervus, and lets nervus write there despite
-# ProtectSystem=strict. 0700: the database is nervus's alone; nervus-ctl, run
+# ProtectSystem=strict. 0700: the database is nervus' alone; nervus-ctl, run
 # as root, changes it as nervus.
 StateDirectory=nervus
 StateDirectoryMode=0700

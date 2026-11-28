@@ -149,7 +149,7 @@ def test_it_runs_through_and_uses_only_the_names_it_is_given(host):
 
 
 def test_root_writes_nothing_by_path_in_nervus_secrets_folder(host):
-    # nervus's account owns its secrets folder. Root, with `pct push`, wrote the settings and the CA
+    # nervus' account owns its secrets folder. Root, with `pct push`, wrote the settings and the CA
     # there by path and gave them to nervus: a link planted at either name would carry root's
     # write, and its chown, to whatever the link names (procedure 056's proxmox-accounts row;
     # procedure 058). Both are written inside the container by the nervus account itself.
@@ -171,7 +171,7 @@ def test_root_writes_nothing_by_path_in_nervus_secrets_folder(host):
 
 @pytest.mark.parametrize("name", ["proxmox.yaml", "pve-root-ca.pem"])
 def test_a_name_already_taken_stops_it_before_it_makes_anything(host, name):
-    # Either name taken in nervus's folder, by a file, a folder or a link that leads nowhere, is a
+    # Either name taken in nervus' folder, by a file, a folder or a link that leads nowhere, is a
     # thing not as expected, and the script stops before it makes a role, a user or a token. Until
     # procedure 060 it asked only about proxmox.yaml: on a Proxmox host, a folder at pve-root-ca.pem
     # took the CA inside it, was reported "ok", and the run ended in a traceback from its last check.
@@ -184,7 +184,7 @@ def test_a_name_already_taken_stops_it_before_it_makes_anything(host, name):
 
 @pytest.mark.parametrize("name", ["proxmox.yaml", "pve-root-ca.pem"])
 def test_it_does_not_call_written_what_the_nervus_account_cannot_read_back(host, name):
-    # nervus's account owns the folder and can put a link or a folder at a name while the script
+    # nervus' account owns the folder and can put a link or a folder at a name while the script
     # runs: the file then lands somewhere else, or nowhere. Each file is read back by the nervus
     # account and compared with what was sent, so the run stops there and says so, with how to undo
     # what it has made by then (procedure 060).
@@ -224,7 +224,7 @@ def test_it_stops_on_the_wrong_node_having_changed_nothing(host):
 
 
 def test_every_file_it_has_opened_in_nervus_s_folder_is_given_a_time(host):
-    """nervus's account can put a pipe where a file of its own was, which a plain cmp, or a TLS
+    """nervus' account can put a pipe where a file of its own was, which a plain cmp, or a TLS
     library handed the CA's name, waits on for ever, and this script with it (procedure 062)."""
     done = run(host, **NAMES)
     assert done.returncode == 0, done.stdout + done.stderr

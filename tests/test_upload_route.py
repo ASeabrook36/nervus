@@ -375,7 +375,7 @@ curl = pytest.mark.skipif(shutil.which("curl") is None, reason="curl is not inst
 
 @pytest.fixture
 def served(world):
-    """nervus's MCP app under uvicorn on a loopback port, in a thread."""
+    """nervus' MCP app under uvicorn on a loopback port, in a thread."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -444,7 +444,7 @@ def _documented(name):
 @pytest.fixture
 def served_tls(world, tmp_path):
     """The app over HTTPS, as clients reach it (ADR-0021), with NERVUS_CACERT
-    naming nervus's root."""
+    naming nervus' root."""
     from nervus.tls import generate_own_authority, root_cert_path
 
     cert, key = tmp_path / "tls" / "tls.crt", tmp_path / "tls" / "tls.key"

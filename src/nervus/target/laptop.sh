@@ -4,6 +4,8 @@ umask 022
 line() { printf '%s\n' "$*"; }
 fail() { printf 'nervus: %s\n' "$*" >&2; exit 1; }
 say() { printf 'nervus: %s\n' "$*"; }
+# A word in single quotes for a printed command, a quote in it included.
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 nl='
 '
 tmp=
@@ -13,13 +15,13 @@ trap 'rm -f "$tmp"' EXIT
 case $(uname -s) in
   Darwin) os=mac ;;
   Linux) os=linux ;;
-  *) fail "this computer is neither a Mac nor Linux. On Windows, run the PowerShell line from nervus's Clients page. Nothing here was changed." ;;
+  *) fail "this computer is neither a Mac nor Linux. On Windows, run the PowerShell line from nervus' Clients page. Nothing here was changed." ;;
 esac
 command -v curl >/dev/null 2>&1 || fail "curl is not installed. Nothing here was changed."
 dir=${XDG_CONFIG_HOME:-$HOME/.config}/nervus
 # The helper's path goes into each client's settings as part of a command line.
 case $dir in
-  *[!A-Za-z0-9._/-]*) fail "the folder nervus's files go in, $dir, has a character a client's command line would split: set XDG_CONFIG_HOME to a folder whose path has only letters, digits, ., _, - and /. Nothing here was changed." ;;
+  *[!A-Za-z0-9._/-]*) fail "the folder nervus' files go in, $dir, has a character a client's command line would split: set XDG_CONFIG_HOME to a folder whose path has only letters, digits, ., _, - and /. Nothing here was changed." ;;
 esac
 # The clients' own settings folders go into the printed commands, in single quotes.
 claude_config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
@@ -28,7 +30,7 @@ case $claude_config$codex_home in
   *"'"*) fail "CLAUDE_CONFIG_DIR or CODEX_HOME holds a quote, which the commands this prints cannot carry. Nothing here was changed." ;;
 esac
 item=nervus-$name
-# Absolute, so a folder earlier on PATH cannot stand in for it; another only for nervus's own tests, as
+# Absolute, so a folder earlier on PATH cannot stand in for it; another only for nervus' own tests, as
 # tools/nervus-headers allows.
 security=${NERVUS_SECURITY_BIN:-/usr/bin/security}
 if [ "$os" = mac ]; then
@@ -44,9 +46,9 @@ fi
 # 1. Is this line's code still good? One run again, or too late, stops here, before anything changes.
 first=$(curl -sSk --pinnedpubkey "$pin" -o /dev/null -w '%{http_code}' "$url") \
   || fail "could not reach nervus at $origin. Nothing here was changed."
-[ "$first" = 200 ] || fail "this line's code is used or expired (nervus answered $first): on nervus's Clients page, give the token a new line, or issue another. Nothing here was changed."
+[ "$first" = 200 ] || fail "this line's code is used or expired (nervus answered $first): on nervus' Clients page, give the token a new line, or issue another. Nothing here was changed."
 
-# 2. nervus's root, carried above, checked before it is saved: nervus must answer at $host as the root vouches,
+# 2. nervus' root, carried above, checked before it is saved: nervus must answer at $host as the root vouches,
 #    since that is how each client will check it.
 tmp=$(mktemp) || fail "cannot make a temporary file. Nothing here was changed."
 printf '%s\n' "$root_pem" > "$tmp" || fail "cannot write a temporary file. Nothing here was changed."
@@ -59,19 +61,19 @@ mkdir -p "$dir" || fail "cannot make $dir. Nothing here was changed."
 # or add a root your clients would then trust.
 for d in "$dir" "${dir%/*}"; do
   { [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ]; } \
-    || fail "$d is not a folder of yours (a link, or another account's), so nothing of nervus's is kept in it. Nothing else was changed."
+    || fail "$d is not a folder of yours (a link, or another account's), so nothing of nervus' is kept in it. Nothing else was changed."
   [ -z "$(find "$d" -maxdepth 0 \( -perm -020 -o -perm -002 \) -print 2>/dev/null)" ] \
-    || fail "another account can write in $d, so nothing of nervus's is kept in it: chmod go-w '$d', then run this line again. Nothing else was changed."
+    || fail "another account can write in $d, so nothing of nervus' is kept in it: chmod go-w '$d', then run this line again. Nothing else was changed."
 done
 rootfile=$dir/root-$safe.pem
 if [ -f "$rootfile" ] && cmp -s "$tmp" "$rootfile"; then
-  say "nervus's root for $host is saved already, at $rootfile"
+  say "nervus' root for $host is saved already, at $rootfile"
 else
   was=
-  [ -f "$rootfile" ] && was=" in place of the one saved there before, another nervus's at that name"
+  [ -f "$rootfile" ] && was=" in place of the one saved there before, another nervus' at that name"
   { cp "$tmp" "$rootfile.new" && chmod 0644 "$rootfile.new" && mv -f "$rootfile.new" "$rootfile"; } \
     || fail "cannot write $rootfile"
-  say "saved nervus's root at $rootfile$was"
+  say "saved nervus' root at $rootfile$was"
 fi
 # Every nervus root saved here, in the one file each client is told, made again each time: certificates alone get in.
 bundle=$dir/roots.pem
@@ -93,7 +95,7 @@ say "put the helper at $dir/nervus-headers"
 # 4. The token: handed over once, for this line's code, and kept, never shown. It is in no command's arguments:
 #    the shell holds it, and the keychain is given it on its standard input.
 got=$(curl -sSk --pinnedpubkey "$pin" -X POST -w '\n%{http_code}' "$url") \
-  || fail "could not reach nervus to fetch the token. nervus's root and the helper are saved; run this line again while it works, or make a new one on nervus's Clients page."
+  || fail "could not reach nervus to fetch the token. nervus' root and the helper are saved; run this line again while it works, or make a new one on nervus' Clients page."
 status=${got##*"$nl"}
 value=${got%"$nl"*}
 value=${value%"$nl"}  # nervus ends what it says with a line break
@@ -101,9 +103,9 @@ if [ "$status" != 200 ]; then
   value=${value#nervus: }
   fail "nervus did not hand over the token: $value"
 fi
-case $value in *[!A-Za-z0-9_-]*|'') fail "what nervus sent is not a token. nervus's root and the helper are saved; the token is not." ;; esac
-[ ${#value} -ge 32 ] || fail "what nervus sent is not a token. nervus's root and the helper are saved; the token is not."
-lost="nervus handed the token over, and it could not be kept here, so it is lost: revoke $token on nervus's Clients page and issue another"
+case $value in *[!A-Za-z0-9_-]*|'') fail "what nervus sent is not a token. nervus' root and the helper are saved; the token is not." ;; esac
+[ ${#value} -ge 32 ] || fail "what nervus sent is not a token. nervus' root and the helper are saved; the token is not."
+lost="nervus handed the token over, and it could not be kept here, so it is lost: revoke $token on nervus' Clients page and issue another"
 if [ "$os" = mac ]; then
   # -T "": no application may read it without asking, so macOS asks before every read.
   printf 'add-generic-password -a nervus -s "%s" -l "%s" -T "" -w "%s"\n' "$item" "nervus token $token at $host" "$value" \
@@ -128,7 +130,7 @@ case $client in
     line "To use nervus from Claude Code, run these, then start a new session:"
     line
     line "  claude mcp add-json --scope user nervus '{\"type\":\"http\",\"url\":\"$mcp\",\"headersHelper\":\"$helper\"}'"
-    # Its trust in nervus's root: one file, which ~/.claude/settings.json names, and which wins over the environment.
+    # Its trust in nervus' root: one file, which ~/.claude/settings.json names, and which wins over the environment.
     named=
     [ -f "$settings" ] && named=$(sed -n 's/.*"NODE_EXTRA_CA_CERTS"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$settings" | head -n 1)
     if [ "$named" = "$bundle" ]; then
@@ -137,7 +139,7 @@ case $client in
       line
       line "  Claude Code's settings ($settings) name $named as the file of roots it trusts, and it reads that"
       line "  one alone. To reach nervus, name $bundle there instead, or, if that file holds a root you need"
-      line "  besides nervus's (a company's, say), add nervus's to it: cat '$bundle' >> '$named'"
+      line "  besides nervus' (a company's, say), add nervus' to it: cat '$bundle' >> '$named'"
     elif [ "$os" = mac ]; then
       # macOS's own JavaScript, which every Mac has: plutil reads a file of just {} as an older kind of list,
       # and cannot write it back.
@@ -188,7 +190,7 @@ case $client in
         line "Then log in again, so Codex is started with it."
       fi
       line
-      line "CODEX_CA_CERTIFICATE adds nervus's roots to those Codex trusts. Not SSL_CERT_FILE, which replaces them."
+      line "CODEX_CA_CERTIFICATE adds nervus' roots to those Codex trusts. Not SSL_CERT_FILE, which replaces them."
     fi
     line "If codex mcp get nervus shows a server already, run codex mcp remove nervus before the rest."
     if [ "$os" = mac ]; then
@@ -196,10 +198,48 @@ case $client in
     fi
     ;;
   *)
-    line "For your client: nervus's MCP address is $mcp. For a client that can run a command for its headers,"
+    line "For your client: nervus' MCP address is $mcp. For a client that can run a command for its headers,"
     line "$helper prints them, {\"Authorization\": \"Bearer ...\"}. The roots it should trust are in $bundle."
     ;;
 esac
+
+# 6. Your browsers' trust in nervus' root, for its web page and its passkeys (ADR-0033 question 1): printed, never
+#    run, with the line that undoes it.
+line
+line "To sign in to nervus' web page with a passkey, your browsers must trust nervus' root too: a browser"
+line "turns passkeys off on a page whose certificate it does not trust."
+if [ "$os" = mac ]; then
+  login=$HOME/Library/Keychains/login.keychain-db
+  sha1=$(openssl x509 -in "$rootfile" -noout -fingerprint -sha1 2>/dev/null | sed 's/.*=//; s/://g')
+  line "This trusts it for websites, for your account alone; macOS asks for your password:"
+  line
+  line "  security add-trusted-cert -r trustRoot -p ssl -k $(q "$login") $(q "$rootfile")"
+  line
+  line "Then quit your browser and open it again: Safari, Chrome and Edge open nervus' web page with no"
+  line "certificate page first. Firefox may keep its own list: if it still stops at one, in its Settings,"
+  line "Privacy & Security, View Certificates, Authorities, import $rootfile, trusted to identify websites."
+  line "Every program you run will then trust nervus' authority, which can vouch only for nervus' own names and"
+  line "for sites reached by a bare address. To undo it:"
+  line
+  if [ -n "$sha1" ]; then
+    line "  security remove-trusted-cert $(q "$rootfile") && security delete-certificate -Z $sha1 $(q "$login")"
+  else
+    line "  security remove-trusted-cert $(q "$rootfile"), then delete nervus' root from the login keychain in Keychain Access"
+  fi
+else
+  nss=$HOME/.pki/nssdb
+  line "Chrome and Chromium read your own certificate database; this needs certutil, from NSS's tools"
+  line "(the package libnss3-tools or nss-tools):"
+  line
+  line "  install -d -m 700 $(q "$nss") && { [ -f $(q "$nss/cert9.db") ] || certutil -d $(q "sql:$nss") -N --empty-password; } && certutil -d $(q "sql:$nss") -A -t C,, -n $(q "nervus $host") -i $(q "$rootfile")"
+  line
+  line "Then quit your browser and open it again. Firefox keeps its own list: in its Settings, Privacy &"
+  line "Security, View Certificates, Authorities, import $rootfile, trusted to identify websites."
+  line "Every program that reads that database will then trust nervus' authority, which can vouch only for"
+  line "nervus' own names and for sites reached by a bare address. To undo it:"
+  line
+  line "  certutil -d $(q "sql:$nss") -D -n $(q "nervus $host")"
+fi
 }
 
 # Only now, with every line of it here, does anything run; with nothing on its standard input, which a pipe

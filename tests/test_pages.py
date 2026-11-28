@@ -21,8 +21,10 @@ from nervus.enrolled_hosts import EnrolledHost
 from nervus.enrollment_codes import EnrollmentCode
 from nervus.exposure import Declared
 from nervus.host_login import LoginRun
+from nervus.passkeys import Passkey
 from nervus.restore import BackupFile
-from nervus.pages import PAGES, STYLESHEET, Markup, Standing, escape, join, render
+from nervus.script import SCRIPT_INTEGRITY
+from nervus.pages import PAGES, STYLESHEET, Markup, Overview, Standing, escape, join, render
 
 T0 = 1_800_000_000.0
 
@@ -166,10 +168,18 @@ def _arguments(page, text):
         # A run that has ended, so its outcome and the way on from it are on the page as well.
         "LoginRun": LoginRun(code_id=text, name=text, address=text, level=text, login=text, fingerprint=text,
                              started_at=T0, lines=[text, text], finished_at=T0 + 5, enrolled=False, outcome=text),
-        "Standing": Standing(tier=2, warning=text, notes=(text, text)),
+        # ADR-0033 question 2: the header's passkeys, one used and one not, named with the text.
+        "Standing": Standing(tier=2, warning=text, notes=(text, text),
+                             passkeys=(Passkey(id=text, label=text, made_at=T0, last_used_at=T0),
+                                       Passkey(id=text, label=text, made_at=T0, last_used_at=None)),
+                             passkeys_at=text),
+        "Passkey": Passkey(id=text, label=text, made_at=T0, last_used_at=None),
         "int | None": 2,
         "list[Declared]": [Declared(network=text, by=text, on=text)],
         "list[BackupFile]": [BackupFile(name=text, size=12_100_000, made_at=T0)],
+        # ADR-0033 question 7: every figure there, lockdown on, a day that reached the ceiling.
+        "Overview | None": Overview(machines=3, clients=4, clients_off=1, lockdown=True, calls=1284, refused=7,
+                                    more=True, since=T0, last_backup=T0, backups=True),
     }
     return {name: made.get(param.annotation, text) for name, param in inspect.signature(page).parameters.items()}
 
@@ -244,17 +254,24 @@ def test_every_page_is_tested():
 
 
 def test_no_page_runs_a_script_or_loads_anything_from_elsewhere():
-    """ADR-0012 verification 1, and what the UI's content security policy will
-    hold every page to (step 5): no script, no inline style, nothing from
-    another address. Links are relative, so the UI works under a path too."""
+    """ADR-0012 verification 1, as ADR-0033 question 3 amends it (verification
+    4): no script but nervus' own, loaded from its address with its
+    fingerprint and nothing written inside the tag; no inline handler or
+    style; nothing from another address. Links are relative, so the UI works
+    under a path too."""
+    ours = [("src", "nervus.js"), ("integrity", SCRIPT_INTEGRITY), ("defer", None)]
     for name, page in _every_page():
         parsed = Parsed(page)
         for tag, attrs in parsed.tags:
-            assert tag not in ("script", "style", "iframe", "object", "embed", "img"), name
+            assert tag not in ("style", "iframe", "object", "embed", "img"), name
+            if tag == "script":
+                assert attrs == ours, (name, attrs)
             for attr, value in attrs:
                 assert not attr.startswith("on") and attr != "style", (name, tag, attr)
                 if attr in ("href", "src", "action", "formaction"):
                     assert not re.match(r"^(?:[a-z][a-z0-9+.-]*:|//|/)", value or "", re.I), (name, attr, value)
+        assert page.count("<script") == page.count('<script src="nervus.js" integrity="') <= 1, name
+        assert "<script" not in page or '></script>' in page.split('<script src="nervus.js"', 1)[1].split("\n")[0], name
         assert page.startswith("<!doctype html>"), name
         assert '<meta charset="utf-8">' in page, name
     assert "url(" not in STYLESHEET and "@import" not in STYLESHEET
@@ -664,3 +681,102 @@ def test_a_page_without_a_session_does_not_say_which_release_runs(page, monkeypa
     for number in (RELEASE, escape(RELEASE), installed):
         assert number not in page_text and number not in parsed.values(), number
     assert not [attrs for _, attrs in parsed.tags if ("class", "release") in attrs]
+
+
+# --- the Overview: ADR-0033 question 7 -------------------------------------------------
+
+
+def _home(**figures):
+    return pages.page_home(until=T0, form_token="tok", overview=Overview(since=T0, **figures))
+
+
+def _said(page):
+    """The page's text, one piece per element, as a reader sees it."""
+    return [piece.strip() for piece in Parsed(page).text if piece.strip()]
+
+
+def test_the_overview_shows_each_figure_with_a_way_to_its_tab():
+    page = _home(machines=3, clients=4, clients_off=1, calls=1284, refused=7, last_backup=T0, backups=True)
+    said = _said(page)
+    for words in ("Machines", "3", "Clients", "4", "tokens, 1 switched off", "Calls today", "1,284",
+                  "7 refused, since " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(T0)),
+                  "Last backup", time.strftime("%H:%M", time.gmtime(T0))):
+        assert words in said, words
+    main = page.split("</header>")[1]
+    assert {"machines", "clients", "audit", "backups"} <= set(_links(main))
+    # Still one form, Sign out: the Overview reads, it changes nothing.
+    assert [f["action"] for f in _forms(page)] == ["signout"]
+
+
+def test_the_overview_leaves_out_what_this_nervus_has_not_set_up():
+    said = _said(_home(calls=0))
+    assert "Calls today" in said and any(s.startswith("none refused") for s in said)
+    headings = _said(_home(calls=0).split("<main")[1])
+    for heading in ("Machines", "Clients", "Last backup"):
+        assert heading not in headings, heading
+
+
+def test_the_overview_says_when_it_could_not_read_the_log_never_zero():
+    said = _said(_home())
+    assert "nervus could not read its audit log" in said and "0" not in said
+
+
+def test_a_day_past_the_ceiling_says_over():
+    said = _said(_home(calls=50_000, more=True))
+    assert "over 50,000" in said and any(s.startswith("0+ refused") for s in said)
+
+
+@pytest.mark.parametrize("figures, words", [
+    ({"lockdown": True}, "Lockdown is on: every client is refused."),
+    ({"switches_unreadable": True}, "The switch file cannot be read, so every client is refused."),
+    ({"switches_unreadable": True, "lockdown": True}, "The switch file cannot be read, so every client is refused."),
+])
+def test_the_overview_says_when_every_client_is_refused(figures, words):
+    page = _home(calls=0, **figures)
+    assert words in _said(page)
+    assert 'role="alert"' not in page  # the standing warning's role is its own (ADR-0007 decision 4)
+
+
+def test_the_overview_says_nothing_of_refusing_clients_when_none_are():
+    assert not any("every client is refused" in s for s in _said(_home(calls=0)))
+
+
+# --- the look: ADR-0033 question 6 and verification 2 ---------------------------------------
+
+
+def _contrast(a: str, b: str) -> float:
+    """The WCAG contrast ratio of two #RRGGBB colours."""
+    def lum(colour):
+        r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4  # noqa: E731
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    high, low = sorted((lum(a), lum(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _palette():
+    root = re.search(r":root \{(.*?)\n\}", STYLESHEET, re.S).group(1)
+    return dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-Fa-f]{6})", root))
+
+
+def test_every_text_colour_reads_on_every_ground():
+    # Every colour text is set in, the variables and any written out (a link's hover), against every ground a page
+    # puts text on, the variables and any written out (a refused row): 4.5:1, WCAG AA for ordinary text.
+    palette = _palette()
+    texts = {name: palette[name] for name in ("text", "quiet", "soft", "blue", "green", "amber", "red")}
+    texts |= {c: c for c in re.findall(r"(?<!-)color: (#[0-9A-Fa-f]{6})", STYLESHEET)}
+    grounds = {name: value for name, value in palette.items() if name.startswith(("ground", "panel", "tint-"))}
+    grounds |= {c: c for c in re.findall(r"background: (#[0-9A-Fa-f]{6})", STYLESHEET)}
+    assert len(texts) >= 8 and len(grounds) >= 10  # the written-out ones were found too
+    for text_name, text in texts.items():
+        for ground_name, ground in grounds.items():
+            assert _contrast(text, ground) >= 4.5, (text_name, ground_name, round(_contrast(text, ground), 2))
+    # A button's words on the button's own colour.
+    assert _contrast(palette["on-blue"], palette["blue"]) >= 4.5
+    assert _contrast(palette["on-amber"], palette["amber"]) >= 4.5
+
+
+def test_the_look_is_dark_only_and_loads_no_font():
+    # ADR-0033 question 6 a: dark only; the system's own fonts, nothing from elsewhere (ADR-0012 decision 2).
+    assert "color-scheme: dark;" in STYLESHEET and "prefers-color-scheme" not in STYLESHEET
+    assert "@font-face" not in STYLESHEET

@@ -6,7 +6,7 @@ each upload (ADR-0020 decision G; uploads.py uses it), and the VMs nervus has
 enrolled (ADR-0022 decision 5a; enrollments.py uses it), the machines enrolled from the
 UI (ADR-0024 decision 3; enrolled_hosts.py uses it), first-run setup's tier and
 ranges declared internal (ADR-0015; first_run.py uses it), the fingerprints of
-nervus's own keys (ADR-0027 question 6; identity.py uses it), when backups
+nervus' own keys (ADR-0027 question 6; identity.py uses it), when backups
 were made, checked, downloaded and restored (ADR-0027 questions 4 and 7), and the
 one-time codes that hand a token to the computer its client runs on (ADR-0032
 question 5; token_codes.py uses it).
@@ -226,6 +226,22 @@ CREATE TABLE IF NOT EXISTS token_code (
     used_at REAL,
     used_from TEXT
 );
+CREATE TABLE IF NOT EXISTS passkey (
+    id TEXT PRIMARY KEY,
+    credential_id BLOB NOT NULL UNIQUE,
+    public_key BLOB NOT NULL,
+    sign_count INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    made_at REAL NOT NULL,
+    last_used_at REAL
+);
+CREATE TABLE IF NOT EXISTS passkey_challenge (
+    hash TEXT PRIMARY KEY,
+    purpose TEXT NOT NULL,
+    session TEXT,
+    expires_at REAL NOT NULL,
+    used_at REAL
+);
 """
 # ADR-0031: what a token may be on one of its machines. Read-write is the
 # machine's own level, as for every token before; read-only is the machine's
@@ -279,6 +295,18 @@ def audit_id(value: str) -> str:
 
 def _now(now: float | None) -> float:
     return time.time() if now is None else now
+
+
+def start_session(db: sqlite3.Connection, now: float) -> tuple[str, Session]:
+    """A new session, inside the caller's transaction, whichever way it began
+    (a link, or a passkey: ADR-0033 question 5): its value, which goes only to
+    the browser, and the session, 12 hours from now."""
+    value = secrets.token_urlsafe(SESSION_BYTES)
+    session = Session(signed_in_at=now, expires_at=now + SESSION_SECONDS)
+    db.execute("DELETE FROM session WHERE expires_at <= ?", (now,))
+    db.execute("INSERT INTO session (hash, signed_in_at, expires_at) VALUES (?, ?, ?)",
+               (_hash(value), session.signed_in_at, session.expires_at))
+    return value, session
 
 
 @dataclass(frozen=True)
@@ -394,26 +422,15 @@ class Database:
         the other is refused as used.
         """
         now = _now(now)
-        session_value = secrets.token_urlsafe(SESSION_BYTES)
-        session = Session(signed_in_at=now, expires_at=now + SESSION_SECONDS)
         with self._transaction() as db:
             spent = db.execute(
                 "UPDATE signin_link SET used_at = ? WHERE hash = ? AND used_at IS NULL AND expires_at > ?",
                 (now, _hash(value), now),
             ).rowcount
             if spent:
-                db.execute("DELETE FROM session WHERE expires_at <= ?", (now,))
-                db.execute(
-                    "INSERT INTO session (hash, signed_in_at, expires_at) VALUES (?, ?, ?)",
-                    (_hash(session_value), session.signed_in_at, session.expires_at),
-                )
-                reason = None
-            else:
-                row = db.execute("SELECT used_at FROM signin_link WHERE hash = ?", (_hash(value),)).fetchone()
-                reason = "unknown" if row is None else "used" if row[0] is not None else "expired"
-        if reason is not None:
-            raise LinkRefused(reason)
-        return session_value, session
+                return start_session(db, now)
+            row = db.execute("SELECT used_at FROM signin_link WHERE hash = ?", (_hash(value),)).fetchone()
+        raise LinkRefused("unknown" if row is None else "used" if row[0] is not None else "expired")
 
     # --- sessions (ADR-0012 decision 5) ------------------------------------------------
 

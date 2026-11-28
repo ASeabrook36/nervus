@@ -1,8 +1,8 @@
 #!/opt/nervus/.venv/bin/python
-"""set-token -- replace one token's value in nervus's token file.
+"""set-token -- replace one token's value in nervus' token file.
 
 Run on the nervus machine (inside its container, if it has one), as root, with
-nervus's own venv, with the new value piped in from wherever it is kept:
+nervus' own venv, with the new value piped in from wherever it is kept:
 
     <print the new value> | /opt/nervus/.venv/bin/python set-token <id>
 
@@ -11,7 +11,7 @@ so it never appears in a command line, an editor or the screen. Nothing it
 prints contains a token value.
 
 It makes the edit a person would make by hand, with the checks built in: only the one value changes, byte for byte;
-the result is loaded with nervus's own load_tokens before it replaces the
+the result is loaded with nervus' own load_tokens before it replaces the
 original; and ownership and mode 0600 are kept. The swap is atomic, so a
 failure at any point leaves the original untouched. nervus reads the file only
 at startup, so it still needs `systemctl restart nervus` afterwards.
@@ -35,7 +35,7 @@ SHAPE = re.compile(r"[A-Za-z0-9_-]{32,}")
 
 def read_plain(path: Path) -> str:
     """The text of the file at `path`, opened without waiting and read only if it is a file.
-    nervus's own account owns the folder, and can put a pipe where the file was: a plain read
+    nervus' own account owns the folder, and can put a pipe where the file was: a plain read
     of a pipe waits for a writer that never comes, and whatever ran this waits with it. As
     nervus.plainfile.read_text, which this cannot use: a deploy runs this
     from the tree it is about to install, with the nervus still installed, which may have none."""

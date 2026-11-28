@@ -58,7 +58,7 @@ chain on every node.
 
 One property is easy to miss and is the strongest argument. **Push over SSH leaves an
 independent witness.** Every connection appears in the target's own `sshd` journal,
-written by the target, which nervus cannot edit. nervus's audit log is authoritative
+written by the target, which nervus cannot edit. nervus' audit log is authoritative
 for nervus, but whoever controls nervus controls that log; the target's journal is a
 second record from a party with no stake in the first. This project treats the audit log
 as authoritative (ADR-0001 s10), yet SSH that does not go through nervus, such as the
@@ -116,7 +116,7 @@ which is cross-client disclosure in a system whose whole value is per-client
 attribution. That constraint is part of this decision.
 
 **5. v1 defaults to read-only, and the restriction is enforced by the target.**
-Enrollment takes a level. A read-only enrollment installs nervus's key into
+Enrollment takes a level. A read-only enrollment installs nervus' key into
 `authorized_keys` with a forced command, so `sshd` on that machine runs one fixed
 program regardless of what nervus asks for. Full access is opt-in, per host, chosen by
 the person standing at that machine.
@@ -205,7 +205,7 @@ Moves to Accepted when all of the following are observed, not asserted:
    setup, enroll one host read-only, and run a command from Claude Code — end to end,
    timed, without editing a file by hand.
 3. On that read-only host, a write attempt through nervus is refused **by the target**,
-   with the refusal visible in the target's own `sshd` journal as well as in nervus's
+   with the refusal visible in the target's own `sshd` journal as well as in nervus'
    audit log.
 4. The audit log is reachable in the UI and **not** reachable through any MCP tool,
    confirmed by an authenticated client attempting it.

@@ -12,7 +12,7 @@ at each.**
 **Decided by:** the operator, 2026-10-15
 **Builds on:** ADR-0016 (exports: the store, its ceilings, ownership, request keys, the HTTP
 route, the client's own SHA-256 check; its decision J sketched this ADR); ADR-0017 (templates;
-J1, VMs enrolled into the SSH inventory later; L2, one small internal interface for nervus's own
+J1, VMs enrolled into the SSH inventory later; L2, one small internal interface for nervus' own
 work inside a guest); ADR-0001 s5 (the target's permissions are the boundary); ADR-0009
 decision 2 (Proxmox's permissions decide for VMs)
 **Written to the policy of ADR-0019** (decided 2026-10-15): this record
@@ -23,7 +23,7 @@ names no machine; the evidence is in the procedures it cites.
 
 ### What a client can do today
 
-- **`put`** copies a file from nervus's own transfer directory to a host over SFTP. Nothing a
+- **`put`** copies a file from nervus' own transfer directory to a host over SFTP. Nothing a
   client does puts a file in that directory except `get`, so `put` only relays what nervus
   fetched. It writes straight to the final path: a transfer cut off part-way leaves a partial file
   where the real one was (prior-art note, idea 3).
@@ -58,8 +58,8 @@ The guest agent's cost is per call, not per byte, and its caps are small, so a 3
 pushed through it takes about 3¼ minutes, and a 256 MiB one about 26. Reads through it run five to
 eight times faster (procedure 024, ADR-0016 step 0). A host over SFTP takes 24.5 MB/s
 (procedure 024). A VM made from the template has `curl`, and a network card on the same network
-as nervus's own (procedure 026; ADR-0017 F1). The 36 MB/s was measured from another web server,
-not from nervus; nervus's own speed serving a file is not measured.
+as nervus' own (procedure 026; ADR-0017 F1). The 36 MB/s was measured from another web server,
+not from nervus; nervus' own speed serving a file is not measured.
 
 ### What the client's side looks like
 
@@ -153,7 +153,7 @@ configuration files out of the model.
 The guest agent pushes at 0.17 MB/s at best; a VM pulling over HTTP moved 36 MB/s (Context).
 
 1. **The VM pulls the file from nervus, and the guest agent is the fallback.** nervus, through the
-   guest agent, runs one fixed script in the VM: `curl` fetches the staged file from nervus's MCP
+   guest agent, runs one fixed script in the VM: `curl` fetches the staged file from nervus' MCP
    port to a temporary name, the guest hashes it, and renames it into place (B1, C1). The fetch
    carries a **one-time secret** nervus makes for this upload alone: valid for one fetch and a few
    minutes, passed into the VM in the script's standard input (never a command argument), never
@@ -195,7 +195,7 @@ channel" half of ADR-0017 L2's interface.
    token reports the state later. The same key sent again with the same hash returns that upload
    and discards the body; with a different hash it is refused. A nervus restart during a delivery
    marks it `failed`, deletes the staged copy, and removes the temporary file at the destination
-   where it can (its name says it is nervus's, so it is recognisable if it cannot).
+   where it can (its name says it is nervus', so it is recognisable if it cannot).
 2. No request key: every request is a new upload. A retry after a timeout could deliver twice.
 
 *Recommended: 1.* The same rule as ADR-0016 I1.
@@ -206,7 +206,7 @@ channel" half of ADR-0017 L2's interface.
    allowlist includes the Proxmox host, and then Proxmox's permissions decide. The upload is owned
    by the token that sent it; another token's `GET` gets 404. A switched-off or revoked token is
    refused. **One audit intent** (destination, declared size and hash, `root`, `replace`) **and one
-   result** (bytes received, route, the destination's hash, or the reason it failed), plus nervus's
+   result** (bytes received, route, the destination's hash, or the reason it failed), plus nervus'
    own calls to the target under the same run id. No token or one-time secret in any record or
    answer.
 
@@ -252,7 +252,7 @@ Each step is one module with its tests, and waits for the operator (rule 1).
    deliverer (one coroutine: the upload in, the route and the destination's SHA-256 out), so steps
    3 and 4 each supply one. Tested with real `curl -T` and `--fail-with-body` on loopback.
 3. ~~Delivery to a host: temporary name, hash, rename; `root=1`; `put` given the same rename.~~ Done
-   2026-10-17 (`3eb3097`, `1f3892f`), and wired into nervus's start-up.
+   2026-10-17 (`3eb3097`, `1f3892f`), and wired into nervus' start-up.
 4. ~~Delivery to a VM: the pull script and one-time secret, the guest-agent fallback, both with the
    guest's hash.~~ Done 2026-10-17 (`1f3892f`): the VM fetches from `GET /upload-pull`.
 5. ~~Client instructions in procedure 005, tested as written; `put`'s description.~~ Done 2026-10-17

@@ -272,8 +272,8 @@ class HostDelivery:
 
 # Fetch the staged file from nervus into the temporary name. The one-time
 # secret arrives on standard input, never as an argument. With $3 = 1,
-# nervus's root follows it there (ADR-0022 8a): written to a temporary file
-# for curl to check nervus's certificate against, and removed on every way
+# nervus' root follows it there (ADR-0022 8a): written to a temporary file
+# for curl to check nervus' certificate against, and removed on every way
 # out, so nothing of it stays in the VM. Exit 20: no curl; 21: the fetch
 # failed. Either way nervus falls back to pushing the file.
 PULL_SCRIPT = (
@@ -313,8 +313,8 @@ class VMDelivery:
     root there. `api` is a ProxmoxClient, or anything with its `request`.
     `pull_url` is where a VM fetches a staged file from nervus, such as
     http://nervus.example:8000/upload-pull; without it, files are pushed.
-    `pull_root` is the file holding nervus's root (ADR-0021), handed to the VM
-    with each pull so it can check nervus's certificate (ADR-0022 8a). It is
+    `pull_root` is the file holding nervus' root (ADR-0021), handed to the VM
+    with each pull so it can check nervus' certificate (ADR-0022 8a). It is
     read at each pull, so a root `tls-init --upgrade` makes while nervus runs
     is used; while there is no such file, the VM's own trust store is."""
 
@@ -344,7 +344,7 @@ class VMDelivery:
         guests = await self._call("GET", "/cluster/resources", {"type": "vm"}, where) or []
         match = [g for g in guests if isinstance(g, dict) and g.get("vmid") == vmid]
         if not match or match[0].get("type") != "qemu":
-            raise UploadRefused("no_such_vm", f"no QEMU VM {vmid} that nervus's Proxmox token can see")
+            raise UploadRefused("no_such_vm", f"no QEMU VM {vmid} that nervus' Proxmox token can see")
         return f"/nodes/{match[0]['node']}/qemu/{vmid}/agent"
 
     async def _sh(self, agent: str, where: str, script: str, args: list[str], *, stdin: str | None = None,
@@ -376,7 +376,7 @@ class VMDelivery:
         d = upload.destination
         where = f"VM {d['vmid']}:{d['path']}"
         if self.api is None:
-            raise UploadRefused("no_proxmox", "VM uploads need nervus's Proxmox settings (--proxmox)")
+            raise UploadRefused("no_proxmox", "VM uploads need nervus' Proxmox settings (--proxmox)")
         agent = await self._agent(d["vmid"], where)
         code, _, err = await self._sh(agent, where, CHECK_SCRIPT, [d["path"], flag(d["replace"]), "0"])
         if code != 0:
@@ -443,7 +443,7 @@ class VMDelivery:
         return (err or "").strip()[:300] or f"exit {code}"
 
     def _root(self) -> str | None:
-        """nervus's root as PEM text, or None while there is no such file."""
+        """nervus' root as PEM text, or None while there is no such file."""
         if self.pull_root is None:
             return None
         try:

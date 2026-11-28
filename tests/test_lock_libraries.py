@@ -187,7 +187,7 @@ def test_making_asks_uv_for_every_system_and_python_the_installer_takes_with_has
     for flag in ("--universal", "--generate-hashes", "--upgrade", "--no-header", "--no-annotate"):
         assert flag in args, flag
     assert args[args.index("--python-version") + 1] == "3.11"  # pyproject's requires-python, the oldest it takes
-    assert (tmp_path / "build-in").read_text() == "hatchling==1.27.0\n"  # what builds nervus's package, locked too
+    assert (tmp_path / "build-in").read_text() == "hatchling==1.27.0\n"  # what builds nervus' package, locked too
     lock = (tree / "requirements.lock").read_text()
     assert re.search(r"(?m)^# Made for nervus 0\.9\.9 on \d{4}-\d\d-\d\d, by tools/lock-libraries with uv 9\.9\.9\.$", lock)
     assert "alpha==1.0.0 \\\n    --hash=sha256:" + "1" * 64 in lock

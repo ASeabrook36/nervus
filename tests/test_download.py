@@ -2,7 +2,7 @@
 beside /mcp, with the client's own token, its own exports only, byte ranges
 for resuming, and an audit record for every request.
 
-Most tests go through the app in-process. The last ones run nervus's MCP app
+Most tests go through the app in-process. The last ones run nervus' MCP app
 under a real uvicorn on loopback and download with real curl, the way a client
 will: the token through standard input, never in a command's arguments, and
 `curl -C -` to resume."""
@@ -242,7 +242,7 @@ curl = pytest.mark.skipif(shutil.which("curl") is None, reason="curl is not inst
 
 @pytest.fixture
 def served(world):
-    """nervus's MCP app under uvicorn on a loopback port, in a thread."""
+    """nervus' MCP app under uvicorn on a loopback port, in a thread."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -352,7 +352,7 @@ def _documented(name):
 @pytest.fixture
 def served_tls(world, tmp_path):
     """The same app over HTTPS, as clients reach it (ADR-0021): a certificate of
-    nervus's own authority, and NERVUS_CACERT naming its root, as
+    nervus' own authority, and NERVUS_CACERT naming its root, as
     tools/nervus-trust saves it."""
     from nervus.tls import generate_own_authority, root_cert_path
 

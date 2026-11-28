@@ -1,4 +1,4 @@
-"""Tokens issued in the UI, kept in nervus's database (ADR-0014 decisions C, D
+"""Tokens issued in the UI, kept in nervus' database (ADR-0014 decisions C, D
 and F): by hash only, beside the token file's, never holding an entry marked
 `issue: never`, and
 added to the database without changing its version, so the release before
@@ -119,7 +119,7 @@ def test_client_project_and_hosts_are_required(db, client, project, hosts):
 
 
 def test_a_database_from_before_gains_the_table_and_keeps_its_version(tmp_path):
-    """A deployed nervus's database is version 1 with two tables. Opened by this release,
+    """A deployed nervus' database is version 1 with two tables. Opened by this release,
     it gains the tokens table, keeps what it held, and stays version 1."""
     path = tmp_path / "nervus.db"
     with sqlite3.connect(path) as old:

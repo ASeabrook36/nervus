@@ -29,7 +29,7 @@ from nervus.ui import Machines, Management, build_ui
 ORIGIN = "https://nervus.example:8443"
 PIN = "sha256//47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
-# nervus's certificate authority's public key, as the script carries it (ADR-0025).
+# nervus' certificate authority's public key, as the script carries it (ADR-0025).
 CA_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeNervusKeyForTheseTestsOnly0123456789ab nervus-ca"
 MACHINE = "0123456789abcdef0123456789abcdef"
 BY_HAND = ["node-a", "hv"]
@@ -125,7 +125,7 @@ def test_full_access_asks_whether_nervus_runs_on_that_machine(world):
     choice of full access asks, where it is made."""
     page = " ".join(html.unescape(world.browser.get("/machines").text).split())
     assert ("Does nervus run on this machine, as a VM or container? Then a client given full access here can "
-            "rewrite nervus's audit log.") in page
+            "rewrite nervus' audit log.") in page
 
 
 def test_read_only_is_the_level_offered_first(world):
@@ -137,7 +137,7 @@ def test_read_only_is_the_level_offered_first(world):
 # --- adding -----------------------------------------------------------------------------
 
 def test_adding_shows_the_one_line_once_and_the_code_in_it_works(world):
-    # ADR-0032 question 7: one line, the script fetched pinned to nervus's key and run as root.
+    # ADR-0032 question 7: one line, the script fetched pinned to nervus' key and run as root.
     page = world.act(action="add", name="nas", confirm="nas", address="192.0.2.20", level="read-only")
     assert page.status_code == 200 and "Add nas, read-only" in page.text
     line, root_line = _all_lines(page.text)
@@ -301,7 +301,7 @@ def test_a_removed_machine_is_forgotten_and_the_page_says_how_to_take_nervus_off
     world.db.issue_token("laptop", "claude-code", "p", ["nas", "node-a"], taken=world.tokens.file_ids())
     page = world.act(action="remove", name="nas", confirm="nas")
     assert page.status_code == 200 and world.store.get("nas") is None
-    # Added before this release as far as this page knows: `agent` is kept, nervus's line off it (ADR-0031 question 9).
+    # Added before this release as far as this page knows: `agent` is kept, nervus' line off it (ADR-0031 question 9).
     assert "nas is forgotten" in page.text and _lines(page.text) == remove_commands("agent", None)
     assert "These tokens still name nas: codex-anywhere, laptop." in page.text
     record, = world.records("remove_machine")

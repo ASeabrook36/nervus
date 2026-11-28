@@ -1,5 +1,5 @@
 # nervus-headers.ps1 -- the header that carries one nervus token, for a client to send when it
-# connects (ADR-0032 question 11). nervus's laptop line put this here.
+# connects (ADR-0032 question 11). nervus' laptop line put this here.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File nervus-headers.ps1 <name>
 #

@@ -566,11 +566,11 @@ def test_the_progress_page_reloads_itself_while_the_run_goes_on(world):
 
 def test_the_progress_page_stops_reloading_once_the_run_ends_and_shows_the_outcome(world):
     code, run = _start(world)
-    run.lines.append("agent trusts nervus's certificate authority")
+    run.lines.append("agent trusts nervus' certificate authority")
     run.finished_at, run.enrolled, run.outcome = time.time(), True, "enrolled box, standard"
     page = world.browser.get(f"/enrolling?id={code.id}")
     assert "http-equiv" not in page.text and "box is enrolled, standard" in page.text
-    assert "enrolled box, standard" in page.text and "<li>agent trusts nervus&#x27;s certificate authority</li>" in page.text
+    assert "enrolled box, standard" in page.text and "<li>agent trusts nervus&#x27; certificate authority</li>" in page.text
     assert 'In <a href="clients">Clients</a>, give a token this machine to let a client use it.' in page.text
 
 

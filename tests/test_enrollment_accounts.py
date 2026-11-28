@@ -6,14 +6,14 @@ records them.
   shell as the read-only account before its line; where the sandbox cannot
   start, adds a machine at standard or full read-write alone and says why
   (question 5), and refuses at read-only; never uses root or a system account;
-  takes nervus's line off the accounts nervus used there before, and nothing
+  takes nervus' line off the accounts nervus used there before, and nothing
   else of theirs; and, for a machine described by hand, makes the read-only
   account alone and changes nothing else (question 4).
-- **The codes** keep the accounts, nervus's names by default.
+- **The codes** keep the accounts, nervus' names by default.
 - **The route** serves the script with them, refuses a code an older release
   made, logs in as each account, and records what it found, tied to the
   enrollment; a machine described by hand is checked as nervus reaches it.
-- **The form** carries the names, and asks before a name other than nervus's own.
+- **The form** carries the names, and asks before a name other than nervus' own.
 """
 
 import json
@@ -127,7 +127,7 @@ def test_nervus_s_line_is_taken_off_an_account_it_used_before_and_nothing_else_o
     done = machine.run(level, script_args={"off": ["agent"]})
     assert done.returncode == 0, done.stderr
     assert machine.keys_of("agent") == "ssh-ed25519 AAAAtheowner own\n"
-    assert "took nervus's line off agent, which nervus used here before" in done.stdout
+    assert "took nervus' line off agent, which nervus used here before" in done.stdout
     # The sudoers file nervus wrote for agent is gone, and the new account has its own at full.
     assert not machine.legacy_sudoers.exists()
     assert (machine.sudoers.read_text() == f"{RW} ALL=(ALL) NOPASSWD: ALL\n") if level == "full" \
@@ -137,7 +137,7 @@ def test_nervus_s_line_is_taken_off_an_account_it_used_before_and_nothing_else_o
 @pytest.mark.parametrize("level", ["read-only", "standard", "full"])
 def test_another_account_s_sudoers_line_is_left_as_it_is(machine, level):
     """Procedure 068: a VM nervus uses by its id has `agent` with /etc/sudoers.d/nervus-agent. Added from
-    the web page as well, with nervus's names, that file stays as it is: only accounts nervus used here
+    the web page as well, with nervus' names, that file stays as it is: only accounts nervus used here
     for this machine lose theirs (`off`)."""
     machine.add_user("agent", keys=f"cert-authority {KEY}\n")
     machine.legacy_sudoers.write_text("agent ALL=(ALL) NOPASSWD: ALL\n")
@@ -150,7 +150,7 @@ def test_an_account_that_does_not_trust_nervus_is_left_as_it_is(machine):
     machine.add_user("agent", keys="ssh-ed25519 AAAAtheowner own\n")
     done = machine.run("standard", script_args={"off": ["agent"]})
     assert done.returncode == 0, done.stderr
-    assert machine.keys_of("agent") == "ssh-ed25519 AAAAtheowner own\n" and "took nervus's line off" not in done.stdout
+    assert machine.keys_of("agent") == "ssh-ed25519 AAAAtheowner own\n" and "took nervus' line off" not in done.stdout
 
 
 def test_read_only_alone_again_takes_the_read_write_account_s_line_off(machine):
@@ -413,7 +413,7 @@ def test_a_name_other_than_nervus_s_own_is_asked_about_first_and_made_once_typed
     asked = page.act(action="add", name="nas", confirm="nas", address="192.0.2.20", level="standard",
                      readwrite="ops", readonly=RO)
     assert asked.status_code == 200 and "Use ops on nas?" in asked.text
-    assert "its own SSH keys are" in asked.text and "replaced by nervus&#x27;s line alone" in asked.text
+    assert "its own SSH keys are" in asked.text and "replaced by nervus&#x27; line alone" in asked.text
     assert page.codes.recent() == []  # nothing made yet
     done = page.act(action="add", name="nas", confirm="nas", address="192.0.2.20", level="standard",
                     readwrite="ops", readonly=RO, typed_readwrite="ops")
@@ -483,7 +483,7 @@ def test_at_full_the_sudoers_line_goes_in_only_after_the_read_write_account_s_li
 
 
 def test_when_nervus_does_not_add_the_machine_every_line_not_nervus_s_stays(machine):
-    """Procedure 068, section 12: undo takes off nervus's lines and nothing else. Where the sandbox could not
+    """Procedure 068, section 12: undo takes off nervus' lines and nothing else. Where the sandbox could not
     start, the script never wrote the read-only account's line, so an existing one keeps its own keys."""
     own = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlicesOwnKeyForTheseTests alice\n"
     machine.add_user("alice", uid=1002, keys=own)
@@ -495,20 +495,20 @@ def test_when_nervus_does_not_add_the_machine_every_line_not_nervus_s_stays(mach
     assert f"the accounts it made are deleted: {RW}\n" in done.stderr and machine.exists("alice")
 
 
-# nervus's own public key, which a machine given it by hand, or enrolled before ADR-0025, holds in a line.
+# nervus' own public key, which a machine given it by hand, or enrolled before ADR-0025, holds in a line.
 PLAIN = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeNervusOwnKeyForTheseTestsOnly01234567"
 
 
 @pytest.mark.parametrize("line", [f"{PLAIN} nervus", f'restrict,command="x" {PLAIN} nervus@host'])
 def test_a_line_with_nervus_s_own_key_is_taken_off_an_account_it_used_before_too(machine, line):
-    """Procedure 068, section 12: question 8 takes nervus's line off the accounts it used there before. On a
-    machine enrolled before ADR-0025 that line holds nervus's own key, not its authority's."""
+    """Procedure 068, section 12: question 8 takes nervus' line off the accounts it used there before. On a
+    machine enrolled before ADR-0025 that line holds nervus' own key, not its authority's."""
     own = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITheOwnersOwnKeyForTheseTests own\n"
     machine.add_user("agent", keys=line + "\n" + own)
     done = machine.run("standard", script_args={"off": ["agent"], "nervus_key": PLAIN + " nervus"})
     assert done.returncode == 0, done.stderr
     assert machine.keys_of("agent") == own
-    assert "took nervus's line off agent, which nervus used here before" in done.stdout
+    assert "took nervus' line off agent, which nervus used here before" in done.stdout
 
 
 def test_an_account_holding_only_nervus_s_own_key_is_not_said_to_lose_its_own(machine):
@@ -550,7 +550,7 @@ def test_root_reads_nothing_in_an_account_s_home_either(machine, level):
 
 @pytest.mark.parametrize("shared", ["another account's own group", "a group with another member"])
 def test_where_the_read_only_account_s_group_is_not_its_alone_nervus_makes_no_copy_of_bwrap(tmp_path, shared):
-    """Procedure 068, section 12: AppArmor lets nervus's copy of bwrap make user namespaces, and the copy
+    """Procedure 068, section 12: AppArmor lets nervus' copy of bwrap make user namespaces, and the copy
     runs for one group. That group must be the read-only account's alone, or there is no copy: at
     standard, the machine is added read-write alone, saying why."""
     machine = Machine(tmp_path, restricted=True)
@@ -579,15 +579,15 @@ def test_a_read_only_account_s_own_group_gets_the_copy(tmp_path):
 
 def test_a_hand_described_machine_s_opening_comment_says_it_takes_off_an_earlier_copy_of_bwrap(tmp_path):
     """Procedure 068, section 12: the script does only what its opening comment says, and for a machine
-    described by hand it takes off nervus's copy of bwrap, its profile and its hook where one was left."""
+    described by hand it takes off nervus' copy of bwrap, its profile and its hook where one was left."""
     machine = Machine(tmp_path)
     machine.copy.parent.mkdir(parents=True)
     machine.copy.write_text("an earlier copy")
     done = _hand(machine)
     assert done.returncode == 0, done.stderr
-    assert "took off nervus's copy of bwrap" in done.stdout
+    assert "took off nervus' copy of bwrap" in done.stdout
     head = (machine.w / "nervus-enroll.sh").read_text().split("\nset -u\n")[0]
-    assert "Takes off nervus's copy of bwrap" in head
+    assert "Takes off nervus' copy of bwrap" in head
 
 
 def test_a_hand_described_machine_s_removal_leaves_the_read_only_shell(tmp_path):
@@ -621,7 +621,7 @@ async def test_a_hand_described_machine_s_read_only_account_is_refused_where_an_
 @pytest.mark.parametrize("answer", [{"STATUS": "422", "ANSWER": "nervus: nervus checked 192.0.2.10 and did not add it"},
                                     {"CURL_DOWN": "1"}])
 def test_a_refused_re_add_leaves_the_accounts_nervus_used_before_as_they_were(machine, answer):
-    """ADR-0031 question 11: the old accounts keep nervus's line, and its sudo file, until nervus has accepted
+    """ADR-0031 question 11: the old accounts keep nervus' line, and its sudo file, until nervus has accepted
     the new ones, so a re-add nervus refuses, or cannot hear, leaves the machine as it was."""
     machine.add_user("agent", keys=f"cert-authority {KEY}\n")
     machine.legacy_sudoers.write_text("agent ALL=(ALL) NOPASSWD: ALL\n")
@@ -629,7 +629,7 @@ def test_a_refused_re_add_leaves_the_accounts_nervus_used_before_as_they_were(ma
     assert done.returncode == 1
     assert machine.keys_of("agent") == f"cert-authority {KEY}\n"
     assert machine.legacy_sudoers.read_text() == "agent ALL=(ALL) NOPASSWD: ALL\n"
-    assert "took nervus's line off agent" not in done.stdout and "removed agent's sudoers line" not in done.stdout
+    assert "took nervus' line off agent" not in done.stdout and "removed agent's sudoers line" not in done.stdout
 
 
 def test_the_accounts_nervus_used_before_lose_its_line_only_once_nervus_has_added_the_machine(machine):
@@ -644,7 +644,7 @@ def test_the_accounts_nervus_used_before_lose_its_line_only_once_nervus_has_adde
                  if line.startswith("su ") and line.endswith(" agent") and ".authorized_keys.nervus" in line)
     assert taken > report
     head = (machine.w / "nervus-enroll.sh").read_text().split("\nset -u\n")[0]
-    assert ("once nervus has added this machine, takes nervus's line and sudoers file off\n#      agent, which nervus"
+    assert ("once nervus has added this machine, takes nervus' line and sudoers file off\n#      agent, which nervus"
             in head)
 
 
@@ -705,13 +705,13 @@ def test_a_record_that_says_nothing_of_what_nervus_made_counts_as_nothing_made(t
 
 def test_removal_deletes_the_accounts_nervus_made_and_takes_only_nervus_s_parts_off_the_others(machine):
     """ADR-0031 question 9a: an account that was there before nervus keeps itself, its home and its own keys;
-    nervus's line and its sudoers file come off. The ones nervus made are deleted, as before."""
+    nervus' line and its sudoers file come off. The ones nervus made are deleted, as before."""
     own = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITheOwnersOwnKeyForTheseTests own\n"
     machine.add_user("alice", keys=own)
     done = machine.run("full", script_args={"readwrite": "alice"})
     assert done.returncode == 0, done.stderr
     assert machine.root.joinpath("etc/sudoers.d/nervus-alice").exists()
-    # The owner gives alice a key of their own again, beside nervus's line.
+    # The owner gives alice a key of their own again, beside nervus' line.
     machine.home_of("alice").joinpath(".ssh/authorized_keys").write_text(f"cert-authority {KEY}\n" + own)
     commands = remove_commands("alice", RO, made=(RO,), keys=(CA_WORDS,))
     assert "userdel -r alice" not in commands and "pkill -KILL -u alice" not in commands
@@ -748,7 +748,7 @@ REFUSED = [{"STATUS": "422", "ANSWER": "nervus: nervus checked 192.0.2.10 and di
 
 
 def _enrolled(machine, level):
-    """A machine nervus already uses at `level`, under nervus's names, as an earlier enrollment left it."""
+    """A machine nervus already uses at `level`, under nervus' names, as an earlier enrollment left it."""
     machine.add_user(RW, uid=1001, keys=f"cert-authority {KEY}\n")
     machine.add_user(RO, uid=1002, keys=RO_LINE)
     if level == "full":
@@ -774,13 +774,13 @@ def test_a_refused_re_add_under_the_same_names_leaves_nervus_the_access_it_had(m
 
 
 def test_an_account_that_was_there_gets_its_own_keys_back_when_nervus_refuses(machine):
-    """An account named for nervus (question 8) has its keys replaced by nervus's line as the script runs; a
+    """An account named for nervus (question 8) has its keys replaced by nervus' line as the script runs; a
     refused add puts back every line it had, its own keys included, and gives it no sudo."""
     own = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAlicesOwnKeyForTheseTests alice\n"
     machine.add_user("alice", uid=1002, keys=own)
     done = machine.run("full", script_args={"readwrite": "alice"}, STATUS="422", ANSWER="nervus: not added")
     assert done.returncode == 1
-    assert "alice's own SSH keys are replaced by nervus's line" in done.stdout  # as the run went
+    assert "alice's own SSH keys are replaced by nervus' line" in done.stdout  # as the run went
     assert machine.exists("alice") and machine.keys_of("alice") == own
     assert not machine.root.joinpath("etc/sudoers.d/nervus-alice").exists()
     assert "alice's SSH keys" in done.stderr
@@ -794,7 +794,7 @@ def test_an_account_with_no_ssh_folder_before_is_left_with_none(machine):
 
 
 def test_a_refused_re_add_under_a_new_read_only_name_puts_the_copy_of_bwrap_back_for_the_old_one(tmp_path):
-    """Where AppArmor needs nervus's copy of bubblewrap, the copy is the read-only account's own group's, and a
+    """Where AppArmor needs nervus' copy of bubblewrap, the copy is the read-only account's own group's, and a
     re-add under a new read-only name makes it again for the new account before nervus checks it. Refused,
     the copy, its profile and its hook are put back for the old account, and the new account is deleted."""
     machine = Machine(tmp_path, restricted=True)
@@ -835,8 +835,8 @@ def test_a_run_stopped_from_outside_puts_back_what_it_changed(machine):
 
 
 def test_once_nervus_has_added_the_machine_nothing_is_put_back(machine):
-    """After nervus's answer, a failure to take the old accounts' lines off is the owner's to see to: the
-    machine is nervus's, as added."""
+    """After nervus' answer, a failure to take the old accounts' lines off is the owner's to see to: the
+    machine is nervus', as added."""
     machine.add_user("agent", keys=f"cert-authority {KEY}\n")
     ssh = machine.home_of("agent") / ".ssh"
     ssh.chmod(0o500)  # agent cannot rewrite its authorized_keys, so its line cannot come off
@@ -888,7 +888,7 @@ def test_a_record_names_an_account_of_an_earlier_name_but_never_root_or_what_is_
 
 
 def test_removal_deletes_the_accounts_nervus_made_under_names_the_machine_had_before(machine):
-    """The whole of it on the script's test machine: added under nervus's names, added again under others
+    """The whole of it on the script's test machine: added under nervus' names, added again under others
     (deploy there already, watcher made), then removed. Every account nervus made goes; deploy stays."""
     assert machine.run("standard").returncode == 0
     own = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDeploysOwnKeyForTheseTests deploy\n"
@@ -903,7 +903,7 @@ def test_removal_deletes_the_accounts_nervus_made_under_names_the_machine_had_be
     done = machine.remove(commands)
     assert done.returncode == 0, done.stderr
     assert not any(machine.exists(a) for a in (RW, RO, "watcher"))
-    assert machine.exists("deploy") and machine.keys_of("deploy") == ""  # its keys were nervus's line alone
+    assert machine.exists("deploy") and machine.keys_of("deploy") == ""  # its keys were nervus' line alone
     assert not machine.root.joinpath("etc/sudoers.d/nervus-deploy").exists()
 
 

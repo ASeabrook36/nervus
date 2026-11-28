@@ -139,7 +139,7 @@ def test_rows_for_vms_no_longer_there_are_dropped_together(store):
 @pytest.mark.parametrize("address", [
     "vm-123.example",  # a name: nervus never asks DNS for a VM (ADR-0022 question 9)
     "",
-    "127.0.0.1",       # the VM's own loopback, which from nervus is nervus's machine
+    "127.0.0.1",       # the VM's own loopback, which from nervus is nervus' machine
     "::1",
     "0.0.0.0",
     "169.254.10.2",    # link-local: unreachable without saying which interface
@@ -238,7 +238,7 @@ def test_the_release_before_still_opens_a_database_with_enrollments(database, st
 # --- a VM cannot alias itself to another machine nervus knows (procedure 056, finding 2) ---
 #
 # A root-compromised VM can make its guest agent report another machine's real host keys
-# and address. That machine, trusting nervus's CA, would answer the enrollment check, so the
+# and address. That machine, trusting nervus' CA, would answer the enrollment check, so the
 # VM would be enrolled pointing at it and reached outside the token's allowlist. A reported
 # key that already belongs to a machine nervus knows under another identity is refused.
 

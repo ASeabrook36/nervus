@@ -2,9 +2,9 @@
 verification 6): each place with its tier, by which computer hosts nervus; what
 the preview supports; and that nervus must not hold root on its own machine.
 Its backups say what ADR-0027 decided, and the commands they give are ones
-nervus-ctl takes (step 6). What it says to leave out of a backup of nervus's
-whole machine is every secret and record nervus's own backup holds, and nothing
-a restore needs (procedure 048, step 2), and the system's journal, where nervus's
+nervus-ctl takes (step 6). What it says to leave out of a backup of nervus'
+whole machine is every secret and record nervus' own backup holds, and nothing
+a restore needs (procedure 048, step 2), and the system's journal, where nervus'
 own log goes (step 11). Its hand steps lay a release out as install.sh does, run
 here as written and compared with an install by install.sh (ADR-0023
 verification 5, ADR-0029 question 3a), started afresh or again after a line
@@ -67,7 +67,7 @@ def test_what_the_preview_supports_is_what_adr_0023_decided():
     linux = [r for r in rows if r.startswith("Linux")]
     assert len(linux) == 3
     separate, everyday, vm = (next(r for r in linux if key in r) for key in
-                              ("separate computer", "nervus's own account", "VM your everyday computer hosts"))
+                              ("separate computer", "nervus' own account", "VM your everyday computer hosts"))
     assert rows[separate] == ("1", "**yes, recommended**")
     assert rows[everyday] == ("2", "yes")
     assert rows[vm][0] == "3" and rows[vm][1].startswith("yes; declare it as tier 3")
@@ -130,7 +130,7 @@ def test_the_key_is_said_to_be_read_from_the_terminal_even_when_piped_in():
 def test_the_installer_step_says_the_recovery_key_is_shown_once_and_where_to_keep_it():
     said = _part("2. Run the installer")
     assert "prints its private half **once**" in said
-    assert "never on nervus's machine and never on a machine a client reaches at full access" in said
+    assert "never on nervus' machine and never on a machine a client reaches at full access" in said
 
 
 def test_the_keeping_said_is_the_keeping_nervus_does():
@@ -142,18 +142,18 @@ def test_the_keeping_said_is_the_keeping_nervus_does():
 
 def test_where_copies_go_turns_on_the_tier():
     said = _part("Backups")
-    assert "| 1 | a mistake on nervus's machine |" in said
+    assert "| 1 | a mistake on nervus' machine |" in said
     assert "| 2 or 3 | a mistake on nervus, **not losing your computer** |" in said
-    assert "holds every secret of nervus's **unlocked**" in said
+    assert "holds every secret of nervus' **unlocked**" in said
 
 
-# --- a backup of nervus's whole machine (procedure 048, step 2) ---------------------
+# --- a backup of nervus' whole machine (procedure 048, step 2) ---------------------
 
 SHIPPED_UNIT = REPO / "deploy" / "nervus.service"
 
 
 def _leaves_out():
-    """The globs the guide says to leave out of a backup of nervus's whole machine, in order."""
+    """The globs the guide says to leave out of a backup of nervus' whole machine, in order."""
     return [line.split()[0] for line in _raw("machine-backup-leaves-out", "").splitlines()]
 
 
@@ -183,12 +183,12 @@ def _installed(tmp_path, flags=()):
 
 def _proxmox_flags():
     """The two flags `install.sh --proxmox` adds to the drop-in, as the guide gives them."""
-    return shlex.split(_raw("proxmox-flags", "").replace("\\\n", " ").replace("<nervus's address>", "nervus.test"))
+    return shlex.split(_raw("proxmox-flags", "").replace("\\\n", " ").replace("<nervus' address>", "nervus.test"))
 
 
 def _passing(service):
     """The folders files pass through, read from the code that names them: the unit's transfer
-    folder, and the two nervus's main() puts beside the database when the unit names none."""
+    folder, and the two nervus' main() puts beside the database when the unit names none."""
     import nervus.__main__
 
     words = ctl.exec_start(SHIPPED_UNIT)
@@ -200,7 +200,7 @@ def _passing(service):
 
 
 def test_a_machine_backup_leaves_out_every_piece_a_backup_holds_but_the_inventory_and_off_switch(tmp_path):
-    """Each piece nervus's own backup carries locked (restore.locations, for the shipped unit with
+    """Each piece nervus' own backup carries locked (restore.locations, for the shipped unit with
     Proxmox settings) is under a path the guide leaves out. The inventory and the off switch are not:
     they hold no secret, and a restored machine has them where nervus looks."""
     service = _installed(tmp_path, _proxmox_flags())
@@ -227,8 +227,8 @@ def test_it_leaves_out_the_databases_write_ahead_files_files_in_passing_and_what
 
 def test_it_keeps_the_backups_the_off_switch_the_code_and_each_folder_nervus_writes_into(tmp_path):
     """What a restore needs stays: the backups folder and every backup in it, the off switch, the
-    inventory, the drop-in, nervus's code, by its link and in its release's own folder, and each
-    folder nervus's files live in, with its owner and mode: the unit names some (ReadWritePaths,
+    inventory, the drop-in, nervus' code, by its link and in its release's own folder, and each
+    folder nervus' files live in, with its owner and mode: the unit names some (ReadWritePaths,
     StateDirectory), and a restore writes into the rest."""
     service = _installed(tmp_path)
     globs = _leaves_out()
@@ -243,7 +243,7 @@ def test_it_keeps_the_backups_the_off_switch_the_code_and_each_folder_nervus_wri
 
 
 def test_it_leaves_out_the_systems_journal_where_nervus_logs_but_keeps_its_folder():
-    """Procedure 048, step 11: nervus's units send its log nowhere but the system's journal, where
+    """Procedure 048, step 11: nervus' units send its log nowhere but the system's journal, where
     asyncssh names each command nervus runs. The journal's contents are left out; its folder stays,
     for the restored system to write into."""
     for unit in (SHIPPED_UNIT, SHIPPED_UNIT.with_name("nervus-backup.service")):
@@ -254,7 +254,7 @@ def test_it_leaves_out_the_systems_journal_where_nervus_logs_but_keeps_its_folde
 
 
 def test_the_vzdump_words_are_the_list_and_a_scratch_folder():
-    words = shlex.split(_raw("vzdump-leaves-out").replace("<nervus's container>", "999")
+    words = shlex.split(_raw("vzdump-leaves-out").replace("<nervus' container>", "999")
                         .replace("<its scratch folder>", "/scratch"))
     assert words[:2] == ["vzdump", "999"] and len(words) == 4 + 2 * len(_leaves_out())
     assert [words[i + 1] for i, word in enumerate(words) if word == "--exclude-path"] == _leaves_out()
@@ -315,7 +315,7 @@ def _hand_lines():
 @pytest.fixture(scope="module")
 def archive(tmp_path_factory):
     """The clone of one commit, and the hand steps' archive of it, made as they make it, in a folder
-    of its own as on nervus's machine."""
+    of its own as on nervus' machine."""
     clone = _tree(tmp_path_factory.mktemp("clone"))
     subprocess.run(["bash", "-c", _raw("by-hand-archive")], cwd=clone, check=True, capture_output=True)
     on_nervus = tmp_path_factory.mktemp("on-nervus")
@@ -387,7 +387,7 @@ def test_the_guide_says_a_stopped_install_says_what_to_remove():
 
 
 def test_the_by_hand_steps_set_the_umask_the_installer_sets_before_they_make_the_venv():
-    # A stricter one makes a venv nervus's account cannot read (procedure 051, finding 1).
+    # A stricter one makes a venv nervus' account cannot read (procedure 051, finding 1).
     code = _raw("by-hand-code").splitlines()
     assert code[0] == "umask 022"
     assert re.search(r"(?m)^umask 022$", (REPO / "install.sh").read_text())
@@ -514,7 +514,7 @@ def test_the_guide_says_what_the_upgrade_refuses_shows_and_does_in_its_order():
     _says(part, "an older release", "\"nothing to do\"", "uncommitted changes", "no `apt-get`",
           "this installer did not install nervus here", "(it says where)", "newer than this release knows",
           "waits for `yes`", "the name of its folder", "its commit", "when the recovery key last opened a backup")
-    _says(part, "within a minute of starting", "with nervus's last lines")
+    _says(part, "within a minute of starting", "with nervus' last lines")
     steps = [part.index(words) for words in ("It builds the new release beside the running one", "It makes a backup",
                                               "It stops nervus", "It checks that nervus is up",
                                               "goes back to the release before by itself")]
@@ -552,16 +552,16 @@ def _clients_part(heading: str) -> str:
 def test_the_clients_guide_says_the_issuer_limits_names_but_not_addresses():
     # Procedure 056, C5. The issuer's limit names DNS names only, since Claude Code's TLS library cannot apply one
     # written as an address (ADR-0021 B), so the issuer's key could vouch for any address. The guide said the root
-    # "cannot be used to impersonate any other site", and the install guide that the issuer vouches "only for nervus's
+    # "cannot be used to impersonate any other site", and the install guide that the issuer vouches "only for nervus'
     # own names".
-    part = _clients_part("Trust nervus's certificate, once per machine (ADR-0021)")
+    part = _clients_part("Trust nervus' certificate, once per machine (ADR-0021)")
     assert "cannot be used to impersonate any other site to your clients" not in " ".join(part.split())
-    _says(part, "can vouch for no DNS name but nervus's", "any other site your clients reach by name",
-          "It does not limit addresses", "a site they reach by an IP address", "beside nervus's SSH key",
+    _says(part, "can vouch for no DNS name but nervus'", "any other site your clients reach by name",
+          "It does not limit addresses", "a site they reach by an IP address", "beside nervus' SSH key",
           "locked to your recovery key")
     install = " ".join((REPO / "docs" / "install.md").read_text().split())
-    assert "an issuer that can vouch only for nervus's own names" not in install
-    assert "an issuer that can vouch for no DNS name but nervus's own" in install
+    assert "an issuer that can vouch only for nervus' own names" not in install
+    assert "an issuer that can vouch for no DNS name but nervus' own" in install
 
 
 def test_the_clients_guide_says_claude_code_asks_once_before_it_uses_the_project_s_nervus():

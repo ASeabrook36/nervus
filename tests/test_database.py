@@ -1,4 +1,4 @@
-"""nervus's database: the operator's sign-in links and browser sessions
+"""nervus' database: the operator's sign-in links and browser sessions
 (ADR-0012 decisions 3 to 5), and the guarantees ADR-0011 decision 1 chose
 SQLite for (its verification item 1)."""
 

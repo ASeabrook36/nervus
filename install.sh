@@ -2,15 +2,15 @@
 # install.sh -- install nervus on the machine it will run on (ADR-0023), or
 # upgrade it there (ADR-0029).
 #
-#   sudo ./install.sh [--address <nervus's address> [--name <nervus's name>]... [--yes]]
-#   sudo ./install.sh --restore <backup> [--address <nervus's address> [--name <nervus's name>]... [--yes]]
-#   sudo ./install.sh --proxmox --address <nervus's address> [--yes]
+#   sudo ./install.sh [--address <nervus' address> [--name <nervus' name>]... [--yes]]
+#   sudo ./install.sh --restore <backup> [--address <nervus' address> [--name <nervus' name>]... [--yes]]
+#   sudo ./install.sh --proxmox --address <nervus' address> [--yes]
 #   sudo ./install.sh --upgrade [--yes]
 #   sudo ./install.sh --back [--yes]
 #
-# Run as root, from this repository's top folder, on nervus's own machine: Linux
+# Run as root, from this repository's top folder, on nervus' own machine: Linux
 # with systemd. It installs exactly the committed tree it sits in, and does what
-# docs/install.md's "By hand" does: nervus's account, the code and
+# docs/install.md's "By hand" does: nervus' account, the code and
 # its venv, its folders, its SSH key, its TLS authority and certificate, its
 # service, and its off switch, with an empty inventory and token file. Then it
 # starts nervus, makes the recovery key every backup is locked to (ADR-0027),
@@ -21,7 +21,7 @@
 # named by tools/release-name for the tree's release number and a code worked
 # out from its files, and its venv is built inside it; /opt/nervus/.venv is a
 # link to that venv, so the service and every command keep their paths
-# (ADR-0029 question 3a). The code is root's: nervus's account owns only its
+# (ADR-0029 question 3a). The code is root's: nervus' account owns only its
 # secrets, the transfer folder, the inventory and its log (question 12).
 #
 # --restore <backup> installs the same way, but makes no keys: it puts back the
@@ -29,13 +29,13 @@
 # for the recovery key), and nervus starts in lockdown. Install at the same
 # name the backup's nervus had: its clients trust that name.
 #
-# It leaves to you: tokens, issued in nervus's web UI; the machines nervus
+# It leaves to you: tokens, issued in nervus' web UI; the machines nervus
 # reaches (docs/install.md step 3, by hand until enrollment exists); and,
 # with a Proxmox host, the root scripts that run on that host. Once those have
-# written nervus's Proxmox settings, `--proxmox` adds the two flags nervus needs.
+# written nervus' Proxmox settings, `--proxmox` adds the two flags nervus needs.
 #
 # --address is the address your clients and VMs reach nervus at; it goes into
-# nervus's certificate, and VMs fetch uploads from it. --name adds a name to the
+# nervus' certificate, and VMs fetch uploads from it. --name adds a name to the
 # certificate too, if your network gives nervus one; sign-in links then use it.
 # Without --address, it asks for both before it shows its plan (ADR-0032
 # question 3): it lists this machine's own addresses and its hostname, numbered,
@@ -68,7 +68,7 @@
 #
 # NERVUS_INSTALL_ROOT puts every system path under a folder, for its tests only.
 set -euo pipefail
-# What it makes is for nervus's account to read, whatever the umask of the shell it was run from,
+# What it makes is for nervus' account to read, whatever the umask of the shell it was run from,
 # which sudo passes on: from a strict one, a venv only root can read (procedure 051, finding 1).
 umask 022
 
@@ -147,7 +147,7 @@ check_address() {
 # link-local, unspecified or multicast, nor with a network interface after a %, which no link can
 # hold. A name by tls.certificate_name's own rule, since tls-init refuses any other once the install
 # has begun: labels of 1 to 63 letters, digits and hyphens, none first or last a hyphen, 253 characters
-# at most. Nor localhost, which every computer is to itself and nervus's certificate never names
+# at most. Nor localhost, which every computer is to itself and nervus' certificate never names
 # (ADR-0021 B1), nor a name whose last label is all digits: an address mistyped, since no top-level
 # domain is all digits.
 kind_of() {
@@ -173,7 +173,7 @@ if len(name) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])
     print("a name is labels of 1 to 63 letters, digits and hyphens, joined by dots, none beginning or ending "
           "with a hyphen, and 253 characters at most")
 elif name == "localhost" or name.endswith(".localhost"):
-    print("localhost is every computer to itself, so no other reaches nervus by it, and nervus's certificate "
+    print("localhost is every computer to itself, so no other reaches nervus by it, and nervus' certificate "
           "never names it")
 elif name.rsplit(".", 1)[-1].isdigit():
     print("its last part is all digits: it is an address mistyped, not a name")
@@ -189,14 +189,14 @@ DNS_NAME='^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$'
 for n in ${NAMES[@]+"${NAMES[@]}"}; do
   [[ $n =~ $DNS_NAME ]] || die "--name $n is not a DNS name"
 done
-# check_names: each --name one nervus's certificate can hold and clients could reach it by, checked as
+# check_names: each --name one nervus' certificate can hold and clients could reach it by, checked as
 # an answer to the question is, so that tls-init never refuses one after the plan's yes. Called once
 # Python is known to be here, as check_address is.
 check_names() {
   local n kind
   for n in ${NAMES[@]+"${NAMES[@]}"}; do
     kind=$(kind_of "$n") || die "--name $n will not do: $kind"
-    [ "$kind" = name ] || die "--name $n is an IP address, not a DNS name: nervus's address is --address"
+    [ "$kind" = name ] || die "--name $n is an IP address, not a DNS name: nervus' address is --address"
   done
 }
 # url_hosts: URL_HOST, the address as a URL holds it, an IPv6 one in brackets; and UI_HOST, where the
@@ -207,8 +207,8 @@ url_hosts() {
 }
 url_hosts
 
-# own_addresses: this machine's own addresses, one to a line, as nervus's certificate will name them:
-# tls.machine_addresses, by the machine's own python3, which has none of nervus's libraries. Read from
+# own_addresses: this machine's own addresses, one to a line, as nervus' certificate will name them:
+# tls.machine_addresses, by the machine's own python3, which has none of nervus' libraries. Read from
 # `ip -j address`; global ones only, never loopback, link-local, unspecified or multicast, and never
 # an IPv6 address that is temporary, deprecated, tentative or failed its duplicate check, which can
 # change or go by itself. Where there is no `ip`, none.
@@ -240,10 +240,10 @@ PY
 
 # take_answers <answer>: ADDRESS, NAMES and MORE_ADDRESSES from the person's answer, its words each a
 # number LISTED, or an address or a name clients could reach nervus by (kind_of), taken in order and
-# each once. The first address is ADDRESS, as --address would be; any other goes into nervus's
+# each once. The first address is ADDRESS, as --address would be; any other goes into nervus'
 # certificate beside it; the names are --name's, the first of them where sign-in links point. An
 # install needs an address, for its certificate and for VMs to fetch uploads from, and a DNS name,
-# which nervus's certificate needs (ADR-0021 B1), unless this machine's hostname is listed: tls-init
+# which nervus' certificate needs (ADR-0021 B1), unless this machine's hostname is listed: tls-init
 # names it. A restore keeps the backup's certificate, so it takes one, a name or an address, which
 # the sign-in links use. If the answer will not do, it fails, saying why in WHY.
 take_answers() {
@@ -274,9 +274,9 @@ take_answers() {
     return 0
   fi
   [ -n "$ADDRESS" ] \
-    || { WHY="none of them is an IP address: nervus's certificate needs one, and VMs fetch uploads from it"; return 1; }
+    || { WHY="none of them is an IP address: nervus' certificate needs one, and VMs fetch uploads from it"; return 1; }
   [ ${#NAMES[@]} -gt 0 ] || [ -z "$HOST_FAULT" ] \
-    || { WHY="none of them is a DNS name, and nervus's certificate needs one: $HOST_FAULT"; return 1; }
+    || { WHY="none of them is a DNS name, and nervus' certificate needs one: $HOST_FAULT"; return 1; }
 }
 
 # ask_address (ADR-0032 question 3a): without --address, ADDRESS and NAMES asked of the person, so the
@@ -331,7 +331,7 @@ ask_address() {
     else
       say "Type the address they will use and a DNS name for nervus, separated by spaces."
     fi
-    say "At least one must be an IP address: nervus's certificate needs one, and VMs fetch uploads from it."
+    say "At least one must be an IP address: nervus' certificate needs one, and VMs fetch uploads from it."
     [ -z "$HOST_FAULT" ] || say "And one must be a DNS name, which the certificate needs too: $HOST_FAULT."
   fi
   # A key pressed while the release downloaded, Enter above all, would answer unseen: what waits at the
@@ -391,9 +391,9 @@ build_release() {
   python3 -m venv "$REL/.venv"
   # Its libraries from the release's lock: every one at the version this release's tests ran, and
   # each file checked against the SHA-256 the lock names, so one that differs stops here (ADR-0029,
-  # settled 2026-11-15). What builds nervus's package is among them.
+  # settled 2026-11-15). What builds nervus' package is among them.
   "$REL/.venv/bin/pip" install --quiet --require-hashes -r "$REL/requirements.lock" \
-    || die "pip could not install nervus's libraries into $REL/.venv, each checked against requirements.lock, as it says above: the package index may be out of reach, or a file there is not the one this release was tested with. $UNFINISHED"
+    || die "pip could not install nervus' libraries into $REL/.venv, each checked against requirements.lock, as it says above: the package index may be out of reach, or a file there is not the one this release was tested with. $UNFINISHED"
   # Then nervus itself, from the release's own folder, with nothing more fetched.
   "$REL/.venv/bin/pip" install --quiet --no-deps --no-index --no-build-isolation "$REL" \
     || die "pip could not build and install nervus itself into $REL/.venv, as it says above. $UNFINISHED"
@@ -492,7 +492,7 @@ start_and_judge() {
   judge_up "$STARTED"
 }
 
-# last_words: nervus's own last lines since it was started, which say why it is not up in words a
+# last_words: nervus' own last lines since it was started, which say why it is not up in words a
 # person can act on: a release's traceback, or systemd's "Permission denied" (procedure 051, finding 4).
 last_words() {
   say "Its journal since it started, the last lines:"
@@ -577,7 +577,7 @@ switch_to() {
   done
   # Written beside and renamed over, so the drop-in is the old one or the new one, never half of one;
   # systemd reads only a drop-in's .conf files, so the one beside is never read. 0644 as the install
-  # makes it: every backup reads it, as nervus's account. By cat, not by bash's own printf: going back
+  # makes it: every backup reads it, as nervus' account. By cat, not by bash's own printf: going back
   # with a terminal that has gone, some C libraries keep the lines bash could not write in its buffer,
   # and its printf would write them here.
   { cat > "$DROPIN.new" <<<"$2" && chmod 0644 "$DROPIN.new" && mv -f "$DROPIN.new" "$DROPIN"; } || failed=1
@@ -667,7 +667,7 @@ record_down() {
     || say "  NOTE  nervus is down, and the record of that could not be written to its audit log"
 }
 
-# database_version: the version of nervus's database, read as nervus's account; nothing if it has
+# database_version: the version of nervus' database, read as nervus' account; nothing if it has
 # none yet. schema_of <tree>: the version that tree's release knows.
 database_version() {
   [ -e "$STATE/nervus.db" ] || return 0
@@ -764,10 +764,10 @@ if [ -n "$BACK" ]; then
   # While the database's version is one that release knows: once a migration has run it would refuse it.
   DB_KEPT=$(schema_of "$FOLDER")
   [[ $DB_KEPT =~ ^[0-9]+$ ]] || die "$FOLDER/src/nervus/database.py gives no SCHEMA_VERSION; nothing changed"
-  DB_NOW=$(database_version) || die "the database, $STATE/nervus.db, cannot be read as nervus's account; nothing changed"
+  DB_NOW=$(database_version) || die "the database, $STATE/nervus.db, cannot be read as nervus' account; nothing changed"
   if [ -n "$DB_NOW" ] && [ "$DB_NOW" -gt "$DB_KEPT" ]; then
     # That backup is kept until the next upgrade, under a name that says which upgrade it was made
-    # before (ADR-0029 step 7). Looked for as nervus's account, in its own folder; named if it is there.
+    # before (ADR-0029 step 7). Looked for as nervus' account, in its own folder; named if it is there.
     BEFORE=$(runuser -u nervus -- ls "$STATE/backups" 2>/dev/null | grep -F -- ".before-$NOW.tar.gz.age" | tail -n 1 || true)
     die "the database's version, $DB_NOW, is newer than $KEPT knows, $DB_KEPT: a migration has run since the upgrade, so going back is refused. Only the backup made before the upgrade holds a database that release can use${BEFORE:+: it is kept as $STATE/backups/$BEFORE}, and restoring it loses everything done since (docs/install.md, Backups); nothing changed"
   fi
@@ -778,7 +778,7 @@ if [ -n "$BACK" ]; then
   ports_of "$OLD_DROPIN" || die "$DROPIN gives no --bind-port or no --ui-port to check nervus on if it has to return to $NOW; nothing changed"
   ports_of "$NEW_DROPIN" || die "$KEPT's command line gives no --bind-port or no --ui-port to check nervus on; nothing changed"
   [ -f "$OPT/secrets/tls-root.crt" ] \
-    || die "no $OPT/secrets/tls-root.crt, nervus's root, which nervus is checked against once it starts; nothing changed"
+    || die "no $OPT/secrets/tls-root.crt, nervus' root, which nervus is checked against once it starts; nothing changed"
   read_off_switch "$FOLDER"
 
   say ""
@@ -803,7 +803,7 @@ if [ -n "$BACK" ]; then
 
   hold_off_backups
   "$VENV/bin/nervus-ctl" --unit "$UNIT" upgrade-record back "$KEPT" "$NOW" --why "on the operator's word: install.sh --back" >/dev/null \
-    || die "the first record of going back could not be written to nervus's audit log, so it does not begin (ADR-0001 s10). Nothing was stopped: nervus runs on, on $NOW"
+    || die "the first record of going back could not be written to nervus' audit log, so it does not begin (ADR-0001 s10). Nothing was stopped: nervus runs on, on $NOW"
 
   # Not up, as a failed upgrade is not, or anything else on the way: back where it was, by itself (question 7).
   back_returns() {
@@ -813,7 +813,7 @@ if [ -n "$BACK" ]; then
     if put_back "$NOW"; then
       "$VENV/bin/nervus-ctl" --unit "$UNIT" upgrade-record up "$KEPT" "$NOW" --why "returned to it: $KEPT was not up: $NOT_UP" >/dev/null \
         || say "  NOTE  nervus is back, but its record of returning could not be written to its audit log"
-      complain "going back did not finish, so nervus returned to $NOW by itself, $AS_BEFORE. Why: $NOT_UP. nervus's journal (journalctl -u nervus) is left for reading"
+      complain "going back did not finish, so nervus returned to $NOW by itself, $AS_BEFORE. Why: $NOT_UP. nervus' journal (journalctl -u nervus) is left for reading"
     else
       record_down "$KEPT" "$NOW" "not up on $KEPT ($NOT_UP), nor, returned, on $NOW ($WHY)"
       complain "NERVUS IS DOWN: it was not up on $KEPT ($NOT_UP), nor, returned, on $NOW ($WHY). Read its journal: journalctl -u nervus -n 50. Restoring a backup on this machine is docs/install.md, Backups"
@@ -860,7 +860,7 @@ if [ -e "$TREE/.git" ]; then
     || die "this clone has uncommitted changes; install.sh installs only a committed tree. Commit or discard them"
   SOURCE="commit $(git -C "$TREE" rev-parse --short HEAD) of $TREE"
 else
-  [ -f "$TREE/pyproject.toml" ] && [ -d "$TREE/src/nervus" ] || die "$TREE is not nervus's repository"
+  [ -f "$TREE/pyproject.toml" ] && [ -d "$TREE/src/nervus" ] || die "$TREE is not nervus' repository"
   SOURCE="the tree at $TREE (not a git clone)"
 fi
 
@@ -955,16 +955,16 @@ if [ -n "$UPGRADE" ]; then
   ports_of "$NEW_DROPIN" \
     || die "the new release's command line gives no --bind-port or no --ui-port to check nervus on; nothing changed"
   [ -f "$OPT/secrets/tls-root.crt" ] \
-    || die "no $OPT/secrets/tls-root.crt, nervus's root, which nervus is checked against once it starts; nothing changed"
+    || die "no $OPT/secrets/tls-root.crt, nervus' root, which nervus is checked against once it starts; nothing changed"
   read_off_switch "$TREE"
 
   # The database's version (question 6a): never above what the new release knows; copied first,
-  # as nervus's account, where it rises, so that going back can put the copy back.
+  # as nervus' account, where it rises, so that going back can put the copy back.
   DB=$STATE/nervus.db
   DB_NEW=$(schema_of "$TREE")
   [[ $DB_NEW =~ ^[0-9]+$ ]] || die "this tree's src/nervus/database.py gives no SCHEMA_VERSION; nothing changed"
   COPY_DB=
-  DB_NOW=$(database_version) || die "the database, $DB, cannot be read as nervus's account; nothing changed"
+  DB_NOW=$(database_version) || die "the database, $DB, cannot be read as nervus' account; nothing changed"
   if [ -n "$DB_NOW" ]; then
     [ "$DB_NOW" -le "$DB_NEW" ] \
       || die "the database's version, $DB_NOW, is newer than this release knows, $DB_NEW, so it would refuse it; nothing changed"
@@ -1051,9 +1051,9 @@ PY
   "$REL/.venv/bin/python" "$REL/tools/ensure-switches" --owner nervus "$STATE/switches.yaml" \
     || die "the off switch could not be kept or made, as it says above. $UNFINISHED"
   [ -e "$OPT/secrets/nervus_ed25519" ] || runuser -u nervus -- ssh-keygen -q -t ed25519 -N '' -C nervus -f "$OPT/secrets/nervus_ed25519" \
-    || die "nervus's SSH key could not be made, as it says above. $UNFINISHED"
+    || die "nervus' SSH key could not be made, as it says above. $UNFINISHED"
   [ -e "$OPT/secrets/nervus_ca_ed25519" ] || runuser -u nervus -- ssh-keygen -q -t ed25519 -N '' -C nervus-ca -f "$OPT/secrets/nervus_ca_ed25519" \
-    || die "nervus's SSH certificate key could not be made, as it says above. $UNFINISHED"
+    || die "nervus' SSH certificate key could not be made, as it says above. $UNFINISHED"
 
   # The backup first, by the running release, the daily one let finish and held off till the end
   # (question 4a); then the upgrade's first record, without which it does not begin (ADR-0001 s10).
@@ -1077,7 +1077,7 @@ PY
   case $BACKUP in */*) CHECK=${KEPT_AS:+${BACKUP%/*}/$KEPT_AS} ;; *) CHECK=$KEPT_AS ;; esac
   ok "that backup kept until the next upgrade, whatever the daily keeping removes meanwhile${KEPT_AS:+, as $KEPT_AS}"
   "$VENV/bin/nervus-ctl" --unit "$UNIT" upgrade-record begin "$WAS" "$RELEASE" >/dev/null \
-    || die "the upgrade's first record could not be written to nervus's audit log, so it does not begin (ADR-0001 s10). Nothing was stopped: nervus runs on, on $WAS"
+    || die "the upgrade's first record could not be written to nervus' audit log, so it does not begin (ADR-0001 s10). Nothing was stopped: nervus runs on, on $WAS"
 
   # Not up, or anything else on the way: back to the release before, by itself (question 7), with its
   # unit and drop-in. The new release's folder and the journal stay for reading.
@@ -1092,7 +1092,7 @@ PY
       # no second name for it. By the release that was built, the only one sure to know how. Where nervus
       # is down, below, it stays: a restore would start from it.
       "$REL/.venv/bin/nervus-ctl" --unit "$UNIT" upgrade-backup drop "$RELEASE" >/dev/null 2>&1 || true
-      complain "the upgrade did not finish, so nervus went back to $WAS by itself, $AS_BEFORE. Why: $NOT_UP. $REL and nervus's journal (journalctl -u nervus) are left for reading; the next upgrade removes the folder"
+      complain "the upgrade did not finish, so nervus went back to $WAS by itself, $AS_BEFORE. Why: $NOT_UP. $REL and nervus' journal (journalctl -u nervus) are left for reading; the next upgrade removes the folder"
     else
       record_down "$WAS" "$RELEASE" "not up on $RELEASE ($NOT_UP), nor, gone back, on $WAS ($WHY)"
       complain "NERVUS IS DOWN: it was not up on $RELEASE ($NOT_UP), nor, gone back, on $WAS ($WHY). Read its journal: journalctl -u nervus -n 50. The backup made first is $BACKUP; restoring it on this machine is docs/install.md, Backups"
@@ -1172,10 +1172,10 @@ say "  - its libraries fetched from the package index, each file checked against
 say "  - folders $OPT/secrets (0700), $OPT/transfer and $LOGDIR (0750), owned by nervus, which can change nothing else"
 say "  - an empty inventory ($OPT/hosts.yaml) and token file ($OPT/secrets/tokens.yaml, 0600)"
 if [ -n "$RESTORE" ]; then
-  say "  - no new keys: nervus's keys, certificates, database and audit log from the backup"
+  say "  - no new keys: nervus' keys, certificates, database and audit log from the backup"
   say "      $RESTORE (it asks for the recovery key), and nervus started in lockdown"
 else
-  say "  - nervus's SSH key, and its TLS authority and certificate for:"
+  say "  - nervus' SSH key, and its TLS authority and certificate for:"
   say "      $(printf '%s, ' ${NAMES[@]+"${NAMES[@]}"} "$ADDRESS" ${MORE_ADDRESSES[@]+"${MORE_ADDRESSES[@]}"})and this machine's own addresses and hostname"
   say "  - a recovery key, which every backup is locked to; its private half is shown once, at the end"
 fi
@@ -1214,7 +1214,7 @@ ok "the account nervus"
 install -d -m 0700 "$OPT/secrets"
 install -d -m 0750 "$OPT/transfer" "$LOGDIR"
 (umask 077; printf 'tokens: []\n' > "$OPT/secrets/tokens.yaml")
-# nervus's account gets its own and nothing else: the code, and the folder the link to it is in,
+# nervus' account gets its own and nothing else: the code, and the folder the link to it is in,
 # stay root's, so what root runs is only what root installed (ADR-0029 question 12).
 chown -R nervus:nervus "$OPT/secrets" "$OPT/transfer" "$OPT/hosts.yaml" "$LOGDIR"
 ok "folders, an empty inventory and an empty token file"
@@ -1224,16 +1224,16 @@ if [ -z "$RESTORE" ]; then
   # Read as the key's owner reads it, and given a time: root opens nothing by name in a folder
   # another account owns, here as everywhere else in this script. --foreground, since this runs
   # from a terminal, where a plain timeout can be stopped together with what it times.
-  ok "nervus's SSH key: $(runuser -u nervus -- timeout --foreground 10 cut -d' ' -f1,2 "$OPT/secrets/nervus_ed25519.pub" | cut -c1-40)…"
+  ok "nervus' SSH key: $(runuser -u nervus -- timeout --foreground 10 cut -d' ' -f1,2 "$OPT/secrets/nervus_ed25519.pub" | cut -c1-40)…"
   # The authority that signs a certificate for each connection, naming the client
   # and the run in each machine's own log (ADR-0025). Kept as the key above is.
   runuser -u nervus -- ssh-keygen -q -t ed25519 -N '' -C nervus-ca -f "$OPT/secrets/nervus_ca_ed25519"
-  ok "nervus's SSH certificate authority: $(runuser -u nervus -- timeout --foreground 10 cut -d' ' -f1,2 "$OPT/secrets/nervus_ca_ed25519.pub" | cut -c1-40)…"
+  ok "nervus' SSH certificate authority: $(runuser -u nervus -- timeout --foreground 10 cut -d' ' -f1,2 "$OPT/secrets/nervus_ca_ed25519.pub" | cut -c1-40)…"
 
   TLS_NAMES=()
   for n in ${NAMES[@]+"${NAMES[@]}"} "$ADDRESS" ${MORE_ADDRESSES[@]+"${MORE_ADDRESSES[@]}"}; do TLS_NAMES+=(--name "$n"); done
   (cd "$OPT" && runuser -u nervus -- "$VENV/bin/nervus" tls-init --bind-host 0.0.0.0 "${TLS_NAMES[@]}")
-  ok "nervus's TLS authority and certificate"
+  ok "nervus' TLS authority and certificate"
 fi
 
 install -d -m 0755 "$UNIT_DIR/nervus.service.d"
@@ -1305,9 +1305,9 @@ ok "a backup once a day"
 
 SHOWN=$(cd "$OPT" && runuser -u nervus -- "$VENV/bin/nervus" tls-fingerprint)
 ROOT_FP=$(sed -n 's/.*root certificate SHA-256 //p' <<<"$SHOWN")
-# nervus's key as each line it gives to run pins it: a page reaching the person through a browser
+# nervus' key as each line it gives to run pins it: a page reaching the person through a browser
 # nothing has checked could show a line with another key in it, so the person checks the key the
-# page shows above it against this one, read here on nervus's own machine (ADR-0032 question 4).
+# page shows above it against this one, read here on nervus' own machine (ADR-0032 question 4).
 KEY_PIN=$(sed -n 's/.*public key pin //p' <<<"$SHOWN")
 # key_check: what to do with that key, said where the fingerprint is.
 key_check() {
@@ -1325,7 +1325,7 @@ if [ -n "$RESTORE" ]; then
   say "Its root certificate's fingerprint, the backup's, unchanged by the restore:"
   say "  $ROOT_FP"
   say ""
-  say "nervus's key, the backup's too, as the lines its web UI gives you carry it:"
+  say "nervus' key, the backup's too, as the lines its web UI gives you carry it:"
   key_check
   say ""
   say "Clients and machines need nothing changed: the same root, tokens and certificate authority as"
@@ -1347,24 +1347,24 @@ else
   printf '%s\n' "$RECOVERY" | sed 's/^/  /'
   trap - EXIT
   say ""
-  say "Its root certificate's fingerprint (keep it with nervus's key below; on a computer with a copy of"
+  say "Its root certificate's fingerprint (keep it with nervus' key below; on a computer with a copy of"
   say "this repository, tools/nervus-trust compares it):"
   say "  $ROOT_FP"
   say ""
-  say "nervus's key, as the lines its web UI gives you carry it (keep it with the fingerprint above):"
+  say "nervus' key, as the lines its web UI gives you carry it (keep it with the fingerprint above):"
   key_check
   say ""
   say "Next, from docs/install.md and docs/clients.md:"
   say "  1. Sign in to the web UI with this link (it works once, within 5 minutes; nervus-ctl signin makes another):"
   "$VENV/bin/nervus-ctl" --unit "$UNIT" signin | sed 's/^/     /'
-  say "  2. On its setup page, the first it shows, choose nervus's tier (docs/install.md step 3)."
+  say "  2. On its setup page, the first it shows, choose nervus' tier (docs/install.md step 3)."
   say "  3. On its Machines page, add each machine nervus will reach (docs/install.md step 3), and on"
   say "     its Clients page, issue a token for each client."
   say "  4. On each computer a client runs on, run the line the Clients page gives you when you issue"
   say "     the client's token, once you have checked that the key it shows above the line is the one"
-  say "     printed above. On a computer with a copy of this repository, this saves nervus's root instead:"
+  say "     printed above. On a computer with a copy of this repository, this saves nervus' root instead:"
   say "       tools/nervus-trust https://$URL_HOST:8000/mcp --expect '$ROOT_FP'"
 fi
 say ""
-say "Never give nervus full access to this machine (it refuses): an agent could then read nervus's"
+say "Never give nervus full access to this machine (it refuses): an agent could then read nervus'"
 say "own key and tokens through nervus (docs/install.md, Where nervus may run)."

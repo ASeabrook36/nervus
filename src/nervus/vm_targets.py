@@ -1,4 +1,4 @@
-"""A VM as a target of nervus's tools, named by its id (ADR-0022 step 3).
+"""A VM as a target of nervus' tools, named by its id (ADR-0022 step 3).
 
 - **Enrolled on first use** (decision 2a): the first call that names a VM
   not yet enrolled enrolls it through its guest agent (enroller.py), then
@@ -9,7 +9,7 @@
     fails saying so;
   - its address moved (SSH does not answer there): the addresses its guest
     agent reports now are tried with the same pinned keys; one call, no person;
-  - its key differs, nervus's key is refused, or no address answers with the
+  - its key differs, nervus' key is refused, or no address answers with the
     pinned keys: it is enrolled afresh through its guest agent, and the call
     says what changed.
 - **One enrollment at a time per VM**: two first calls at once do not both
@@ -114,7 +114,7 @@ class VMTargets:
         elif new.address != row.address:
             note = f"VM {row.vmid} moved from {row.address} to {new.address}; enrolled again"
         else:
-            note = f"VM {row.vmid} enrolled again: nervus's access to it was repaired"
+            note = f"VM {row.vmid} enrolled again: nervus' access to it was repaired"
         return new, note
 
     async def listing(self) -> list[dict]:

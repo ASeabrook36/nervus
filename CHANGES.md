@@ -4,8 +4,42 @@ What each release of nervus changes, for someone running it. One section per rel
 first. A release is one export of the preview; its number is `version` in `pyproject.toml`, which
 `nervus-ctl status` and the web UI show. Each section's first line is the day its release was
 exported; until then it says "Not yet exported.", and what is still being built. Then come three
-heads: what you will see, what each client must do, and what the upgrade does on nervus's
+heads: what you will see, what each client must do, and what the upgrade does on nervus'
 machine. An ADR named beside a change is the decision record behind it, in `decisions/`.
+
+## 0.5.0
+
+Exported 2026-11-28.
+
+**What you will see:**
+
+- **A new look for the web UI** (ADR-0033 questions 6 and 8): dark, with "nervus" and its release at
+  the top left and the pages as tabs beside it: Overview, Audit log, Clients, Machines, Backups and
+  Setup. Each tab is still its own page at its own address. Every text colour keeps a contrast of
+  4.5:1 against its background, and nothing is loaded from elsewhere.
+- **An Overview, the page you land on** (question 7): the machines nervus reaches, its client tokens
+  and how many are switched off, today's calls and refusals, and the last backup, each read when the
+  page opens; and lockdown, said plainly when it is on.
+- **Sign in with a passkey** (questions 2 to 5): once signed in by a link, open **Passkeys** at the
+  top of any page and make one; from then on, the signed-out page's **Sign in with a passkey** signs
+  you in with one touch, for 12 hours, as a link does. Several may be kept, each named, with when it
+  was last used, and Remove, which asks once more. The link stays, and is the way back in. Passkeys
+  are offered only where `--ui-url` names nervus by a DNS name over HTTPS, and need a browser that
+  trusts nervus' root (below). Every refused passkey sign-in is in the audit log with its reason.
+- **The page carries one script**, nervus' own, for the passkey button (question 3). The page's
+  security policy allows that one file at nervus' own address, and the tag that loads it carries its
+  fingerprint. Every page works as before with scripts turned off.
+- **`tools/nervus-trust` and the laptop's line print the command that has your browsers trust
+  nervus' root**, and the command that undoes it (question 1). They run neither. On a Mac it trusts
+  the root for websites alone, in your login keychain.
+- nervus' messages and pages write "nervus'" for the possessive throughout.
+
+**What each client must do:** nothing. To sign in with a passkey, each computer you sign in from
+runs, once, the browser command `tools/nervus-trust` or the laptop's line prints.
+
+**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's folder. Two tables are
+added to nervus' database, for passkeys and their challenges, whose version stays 1, so going back
+still starts; the release before offers no passkey, and its link works as ever.
 
 ## 0.4.0
 
@@ -20,12 +54,12 @@ Exported 2026-11-25.
   upgrades a nervus installed from an earlier release. A clone still works, as before.
 - **The installer asks which address and names your clients will use** (question 3), listing the
   machine's own, when `--address` is not given; `--address` and `--name` still skip the question. It
-  ends by printing nervus's key, as `sha256//…`, which the Machines and Clients pages show above each
+  ends by printing nervus' key, as `sha256//…`, which the Machines and Clients pages show above each
   line they give, for you to check there.
 - **A client's computer is set up by one line from the Clients page** (questions 4, 5, 6 and 11):
   issuing a token asks which client it is for (Claude Code, Codex, or another by name), then shows
-  nervus's key and two lines, one for macOS and Linux and one for Windows PowerShell, to run on the
-  computer the client runs on, as yourself. The line saves nervus's root where `tools/nervus-trust`
+  nervus' key and two lines, one for macOS and Linux and one for Windows PowerShell, to run on the
+  computer the client runs on, as yourself. The line saves nervus' root where `tools/nervus-trust`
   saves it, puts a small helper there, fetches the token once by a one-time code that works for 15
   minutes, keeps it where only you can read it (the macOS keychain, a file only you can read on Linux,
   a file Windows encrypts for your account), and prints the commands that tell your client to use
@@ -44,7 +78,7 @@ Exported 2026-11-25.
 address, root and token. A new client is set up by the line.
 
 **What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's folder, which the
-release page's upgrade line downloads and checks. One table is added to nervus's database, for the
+release page's upgrade line downloads and checks. One table is added to nervus' database, for the
 one-time codes, whose version stays 1, so going back still starts; a token whose line was never used
 lets no one in on the release before, as on this one.
 
@@ -55,7 +89,7 @@ Exported 2026-11-20.
 **What you will see:**
 
 - **A client can be read-only on a machine other clients change** (ADR-0031). A machine added at
-  standard or full now gets two accounts of nervus's: the read-write one, `nervusagent`, at the
+  standard or full now gets two accounts of nervus': the read-write one, `nervusagent`, at the
   level you chose, and a read-only one, `nervusagent-readonly`, which the machine's kernel keeps
   read-only, as a read-only machine's account is. At read-only, the read-only account alone. The
   Machines page fills in both names and lets you give others, asking first, since an account that
@@ -74,12 +108,12 @@ Exported 2026-11-20.
 - **A machine described by hand can be given a read-only account** from the Machines page, by two
   lines run on it as root; nothing else there changes.
 - **An add that nervus refuses, or that stops part way, leaves the machine as it was** (ADR-0031
-  question 12): every account's SSH keys and sudo file, nervus's read-only shell and its copy of
+  question 12): every account's SSH keys and sudo file, nervus' read-only shell and its copy of
   bubblewrap are put back, and the accounts it made are deleted. So a failed attempt to change a
   machine's level leaves nervus the access it had. The packages it installed stay.
 - **Removing a machine deletes only the accounts nervus made there** (questions 9 and 13), those of
   names the machine had before included. An account that was there before nervus keeps itself, its
-  home and its own keys, and loses only nervus's line and sudo file; so does `agent` on a machine
+  home and its own keys, and loses only nervus' line and sudo file; so does `agent` on a machine
   added before this release.
 - **The names the page gives are never root or one of the machine's system accounts**: none below
   `UID_MIN`, nor above `UID_MAX` up to 65535, `nobody` among them.
@@ -91,8 +125,8 @@ Exported 2026-11-20.
 **What each client must do:** nothing. A token issued before keeps reaching what it reached, as
 before; a token read-only somewhere is a new token, issued in the web UI.
 
-**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's copy on nervus's
-machine, as `docs/install.md`, "Upgrading", says. Three tables are added to nervus's database, whose
+**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's copy on nervus'
+machine, as `docs/install.md`, "Upgrading", says. Three tables are added to nervus' database, whose
 version stays 1, so going back still starts: a release before this one refuses a token read-only
 anywhere as unknown, rather than read it as read-write everywhere. Machines added before keep their
 one account, `agent`, until you add them again; a read-only assignment there is refused until then.
@@ -114,7 +148,7 @@ Exported 2026-11-19.
 
 **What each client must do:** nothing.
 
-**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's copy on nervus's
+**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's copy on nervus'
 machine, as `docs/install.md`, "Upgrading", says.
 
 ## 0.2.1
@@ -141,7 +175,7 @@ Exported 2026-11-16.
 - The audit page's Host column and filter find a call made to a VM by its id, as `vmid 104`, and
   with it a machine's enrollment and what you did to that machine in the web UI (ADR-0013).
 - Going back after an upgrade that did not come up checks nervus on the ports of the release it
-  returns to, so a release that moved nervus's ports cannot have a good one called down (ADR-0029).
+  returns to, so a release that moved nervus' ports cannot have a good one called down (ADR-0029).
 - With a Proxmox host: `tools/proxmox-template` gives the VMs cloned from its template the host's
   own processor model, on which newer programs run; and the `proxmox` tool tells every client what
   a clone takes from its template (ADR-0017).
@@ -149,7 +183,7 @@ Exported 2026-11-16.
 **What each client must do:** nothing in its configuration. A session that was open across the
 upgrade works as before; restart it to be shown the `proxmox` tool's new description.
 
-**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's copy on nervus's
+**What the upgrade does:** `sudo ./install.sh --upgrade`, from this release's copy on nervus'
 machine, as `docs/install.md`, "Upgrading", says. It builds this release with its libraries from
 `requirements.lock`, which needs the package index, as an install does; keeps the backup it makes
 until the next upgrade; and leaves your address, keys, tokens and data as they are. A VM template
@@ -164,7 +198,7 @@ Exported 2026-11-15.
 
 - Uploads: a file sent from a client's own computer into a machine or a VM, checked by SHA-256
   (ADR-0020).
-- HTTPS that Claude Code and Codex trust: each client machine saves nervus's root once, with
+- HTTPS that Claude Code and Codex trust: each client machine saves nervus' root once, with
   `tools/nervus-trust`, after comparing one fingerprint (ADR-0021).
 - VMs used by their id in any tool, enrolled by nervus on the first call (ADR-0022).
 - The installer, `install.sh`, which installs nervus with one command on its machine (ADR-0023).
@@ -182,7 +216,7 @@ Exported 2026-11-15.
   the new release does not come up: `docs/install.md`, "Upgrading" (ADR-0029).
 
 **What each client must do:** 0.2.0 is installed afresh, so connect each client anew, from
-`docs/clients.md`: a new token from the web UI, and nervus's root saved once on each client
+`docs/clients.md`: a new token from the web UI, and nervus' root saved once on each client
 machine.
 
 **What the upgrade does:** 0.1.0 had no installer, so there is nothing to upgrade from: install
@@ -197,7 +231,7 @@ Exported 2026-10-17.
 (ADR-0016); and VMs made from a template on Proxmox (ADR-0017).
 
 **What each client must do:** connect from `docs/clients.md`, over plain HTTP on a network you
-control, since most clients did not yet trust nervus's own certificate.
+control, since most clients did not yet trust nervus' own certificate.
 
 **What the upgrade does:** nothing: it was the first release, installed by hand from
 `docs/install.md`.

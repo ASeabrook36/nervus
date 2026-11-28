@@ -92,7 +92,7 @@ used by their id, enrolled by nervus on the first call (ADR-0022), machines adde
 by an admin login given once, or with one line run on them, at the level their owner chooses:
 read-only, standard or full (ADR-0024, ADR-0026), a client read-only on a machine other clients may change, chosen
 for each machine as its token is issued (ADR-0031), nervus installed by one line from a release, checked by its SHA-256, with
-nothing cloned (ADR-0032), each client's computer, macOS or Linux, set up by one line from nervus's web UI, which saves the
+nothing cloned (ADR-0032), each client's computer, macOS or Linux, set up by one line from nervus' web UI, which saves the
 root Claude Code and Codex trust nervus by (ADR-0021) and fetches the client's token by a one-time code, the token never shown and
 kept where only you can read it (ADR-0032), and upgrading to a newer release with one line, which keeps everything of yours and goes
 back by itself if the new release does not come up (ADR-0029; shown by tests and on throwaway machines).
@@ -104,7 +104,7 @@ back by itself if the new release does not come up (ADR-0029; shown by tests and
 - **No container image.** One line installs it on a Linux machine; the rest happens in its web UI:
   `docs/install.md`. So nervus itself does not yet run on a Mac or on Windows, except in a Linux VM
   (below); the clients on them do.
-- **Cursor is not yet tested** over HTTPS with nervus's root, and the connector that would remove
+- **Cursor is not yet tested** over HTTPS with nervus' root, and the connector that would remove
   even the one-file step for every client is later work (ADR-0008).
 - **The machines nervus reaches must be Linux.** A Mac is not covered yet. Read-only is tried on
   Debian 13, Ubuntu 24.04 and Ubuntu 26.04, not yet on Ubuntu's other releases.
@@ -122,14 +122,14 @@ and every call is in the audit log. It does not defend against:
 - **A client with full access to the machine underneath nervus:** if nervus runs there as a VM or
   container, that client can stop nervus and rewrite its audit log. nervus refuses full access to
   its own machine, but cannot tell which machine hosts it, so the Machines page asks you.
-- **Someone at an unlocked computer where a client runs, or where you are signed in to nervus's web
+- **Someone at an unlocked computer where a client runs, or where you are signed in to nervus' web
   UI.**
 - **What you ask for:** an agent with full access to a machine can do anything you could there,
   destroying it included. nervus records it; it does not prevent it.
 - **A machine attacking its own data.**
-- **Losing the recovery key, or giving it away.** nervus's backups hold its keys, locked to a
+- **Losing the recovery key, or giving it away.** nervus' backups hold its keys, locked to a
   recovery key only you hold: whoever has that key and a backup can open every secret nervus has, and
-  without it no backup can be opened, nervus's own included.
+  without it no backup can be opened, nervus' own included.
 - **A compromised nervus, by restoring it.** A backup brings back the same keys, and so whatever an
   attacker took with them; recovering from that is new keys, and every machine and client enrolled
   again.
@@ -140,7 +140,7 @@ and every call is in the audit log. It does not defend against:
 **What keeps the record of which client did what.** nervus writes each call to its audit log
 before anything reaches a machine, so a command cannot remove the record of itself, an attempt to
 tamper with logs included. No client can read or write that log, and no client is given root on
-nervus's own machine. This holds with nothing set up anywhere else. A copy of the log elsewhere
+nervus' own machine. This holds with nothing set up anywhere else. A copy of the log elsewhere
 guards against whoever runs nervus, not against clients; and a copy on a machine a client has full
 access to is not a copy. Each machine's own log also names the client behind every login, written by
 the machine itself, but a client with full access there can edit it afterwards.
@@ -150,7 +150,7 @@ nervus; to reach it from outside, use an overlay network such as Tailscale or Wi
 on every page of its web UI when it listens on an address that looks public, but it cannot see a
 forwarded port.
 
-nervus's setup page says the same, before you choose where it runs (its tier: `docs/install.md`,
+nervus' setup page says the same, before you choose where it runs (its tier: `docs/install.md`,
 "Where nervus may run").
 
 ## What an agent can do to you
@@ -162,11 +162,11 @@ since a filter is easy to talk around (ADR-0001 s5, ADR-0007 decision 1). What b
 where the agent's token reaches, and at what level: the machine's own level, and, where clients may
 change the machine, whether you made the token read-only or read-write there (ADR-0031):
 
-- On a **read-only** machine, or one its token is read-only on, it can read whatever nervus's account there can read, and run
-  programs, but the machine's own kernel refuses any change outside nervus's folder `~/.nervus`,
+- On a **read-only** machine, or one its token is read-only on, it can read whatever nervus' account there can read, and run
+  programs, but the machine's own kernel refuses any change outside nervus' folder `~/.nervus`,
   whatever nervus is told. Read-only stops changes, not reading: what that account can read, the
   agent can send anywhere the machine can reach.
-- On a **standard** machine, read-write, it can change what nervus's account owns there, and
+- On a **standard** machine, read-write, it can change what nervus' account owns there, and
   nothing that needs root.
 - On a **full** machine, read-write, it can do anything you could as root, wiping the machine included.
 - Machines its token does not name are out of its reach.
@@ -205,12 +205,12 @@ flowchart LR
 
 1. Install it: **`docs/install.md`**. If you hand it to your own AI agent, it is written to be
    followed step by step, with a check after each.
-2. Connect your clients: issue each a token on nervus's Clients page, and run the line it gives on
+2. Connect your clients: issue each a token on nervus' Clients page, and run the line it gives on
    the computer the client runs on, macOS or Linux, or Windows, not yet tried (above): **`docs/clients.md`**.
 3. To use nervus from Claude Code while working in this repository, copy `.mcp.json.example` to
-   `.mcp.json` and put nervus's name in it. It reads the token from the environment variable
+   `.mcp.json` and put nervus' name in it. It reads the token from the environment variable
    `NERVUS_CLAUDE_CODE`, and Claude Code trusts nervus once `NODE_EXTRA_CA_CERTS` names its root
-   (`docs/clients.md`, "Trust nervus's certificate"). A client set up by the line needs none of this:
+   (`docs/clients.md`, "Trust nervus' certificate"). A client set up by the line needs none of this:
    it has nervus in every project.
 
 ## Reading this repository

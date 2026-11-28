@@ -15,7 +15,7 @@ What it holds to:
   never deleted. The installation's own drop-ins are kept: the backup's are
   saved beside what was replaced, for the person to compare.
 - Each piece goes where this installation's unit puts its role, owned by
-  nervus's account, with the mode the backup recorded.
+  nervus' account, with the mode the backup recorded.
 - An audit log that already begins with the backup's is kept, since it holds
   everything the backup's does and more; otherwise the backup's is put in
   place and the other kept with what was replaced.
@@ -154,7 +154,7 @@ def destinations(opened: "Opened", service: Service) -> dict[str, Path]:
         if path is None:
             raise BackupRefused(f"the backup names a piece this installation has no place for: {role!r}")
         if role == "proxmox_ca" and not _beside(path, service.proxmox):
-            raise BackupRefused(f"the Proxmox settings name their CA outside nervus's secrets folder ({path}); "
+            raise BackupRefused(f"the Proxmox settings name their CA outside nervus' secrets folder ({path}); "
                                 "restore writes it only beside them: name it there, then restore again")
         plan[role] = path
     return plan
@@ -162,8 +162,8 @@ def destinations(opened: "Opened", service: Service) -> dict[str, Path]:
 
 def _beside(path: Path, settings: Path | None) -> bool:
     """Whether `path` is a file directly beside `settings`, judged by name alone.
-    The Proxmox settings are nervus's account's to edit, so the CA place they name
-    is honoured only in nervus's own secrets folder, never anywhere root reads
+    The Proxmox settings are nervus' account's to edit, so the CA place they name
+    is honoured only in nervus' own secrets folder, never anywhere root reads
     (ADR-0027, amendment 2026-11-13). By name, not resolved: a symlink there is
     replaced by the rename that puts the file in place, never written through."""
     if settings is None:
@@ -276,7 +276,7 @@ class Opened:
     log_sha256: str = ""
     staged_log: Path | None = None
     # (device, inode) of the staged copy as restore made it: its name alone is not proof,
-    # in a folder nervus's account can change (procedure 058).
+    # in a folder nervus' account can change (procedure 058).
     staged_id: tuple[int, int] | None = None
 
     @property
@@ -510,12 +510,12 @@ def place(opened: Opened, service: Service, owner: tuple[int, int] | None, now: 
     """Question 5's steps 3 and 4, and the switch of step 5: move what each
     piece replaces aside, then put each piece where this installation's unit
     puts its role. nervus must be stopped first; `opened` must have its audit
-    log staged. `owner` is (uid, gid) of nervus's account, or None to leave
+    log staged. `owner` is (uid, gid) of nervus' account, or None to leave
     files as the caller's.
 
     Everything that can be refused is refused first, before anything is moved
     (BackupRefused: nothing was replaced). From then on each folder is used
-    through the handle opened here, never again by its path: nervus's account
+    through the handle opened here, never again by its path: nervus' account
     owns those folders, and a name in them proves nothing (ADR-0027, amendment
     2026-11-13)."""
     now = time.time() if now is None else now
@@ -593,7 +593,7 @@ def place(opened: Opened, service: Service, owner: tuple[int, int] | None, now: 
 
 # --- folders another account can change --------------------------------------------------------
 #
-# restore runs as root and writes into folders nervus's own account owns: its secrets, its
+# restore runs as root and writes into folders nervus' own account owns: its secrets, its
 # state, its log's folder. Inside such a folder that account can make any name a link, and
 # can swap one name for another while restore waits or runs. So restore reaches each folder
 # without following a link that an account other than root could have put there, and then
@@ -694,7 +694,7 @@ def check_places(opened: Opened, service: Service) -> None:
 
 def _open_staged(opened: Opened, dir_fd: int) -> int:
     """A handle on the audit log staged for this restore, if the file at its name is
-    still the one restore made. It was staged in the log's folder, which nervus's
+    still the one restore made. It was staged in the log's folder, which nervus'
     account can change, before the operator confirmed and while nervus still ran:
     a link swapped in there would carry root's chmod and chown to whatever it
     names. Raises BackupRefused."""
@@ -720,7 +720,7 @@ def _kept_folder(parent: Path, now: float) -> tuple[Path, int, int]:
     """The dated folder that keeps what a restore replaces, beside the database, and
     its `pieces` folder: (its path, a handle on it, a handle on `pieces`).
 
-    nervus's account owns the folder it is made in, so it could plant a link at any
+    nervus' account owns the folder it is made in, so it could plant a link at any
     name it can guess, or swap the new folder for one while the restore runs. The
     name ends in random characters and is made exclusively; the folder is opened at
     once without following a link and must be root's own, 0700, as made; and
@@ -825,7 +825,7 @@ def _write_in(dir_fd: int, name: str, data: bytes, mode: int, owner: tuple[int, 
         raise
 
 
-# Run as nervus's account once the database is in place (question 5 step 5).
+# Run as nervus' account once the database is in place (question 5 step 5).
 CLEAR_SHORT_LIVED = """
 DELETE FROM session;
 DELETE FROM signin_link;

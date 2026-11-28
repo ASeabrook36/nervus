@@ -9,7 +9,7 @@ from pathlib import Path
 
 import asyncssh
 
-# Read and written this much at a time between nervus's file and the machine's. asyncssh splits
+# Read and written this much at a time between nervus' file and the machine's. asyncssh splits
 # each into parallel requests of its own, so a transfer keeps many in flight.
 _CHUNK = 8 * 1024 * 1024
 
@@ -22,7 +22,7 @@ class TransferPathError(Exception):
 def resolve_transfer_path(transfer_dir: Path, local_path: str) -> Path:
     """Resolve `local_path` inside `transfer_dir`, refusing anything outside.
 
-    Without this, `put` took an arbitrary path on nervus's own filesystem and
+    Without this, `put` took an arbitrary path on nervus' own filesystem and
     sent that file to a target host -- which made the fleet private key and
     the token file exfiltrable by any authenticated client, directly against
     ADR-0001 section 2's "No agent ever holds an SSH key". `get` was the
@@ -81,7 +81,7 @@ def open_in_transfer_dir(transfer_dir: Path, path: Path, flags: int, mode: int =
     directory: seen on the Mac with each of the four (procedure 056, C4). So this opens the transfer
     directory, then each step below it in turn, each relative to the one before and none following
     a symbolic link. A link swapped in anywhere below the transfer directory is refused, not
-    followed. Only a process running as nervus can swap one in, and such a process holds nervus's
+    followed. Only a process running as nervus can swap one in, and such a process holds nervus'
     keys already (ADR-0007 decisions 2 and 9), so this is defence in depth.
 
     The file must be a regular one, opened without waiting (O_NONBLOCK) so that a named pipe at the
@@ -116,10 +116,10 @@ async def put_file(
     *,
     transfer_dir: Path,
 ) -> None:
-    """Copy a file from nervus's transfer directory to the target over SFTP, so the destination
+    """Copy a file from nervus' transfer directory to the target over SFTP, so the destination
     holds either the old file or the whole new one, never part of one (ADR-0020 decision I):
     written under a temporary name beside it, then renamed over it. A copy that fails leaves the
-    temporary file removed. nervus's file is opened by open_in_transfer_dir, following no link."""
+    temporary file removed. nervus' file is opened by open_in_transfer_dir, following no link."""
     temporary = posixpath.join(posixpath.dirname(remote_path), f".nervus-put-{secrets.token_hex(8)}.part")
     with os.fdopen(open_in_transfer_dir(transfer_dir, Path(local_path), os.O_RDONLY), "rb") as source:
         async with conn.start_sftp_client() as sftp:
@@ -143,9 +143,9 @@ async def get_file(
     *,
     transfer_dir: Path,
 ) -> None:
-    """Copy a file from the target to nervus's transfer directory over SFTP. The machine's file is
-    opened and checked first, so one that is not a regular file leaves nervus's untouched; a link
-    there is the machine's own to follow, so its file's bytes arrive, never a link. nervus's file is
+    """Copy a file from the target to nervus' transfer directory over SFTP. The machine's file is
+    opened and checked first, so one that is not a regular file leaves nervus' untouched; a link
+    there is the machine's own to follow, so its file's bytes arrive, never a link. nervus' file is
     opened by open_in_transfer_dir, following no link."""
     async with conn.start_sftp_client() as sftp:
         async with sftp.open(remote_path, "rb") as source:

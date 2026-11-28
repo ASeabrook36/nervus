@@ -102,7 +102,7 @@ async def test_the_off_switch_and_its_refusal_apply_to_issued_tokens(db, tmp_pat
 
 
 def test_a_token_issued_to_a_running_nervus_works_on_its_next_call(tmp_path):
-    """End to end, with no restart and no file of nervus's edited: issued into
+    """End to end, with no restart and no file of nervus' edited: issued into
     the database a running nervus uses, accepted at once; revoked, refused at
     once. Its calls are recorded as unconfined."""
     from test_main import INIT, MCP_HEADERS, _jsonrpc, _Nervus, _post

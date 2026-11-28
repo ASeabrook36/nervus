@@ -55,7 +55,7 @@ class NotChosen(ValueError):
     before anything is sent: it is a fault in nervus, never the client's."""
 
 
-# ADR-0031 ("Settled already"): nervus's scratch folder is its account's alone,
+# ADR-0031 ("Settled already"): nervus' scratch folder is its account's alone,
 # at every level, whenever nervus uses it. On a machine whose homes are open to
 # other accounts, a read-only account among them, `mkdir -p` alone left it
 # `775` (procedure 068). A folder that cannot be made so stops the call, as a
@@ -66,7 +66,7 @@ PRIVATE_FOLDER_FAILED = 96
 def private_folder(path: str) -> str:
     """The line that makes `path`, under ~/.nervus, and makes ~/.nervus its
     account's alone: the umask only for the folders, never for the client's
-    own command. `path` is nervus's own, never a client's words."""
+    own command. `path` is nervus' own, never a client's words."""
     said = shlex.quote("nervus: cannot make ~/.nervus this account's alone, so nothing ran")
     return (f"(umask 077 && mkdir -p {path}) && chmod 700 \"$HOME/.nervus\" "
             f"|| {{ echo {said} >&2; exit {PRIVATE_FOLDER_FAILED}; }}\n")
@@ -152,15 +152,15 @@ def bound_output(output: str, limit: int = TRUNCATE_BYTES) -> tuple[str, int, bo
 
 
 def _read_key(key: str | Path | asyncssh.SSHKey) -> asyncssh.SSHKey:
-    """nervus's key, read by nervus. Given the key's name, the SSH library opens it
+    """nervus' key, read by nervus. Given the key's name, the SSH library opens it
     itself, in a thread of its own, and waits there for ever on a pipe put at
     the name: that call never ends, and each one keeps a thread (nervus.plainfile)."""
     return asyncssh.import_private_key(plainfile.read_bytes(key)) if isinstance(key, (str, Path)) else key
 
 
 def public_words(key_path: str | Path) -> str | None:
-    """nervus's own public key as "type base64", the words a line holds where a
-    machine was given nervus's key itself, by hand or enrolled before ADR-0025;
+    """nervus' own public key as "type base64", the words a line holds where a
+    machine was given nervus' key itself, by hand or enrolled before ADR-0025;
     None where the key cannot be read."""
     try:
         return " ".join(_read_key(key_path).export_public_key().decode().split()[:2])
@@ -201,18 +201,18 @@ async def connect(
     it) and offer every key in the agent named by SSH_AUTH_SOCK or the config's
     IdentityAgent. Neither may shape a nervus connection; only the arguments do.
 
-    Made for a client's call (certs.acting_for), with nervus's CA as
+    Made for a client's call (certs.acting_for), with nervus' CA as
     `authority`, the key is offered first with a certificate naming the call,
     then plain, for a machine not yet moved to the CA (ADR-0025 question 1a).
     Either way the call notes the local port, which the machine's journal
     line carries too (decision 3).
 
-    A machine whose clock is further from nervus's than the certificate's
+    A machine whose clock is further from nervus' than the certificate's
     window refuses it as it would a wrong key, and asyncssh says only
     "Permission denied". When a certificate was offered, the refusal says
     that a clock is one cause (procedure 042, finding 1).
 
-    `machine` is the name of the machine this connection is for, as nervus's
+    `machine` is the name of the machine this connection is for, as nervus'
     inventory names it (a VM used by its id: `vmid <id>`). Where an account was
     chosen for the call, it must be the machine it was chosen on (procedure 068,
     section 12).
@@ -236,7 +236,7 @@ async def connect(
         # Question 1a: a certificate naming the read-only account and carrying the
         # read-only shell, and no plain key, which a line could admit without one.
         if authority is None:
-            raise NotChosen(f"a read-only call to {route.host} needs nervus's certificate authority, which this "
+            raise NotChosen(f"a read-only call to {route.host} needs nervus' certificate authority, which this "
                             f"nervus has not got; nothing was sent")
         keys = [_certified(k, authority.sign(k, username, caller, force_command=certs.READONLY_SHELL)) for k in keys]
     elif signed:
@@ -260,7 +260,7 @@ async def connect(
             raise
         raise asyncssh.PermissionDenied(
             f"{exc.reason}. nervus offered a certificate valid {certs.WINDOW_SECONDS // 60} minutes either side "
-            f"of its own clock; one cause is a clock on {address} further than that from nervus's") from exc
+            f"of its own clock; one cause is a clock on {address} further than that from nervus'") from exc
     if caller is not None:
         sockname = conn.get_extra_info("sockname")
         if sockname:

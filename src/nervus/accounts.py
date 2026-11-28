@@ -1,7 +1,7 @@
 """Which account on a machine a connection logs in to (ADR-0031): chosen here,
 in one place, and nowhere else.
 
-A machine that clients may change has two accounts of nervus's: the read-write
+A machine that clients may change has two accounts of nervus': the read-write
 one, at the level its owner chose, and the read-only one, which the machine
 keeps read-only by the sandbox its kernel enforces. nervus chooses between them
 from the client's assignment on that machine; the client has no say, and the
@@ -60,7 +60,7 @@ class NoReadOnlyAccount(ValueError):
         because = f" ({why})" if why else ""
         super().__init__(
             f"{host} has no read-only account{because}, and this token is read-only there, so nothing ran. "
-            f"Its owner adds one from nervus's Machines page: by adding the machine again, or, for a machine "
+            f"Its owner adds one from nervus' Machines page: by adding the machine again, or, for a machine "
             f"described by hand, with the line shown beside it.")
         self.host = host
 
@@ -74,7 +74,7 @@ def read_only_put(host: str) -> str:
 
 def read_only_vms(host: str) -> str:
     return (f"this token is read-only on {host}, the Proxmox host, so it may not use the Proxmox API or a VM by "
-            f"its id: the API has one credential of nervus's for every client, with no look-only half, and a "
+            f"its id: the API has one credential of nervus' for every client, with no look-only half, and a "
             f"VM nervus enrolls has one account, with sudo (ADR-0031); nothing was sent")
 
 def choose(token: Token | None, host: Host) -> Route:
@@ -114,7 +114,7 @@ def vm_name(vmid: int) -> str:
 
 
 def vm_route(vmid: int) -> Route:
-    """A VM used by its id: `agent`, with sudo, as nervus's enrollment made it."""
+    """A VM used by its id: `agent`, with sudo, as nervus' enrollment made it."""
     return Route(vm_name(vmid), LEGACY, False, "full")
 
 
@@ -135,7 +135,7 @@ class MachineAccount:
     groups: tuple[str, ...]    # the read-only account's groups, as nervus saw them
     why_none: str | None       # why there is no read-only account, in words
     checked_at: float
-    # ADR-0031 questions 9 and 13: the accounts nervus's script made on this machine, as it said, those of
+    # ADR-0031 questions 9 and 13: the accounts nervus' script made on this machine, as it said, those of
     # names the machine had before included, and the machine id it said them on. Removing the machine
     # deletes those alone; every other account keeps itself and its home.
     made: tuple[str, ...] = ()

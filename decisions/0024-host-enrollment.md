@@ -44,8 +44,8 @@ enforced by the target) and idea 4 (pre-filling from an SSH config; its keys nev
 
 ### What giving nervus a machine means today
 
-`docs/install.md` step 3, by hand, as root on the machine: an account `agent` with nervus's key and
-passwordless `sudo`, then its host keys copied into nervus's `known_hosts`, the machine added to
+`docs/install.md` step 3, by hand, as root on the machine: an account `agent` with nervus' key and
+passwordless `sudo`, then its host keys copied into nervus' `known_hosts`, the machine added to
 `hosts.yaml`, and nervus restarted. Every machine gets full access, root by `sudo`. The procedure 035
 trial took about ten commands and one restart, and showed that a minimal machine may lack `sudo`
 altogether.
@@ -92,7 +92,7 @@ network from there. The docs must say exactly that.
 - **nervus → the machine, SSH:** nervus must pin the machine's host keys, read off the machine,
   never trusted from the network (ADR-0001 s4, as ADR-0022 3a does through the guest agent).
 - **The machine → nervus, HTTPS, during enrollment:** the command fetches what it needs from
-  nervus, so the machine must check it is talking to nervus. `curl --pinnedpubkey` checks nervus's
+  nervus, so the machine must check it is talking to nervus. `curl --pinnedpubkey` checks nervus'
   public key against a hash written into the command; the machine needs no root file.
 
 ## Questions
@@ -101,7 +101,7 @@ network from there. The docs must say exactly that.
 
 | | **read-only** | **standard** | **full** |
 |---|---|---|---|
-| account `agent`, nervus's key only | yes | yes | yes |
+| account `agent`, nervus' key only | yes | yes | yes |
 | `sudo` | no | no | passwordless (today's level) |
 | change the machine's files | no: only `~/.nervus`, enforced by the kernel (`bwrap`) | only what `agent` owns | anything |
 | `exec`, `exec_bg`, `job` | yes | yes | yes |
@@ -126,13 +126,13 @@ does not run where friends need it, c is the fallback, and the default becomes s
   then shows two lines to run as root on the machine:**
 
   ```
-  curl -fsSk --pinnedpubkey 'sha256//<nervus's key hash>' -o nervus-enroll.sh 'https://<nervus>:8000/enroll/<one-time code>'
+  curl -fsSk --pinnedpubkey 'sha256//<nervus' key hash>' -o nervus-enroll.sh 'https://<nervus>:8000/enroll/<one-time code>'
   less nervus-enroll.sh && sh nervus-enroll.sh
   ```
 
-  The first fetches the script, checked against nervus's own key. The second shows it, then runs it.
-  (`-k` added at step 3: without it curl also checks nervus's certificate against the machine's own
-  trusted authorities, which do not know nervus's private one, and refuses it. With `-k` the pin is
+  The first fetches the script, checked against nervus' own key. The second shows it, then runs it.
+  (`-k` added at step 3: without it curl also checks nervus' certificate against the machine's own
+  trusted authorities, which do not know nervus' private one, and refuses it. With `-k` the pin is
   still checked, and a wrong pin is refused; shown with real curl in the route's tests.)
   The script makes the account and its restrictions for the level, then sends the machine's host keys
   and its machine id back to nervus with the same code. nervus pins the keys, checks over SSH
@@ -173,7 +173,7 @@ chooses something stable once. If it moves, the page lets them change it; the pi
 ### 5. Changing the level, or removing a machine
 
 - **a. The level changes only when the person at the machine runs a new enrollment command for it.**
-  Removing it in the UI forgets the machine and shows the commands that take nervus's account and
+  Removing it in the UI forgets the machine and shows the commands that take nervus' account and
   key off it, to run there.
 - b. As a, and the UI may also lower a machine's level from afar, never raise it: nervus, holding
   full access, rewrites `authorized_keys` itself.
@@ -181,12 +181,12 @@ chooses something stable once. If it moves, the page lets them change it; the pi
 *Recommended: a.* ADR-0005 decision 5 gives the level to the person at the machine; lowering from
 afar is a convenience that can come later without changing anything here.
 
-### 6. nervus's own machine
+### 6. nervus' own machine
 
 - **a. The script sends the machine id (`/etc/machine-id`); nervus compares it with its own, and
   refuses full access to the machine it runs on. Read-only and standard are allowed:** the account
-  can read nothing of nervus's (its secrets are `0700 nervus`, its log's folder `0750 nervus`), and
-  cannot stop nervus's processes.
+  can read nothing of nervus' (its secrets are `0700 nervus`, its log's folder `0750 nervus`), and
+  cannot stop nervus' processes.
 - b. Refuse every level there.
 
 *Recommended: a,* as ADR-0023 question 4 decided: the danger is root, not the account.
@@ -261,8 +261,8 @@ that program that allows them (`userns`).
 
 - a. Say so: where the machine restricts user namespaces, read-only is refused, and the docs name
   Ubuntu 24.04 and later, so the owner chooses standard there.
-- **b. nervus's own copy of bubblewrap, which only `agent` may run (`/usr/local/lib/nervus/bwrap`,
-  `0750 root:agent`), given an AppArmor profile of nervus's (`/etc/apparmor.d/nervus-bwrap`) that
+- **b. nervus' own copy of bubblewrap, which only `agent` may run (`/usr/local/lib/nervus/bwrap`,
+  `0750 root:agent`), given an AppArmor profile of nervus' (`/etc/apparmor.d/nervus-bwrap`) that
   allows it user namespaces and nothing else. The read-only shell runs the copy with
   `--disable-userns`, so no command inside the sandbox makes a namespace of its own. An apt hook
   (`/etc/apt/apt.conf.d/99nervus-bwrap`) makes the copy the system's again whenever apt changes
@@ -275,7 +275,7 @@ that program that allows them (`userns`).
 - d. Turn the restriction off (`kernel.apparmor_restrict_unprivileged_userns = 0`): Ubuntu's
   protection undone for every program on the machine.
 
-*Recommended: b.* It is Ubuntu's own way for one program, kept to nervus's account. No other program
+*Recommended: b.* It is Ubuntu's own way for one program, kept to nervus' account. No other program
 or account on the machine gains anything, and `agent` gains only what the read-only sandbox needs:
 at read-only every command it runs is inside that sandbox, where no namespace can be made. At
 standard `agent` runs commands outside any sandbox, so the copy must not exist there. Tried by hand
@@ -290,12 +290,12 @@ installed there, read-only takes the plain path, and the script makes none of b'
 runs inside is confined by that profile's `unpriv_bwrap`, which refused the capability a mount needs,
 but a command could still make a user namespace. So the read-only shell gives `--unshare-user
 --disable-userns` to the system's bubblewrap too, wherever that bubblewrap knows the flag (0.8 and
-later), as it always has to nervus's copy: no command inside the sandbox makes a namespace of its
+later), as it always has to nervus' copy: no command inside the sandbox makes a namespace of its
 own, wherever bubblewrap can refuse it, whichever path the machine takes.
 
 ## Settled already
 
-- **The account is `agent`**, with exactly nervus's key (ADR-0001 s4).
+- **The account is `agent`**, with exactly nervus' key (ADR-0001 s4).
 - **Every enrollment is audited**, actor `operator`, the level and the machine id with it; the
   machine's request is recorded under the one-time code's id, never the code itself (ADR-0012
   decision 6).
@@ -315,7 +315,7 @@ own, wherever bubblewrap can refuse it, whichever path the machine takes.
 5. **For the operator (question 8):** tokens follow a machine's name; reusing a removed name, or
    raising a level, is asked about once, on the page, with the tokens it affects.
 6. **For a read-only machine whose AppArmor restricts user namespaces (question 9):** three more
-   files of nervus's there, a copy of bubblewrap, its AppArmor profile and an apt hook, each named in
+   files of nervus' there, a copy of bubblewrap, its AppArmor profile and an apt hook, each named in
    the script's opening comment, and taken off at another level or by removal.
 
 ## Order of work
@@ -336,9 +336,9 @@ Each step waits for the operator (rule 1).
    `/mcp`); 84 tests, the script in real `sh` and `dash`, the route over real SSH and real curl, each
    guarantee broken on purpose and caught. Over plain HTTP, and in lockdown, it enrolls nothing.
    Fixed the same day, found while writing step 6's trial, at the operator's word: the script made
-   the account before nervus judged it, so at full on nervus's own machine it left root by nervus's
-   key although nervus refused. Now a full script compares a hash of the code and nervus's machine
-   id first and changes nothing there, and a refused enrollment takes nervus's key back off.
+   the account before nervus judged it, so at full on nervus' own machine it left root by nervus'
+   key although nervus refused. Now a full script compares a hash of the code and nervus' machine
+   id first and changes nothing there, and a refused enrollment takes nervus' key back off.
 4. ~~The UI's "Add a machine" page and removal.~~ Built 2026-10-19, not deployed: a Machines page
    lists enrolled machines and the codes made in the last day with what became of each; adding shows
    the two lines once (none over plain HTTP); an address can be changed, keeping the keys; removing
@@ -364,7 +364,7 @@ Each step waits for the operator (rule 1).
    old step 3. **All three fixed the same day**, at the operator's word, with the two smaller
    findings: the script checks its code before changing anything; enrollment codes are kept out of
    the request log; the installer's next steps describe the Machines page; the script installs tmux
-   (decision 7, amended); an unknown machine is "not in nervus's inventory". Next, the deploy
+   (decision 7, amended); an unknown machine is "not in nervus' inventory". Next, the deploy
    procedure.
 7. ~~Question 9 (decided 2026-11-07, b): the script, the read-only shell, the removal commands and
    the docs, with tests; then tried through a trial nervus on procedure 054's Ubuntu 24.04 machine,
@@ -383,7 +383,7 @@ Each step waits for the operator (rule 1).
 3. Standard: `sudo -n` fails; a file `agent` owns can be written. Full: `sudo -n id -un` gives `root`.
 4. A code works once, within 15 minutes; a script fetched with a wrong pin is refused by `curl`.
 5. The pinned keys are the machine's own; a server at that address with other keys is refused.
-6. Full access to nervus's own machine is refused, with the reason; read-only there is allowed.
+6. Full access to nervus' own machine is refused, with the reason; read-only there is allowed.
 7. Removing a machine forgets it; its commands, run there, leave no `agent` account and no key.
 8. Making a code for a removed name that tokens still name, or for a higher level, shows those tokens
    and goes ahead only with the name typed; adding a machine again at its own level asks nothing,
@@ -392,8 +392,8 @@ Each step waits for the operator (rule 1).
    a namespace asked for inside the sandbox is refused; the system's bubblewrap is still refused to
    `agent`, and the copy to every other account. Enrolled again at standard, none of the three files
    is left, and the removal commands leave none. **Observed, procedure 054, 2026-11-07,** on Ubuntu
-   24.04 through a trial nervus's Machines page, its apt hook included. *As amended:* whichever path
-   the machine takes, nervus's copy or its own profile for bubblewrap, a namespace asked for inside
+   24.04 through a trial nervus' Machines page, its apt hook included. *As amended:* whichever path
+   the machine takes, nervus' copy or its own profile for bubblewrap, a namespace asked for inside
    is refused. **Observed on Ubuntu 26.04, procedure 055, 2026-11-08,** by its own profile.
 
 ## Amendment 2026-11-08: the read-only sandbox leaked through agent's session bus on Ubuntu 26.04 (procedure 057, finding 5)
@@ -427,7 +427,7 @@ observed on Ubuntu 26.04, procedure 057).
 
 ## Amendment 2026-11-13: in agent's home, the enrollment script acts as agent (procedures 056 and 058)
 
-The enrollment script runs as root on the machine being added and puts nervus's line in `agent`'s
+The enrollment script runs as root on the machine being added and puts nervus' line in `agent`'s
 `authorized_keys`. That folder is `agent`'s own. Where `agent` has no sudo — the standard and
 read-only levels — anything root does there by path can be turned onto a file elsewhere by a link
 `agent` plants or swaps in: the review's C32. Its first fix (2026-11-12) wrote the staging file so

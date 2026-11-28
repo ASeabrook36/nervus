@@ -42,7 +42,7 @@ from nervus.vm_targets import VMTargets
 def _require_host(hosts: dict[str, Host], name: str) -> Host:
     host = hosts.get(name)
     if host is None:
-        raise ValueError(f"unknown host {name!r} (not in nervus's inventory)")
+        raise ValueError(f"unknown host {name!r} (not in nervus' inventory)")
     return host
 
 
@@ -94,7 +94,7 @@ def _transfer_path(
 ) -> Path:
     """Confine a transfer's local path, recording a refusal if it escapes.
 
-    `put` reads this path from nervus's own filesystem and sends it to a
+    `put` reads this path from nervus' own filesystem and sends it to a
     host; `get` writes to it. Unconfined, that made the fleet private key
     and the token file exfiltrable by any authenticated client, and made the
     audit log overwritable. Both are refusals worth a record of their own --
@@ -230,11 +230,11 @@ def _authorized_proxmox(
 
 
 def connect_host(settings: Settings, host: Host):
-    """nervus's one way to open SSH to a host: its own key, the pinned host keys,
+    """nervus' one way to open SSH to a host: its own key, the pinned host keys,
     from the known_hosts file or, for a machine enrolled from the UI, its own
     (ADR-0024); with a certificate naming the call when nervus has its CA
     (ADR-0025); as the account chosen for the call (ADR-0031, nervus.accounts),
-    or, for nervus's own work that chose none, the machine's read-write one."""
+    or, for nervus' own work that chose none, the machine's read-write one."""
     route = certs.route()
     return ssh.connect(
         address=host.address,
@@ -351,7 +351,7 @@ def build_server(
             if vmid is None:
                 raise ValueError("give a host, or a VM's id as vmid")
             if vms is None:
-                raise ValueError("VMs need nervus's Proxmox settings (--proxmox)")
+                raise ValueError("VMs need nervus' Proxmox settings (--proxmox)")
             require_proxmox_host(token, proxmox_host)
             valid_vmid(vmid)
         except (AuthError, ProxmoxError, ValueError) as exc:
@@ -620,7 +620,7 @@ def build_server(
     @tool()
     async def put(ctx: Context, local_path: str, remote_path: str, host: str | None = None,
                   vmid: int | None = None) -> dict:
-        """Copy a file from nervus's transfer directory, where `get` left it,
+        """Copy a file from nervus' transfer directory, where `get` left it,
         to a host, or a VM given as `vmid`, over SFTP. It is written beside `remote_path`, then renamed
         into place.
 
@@ -628,7 +628,7 @@ def build_server(
         it into `exec`: send it from your shell in one command, `curl -T` to
         PUT /uploads on this server with your own token, the destination and
         the file's SHA-256. The bytes never pass through the model. The
-        command is in nervus's client instructions, "Send a file from your
+        command is in nervus' client instructions, "Send a file from your
         machine"."""
         token = require_token(ctx.headers, tokens)
         host_record, named, route = _target("put", token, host, vmid)
@@ -669,7 +669,7 @@ def build_server(
     @tool()
     async def get(ctx: Context, remote_path: str, local_path: str, host: str | None = None,
                   vmid: int | None = None) -> dict:
-        """Copy a file from a host, or a VM given as `vmid`, to nervus's own
+        """Copy a file from a host, or a VM given as `vmid`, to nervus' own
         filesystem over SFTP."""
         token = require_token(ctx.headers, tokens)
         host_record, named, route = _target("get", token, host, vmid)
@@ -715,18 +715,18 @@ def build_server(
             params: dict[str, str | int | float | bool] | None = None,
             timeout: float = 60.0,
         ) -> dict:
-            """Call the Proxmox VE API on nervus's Proxmox host. `path` is
+            """Call the Proxmox VE API on nervus' Proxmox host. `path` is
             relative to /api2/json, e.g. "/cluster/resources" or
             "/nodes/{node}/qemu/100/status/start", where {node} is a node name
             from GET /nodes;
             `params` is a flat mapping, sent as the query for GET and DELETE
             and as the form body for POST and PUT.
 
-            What is allowed is decided by Proxmox's permissions for nervus's API
+            What is allowed is decided by Proxmox's permissions for nervus' API
             token, with one exception nervus makes itself: the whole-node bulk
             actions (startall, stopall, suspendall, migrateall) are refused
             before anything is sent, because Proxmox would let them reach every
-            guest, nervus's own container included. Proxmox's refusal comes back
+            guest, nervus' own container included. Proxmox's refusal comes back
             as a response with status 403 and Proxmox's reason; it is not a
             nervus error.
             Long-running actions return a task id (UPID); poll
@@ -872,7 +872,7 @@ def build_server(
                 except (AuthError, ProxmoxError) as exc:
                     refuse(str(exc), host=proxmox_host, vmid=vmid, path=path)
                 if not exports.vms:
-                    refuse("VM exports need nervus's Proxmox settings, which this nervus does not have",
+                    refuse("VM exports need nervus' Proxmox settings, which this nervus does not have",
                            vmid=vmid, path=path)
                 request = VMRequest(vmid, path)
                 route = accounts.vm_route(vmid)

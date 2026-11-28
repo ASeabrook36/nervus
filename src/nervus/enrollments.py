@@ -10,7 +10,7 @@ it is trusted without being checked against the VM at each use (step 2 and
 
 - **Only an address nervus can reach a VM at is kept**, never a name: nervus
   never asks DNS for a VM (ADR-0022 question 9). Loopback is refused, since a
-  VM's own 127.0.0.1 is, from nervus, nervus's machine; so are unspecified,
+  VM's own 127.0.0.1 is, from nervus, nervus' machine; so are unspecified,
   link-local and multicast addresses.
 - **Only host public keys are pinned**, each as its type and base64, without
   the comment, once each. Host public keys are not secret, so they live here
@@ -135,7 +135,7 @@ def _key_clash(db, vmid: int, keys: set[str]) -> str | None:
 
     ADR-0022 takes the guest agent as the trust anchor, but a root-compromised VM
     controls its own guest agent and can make it report another machine's real host
-    keys and address. That machine, trusting nervus's CA, answers the enrollment
+    keys and address. That machine, trusting nervus' CA, answers the enrollment
     check, so without this nervus would store the VM pointing at it and a client
     could reach it outside its allowlist (procedure 056, finding 2). Host public
     keys are a machine's identity here, so a shared one betrays the aliasing."""

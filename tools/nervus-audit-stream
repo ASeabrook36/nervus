@@ -16,7 +16,7 @@ holds, as a decimal number. The answer is one header line, then data:
 
     OK <start> <end> <sha256>\\n<bytes start..end>
         <sha256> is the SHA-256 of the log's first <start> bytes. The copy's machine compares
-        it with the SHA-256 of its own copy. If they differ, nervus's log was
+        it with the SHA-256 of its own copy. If they differ, nervus' log was
         edited after it was copied, which is what the copy exists to catch.
         Only whole lines are sent, so <end> always follows a newline; a record
         nervus is halfway through writing waits for the next pull.
@@ -25,7 +25,7 @@ holds, as a decimal number. The answer is one header line, then data:
     ERR <reason>\\n
         A malformed request, or the log could not be read.
 
-The log is opened without waiting, and must be a plain file. nervus's account
+The log is opened without waiting, and must be a plain file. nervus' account
 owns the log's folder and can put a pipe or a folder at its name: waiting on
 the pipe would hold the copy's machine's connection open with nothing said,
 and its copy would stop growing with no alarm raised. It gets an ERR line,
@@ -34,7 +34,7 @@ which raises one.
 The prefix, its hash and the data are all read through one open file
 descriptor, so they describe the same file even if it is replaced meanwhile.
 Standard library only: this runs on the nervus machine's system Python,
-not nervus's venv.
+not nervus' venv.
 """
 
 from __future__ import annotations

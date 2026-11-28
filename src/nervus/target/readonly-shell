@@ -1,8 +1,8 @@
 #!/bin/sh
-# nervus's read-only shell (ADR-0024 decision 1): the forced command of a
+# nervus' read-only shell (ADR-0024 decision 1): the forced command of a
 # machine enrolled read-only. Its line in `agent`'s authorized_keys is
 #
-#   restrict,command="/usr/local/lib/nervus/readonly-shell" ssh-ed25519 <nervus's key> nervus
+#   restrict,command="/usr/local/lib/nervus/readonly-shell" ssh-ed25519 <nervus' key> nervus
 #
 # so the machine's own SSH server runs this program, whatever nervus asks for,
 # with what nervus asked in SSH_ORIGINAL_COMMAND. Every command runs inside

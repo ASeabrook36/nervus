@@ -2,17 +2,17 @@
 as ADR-0032 question 7 made its two lines one).
 
 The owner's line fetches the enrollment script from nervus with a one-time
-code, over HTTPS pinned to nervus's own key, and runs it: `curl … | sudo sh`,
+code, over HTTPS pinned to nervus' own key, and runs it: `curl … | sudo sh`,
 or `| sh` in a root shell. The Machines page shows the script's text beneath
 the line, for anyone who wants to read it first. The script
-makes nervus's accounts and their restrictions for the level the owner chose,
-gives each exactly nervus's line, and sends the machine's host keys and
+makes nervus' accounts and their restrictions for the level the owner chose,
+gives each exactly nervus' line, and sends the machine's host keys and
 machine id back to nervus with the same code.
 
-Since ADR-0031 a machine has two accounts of nervus's, named on the form that
+Since ADR-0031 a machine has two accounts of nervus', named on the form that
 adds it, `nervusagent` and `nervusagent-readonly` by default (question 8): the
 read-write one, at standard or full, and the read-only one, at every level,
-kept read-only by nervus's read-only shell. Where the shell cannot start, a
+kept read-only by nervus' read-only shell. Where the shell cannot start, a
 machine at standard or full is added read-write alone, saying why (question 5).
 nervus logs in as each, checks it, and records what it found
 (nervus.accounts.MachineAccounts), tied to this enrollment. A machine
@@ -33,18 +33,18 @@ What the script holds to:
   what follows in the pipe.
 - **It does only what its opening comment says**, which names this
   machine's level and nothing else, for the owner reading it on the page.
-- **nervus's key goes in last.** A script that stops partway leaves an
+- **nervus' key goes in last.** A script that stops partway leaves an
   account nervus cannot log in to, never one with more than the level: the
   read-only account's line after its shell is tried, the read-write one's last,
   and at full its sudoers line after that, though visudo checks it before any
   line. An account whose ~/.ssh is a link stops the script before anything
   changes (procedure 068, section 12).
 - **An account already there is used as it is**, its groups said, and its own
-  SSH keys replaced by nervus's line, which it says; never root or one of the
+  SSH keys replaced by nervus' line, which it says; never root or one of the
   machine's system accounts. An account nervus used there before loses
-  nervus's line and its sudoers file, and only those, once nervus has added
+  nervus' line and its sudoers file, and only those, once nervus has added
   the machine: a re-add nervus refuses leaves it as it was (question 11).
-- **Read-only:** bubblewrap installed if missing; nervus's read-only shell,
+- **Read-only:** bubblewrap installed if missing; nervus' read-only shell,
   carried inside the script, at `/usr/local/lib/nervus/readonly-shell`,
   root-owned; tried as `agent` before the key is written, so a machine where
   bwrap cannot run is refused here, saying to choose standard (decision 1).
@@ -60,17 +60,17 @@ What the script holds to:
   (decision 6). nervus puts in it a hash of the code and its own machine
   id, never the id, and the script compares its own.
 - **What nervus does not accept is taken back**: if nervus refuses the
-  report, or cannot be reached, the script takes nervus's lines off its
+  report, or cannot be reached, the script takes nervus' lines off its
   accounts again, and nothing else of them, and at full the sudoers line; the
-  accounts stay, with no line of nervus's.
+  accounts stay, with no line of nervus'.
 - **A spent or expired code changes nothing**: the script asks nervus
   whether its code is still good before it touches anything, so a copy
   left in the folder by an earlier fetch stops at once (procedure 037).
-- **tmux is installed for nervus's background jobs** at every level
+- **tmux is installed for nervus' background jobs** at every level
   (decision 7, as amended after procedure 037).
 - **Only nervus is told**: the report goes to the URL the script came from,
   pinned to the same key; curl's `-k` drops only its check against the
-  machine's own trusted authorities, which do not know nervus's private one,
+  machine's own trusted authorities, which do not know nervus' private one,
   and the pin is still checked (curl's documentation, and the route's tests).
 
 What the route holds to:
@@ -85,11 +85,11 @@ What the route holds to:
   its own, full is refused everywhere.
 - **The keys pinned are the ones the machine sent**, and nervus logs in with
   only them: a server at that address with other keys is refused.
-- **A code made from nervus's page enrolls only a machine that reports the
+- **A code made from nervus' page enrolls only a machine that reports the
   key that answered its login** (ADR-0026 question 2): if that key is not
   among the host keys the machine itself sent, the report is refused before
   any SSH, saying the password may have been seen. The refusal reaches the
-  script as a status that is not 200, so it takes nervus's key off as for any
+  script as a status that is not 200, so it takes nervus' key off as for any
   refusal.
 - **The machine must be its level**, seen over SSH as agent: sudo gives root
   only at full, and a write to agent's home fails only at read-only.
@@ -131,13 +131,13 @@ APT_HOOK_PATH = "/etc/apt/apt.conf.d/99nervus-bwrap"
 READONLY_ACCOUNT = accounts.READONLY_ACCOUNT_KIND
 
 _TAKEN_OFF = (
-    f"#      Takes off nervus's copy of bwrap ({BWRAP_COPY_PATH}), its AppArmor\n"
+    f"#      Takes off nervus' copy of bwrap ({BWRAP_COPY_PATH}), its AppArmor\n"
     f"#      profile and its apt hook first, if an earlier enrollment left them.\n"
 )
 
 _READONLY = (
     "#      The read-only account, {ro}: installs bubblewrap if it is missing, and puts\n"
-    f"#      nervus's read-only shell at {READONLY_SHELL_PATH}. Every command nervus runs as\n"
+    f"#      nervus' read-only shell at {READONLY_SHELL_PATH}. Every command nervus runs as\n"
     "#      {ro} goes through it: every file read-only except its own ~/.nervus,\n"
     "#      enforced by the kernel. Where this machine's AppArmor keeps programs from\n"
     "#      making user namespaces, as Ubuntu's does since 24.04: a copy of bubblewrap\n"
@@ -149,7 +149,7 @@ _READONLY = (
 _WHAT = {
     "read-only": (
         "#   2. " + _READONLY[7:] +
-        "#      Removes nervus's sudoers line for {ro}, if an earlier enrollment left one.\n" + _TAKEN_OFF
+        "#      Removes nervus' sudoers line for {ro}, if an earlier enrollment left one.\n" + _TAKEN_OFF
     ),
     "standard": (
         "#   2. {rw}, the read-write account, can change only what it owns: removes\n"
@@ -180,16 +180,16 @@ _HEAD = """#!/bin/sh
 # everything is one group, {{ to the last line's }}, and the body one function in it.
 # It does exactly this, and nothing else:
 #   1. makes the account{plural} {accounts}, where missing, with no password, and installs
-#      tmux for nervus's background jobs, if it is missing. An account already here is
-#      used as it is, its groups said, and its SSH keys replaced by nervus's line alone;
-{what}#   3. makes {trusting} trust nervus's certificate authority, and no other key;{off_line}
+#      tmux for nervus' background jobs, if it is missing. An account already here is
+#      used as it is, its groups said, and its SSH keys replaced by nervus' line alone;
+{what}#   3. makes {trusting} trust nervus' certificate authority, and no other key;{off_line}
 #   4. sends this machine's SSH host keys and its machine id back to nervus over
 #      the same pinned connection, so nervus knows it is talking to this machine.
 # nervus then logs in as each account, checks it, and only then adds the machine.
 # If nervus does not add the machine, or this stops before it is done, it puts back
 # everything it changed here as it was, and deletes the accounts it made; the packages
 # it installed stay.
-# Once enrolled, nervus's page shows the commands that take all of this off again.
+# Once enrolled, nervus' page shows the commands that take all of this off again.
 
 {{
 set -u
@@ -205,7 +205,7 @@ own={q_own}
 # The body is one function, called last in the group the script is (ADR-0032 question 7). Not indented: its
 # here-documents end at the start of a line.
 _BODY = r"""nervus_enroll() {
-root=${NERVUS_ENROLL_ROOT:-}  # set only by nervus's own tests
+root=${NERVUS_ENROLL_ROOT:-}  # set only by nervus' own tests
 umask 022
 # Once this has begun to change the machine, a stop puts back everything it changed, as nervus not adding
 # the machine does (ADR-0031 question 12).
@@ -213,19 +213,19 @@ changing=
 fail() { echo "nervus enrollment: $*" >&2; [ -z "$changing" ] || undo; exit 1; }
 say() { echo "nervus enrollment: $*"; }
 
-[ "$(id -u)" = 0 ] || fail "run this as root: end nervus's line with | sudo sh, or with | sh in a root shell"
+[ "$(id -u)" = 0 ] || fail "run this as root: end nervus' line with | sudo sh, or with | sh in a root shell"
 [ -x "$root/usr/sbin/sshd" ] || fail "this machine has no SSH server: install openssh-server, then run this again"
 command -v curl >/dev/null 2>&1 || fail "curl is not installed"
 
 # This machine's id, sent to nervus; at full, checked first against the hash
-# of nervus's own with this code ($own), before anything here changes.
+# of nervus' own with this code ($own), before anything here changes.
 machine_id=$(cat "$root/etc/machine-id" 2>/dev/null || cat "$root/var/lib/dbus/machine-id" 2>/dev/null)
 [ -n "$machine_id" ] || fail "this machine has no machine id (/etc/machine-id)"
 if [ "$level" = full ]; then
-  command -v sha256sum >/dev/null 2>&1 || fail "there is no sha256sum to check this is not nervus's own machine"
+  command -v sha256sum >/dev/null 2>&1 || fail "there is no sha256sum to check this is not nervus' own machine"
   mine=$(printf '%s:%s' "${url##*/}" "$machine_id" | sha256sum | cut -d' ' -f1)
   if [ "$mine" = "$own" ]; then
-    fail "this is the machine nervus runs on, and nervus never holds root there. In nervus's page, add it as standard or read-only instead. Nothing here was changed."
+    fail "this is the machine nervus runs on, and nervus never holds root there. In nervus' page, add it as standard or read-only instead. Nothing here was changed."
   fi
 fi
 
@@ -255,9 +255,9 @@ want() {
 # fetch carries a spent code: it stops here, before changing anything.
 first=$(curl -sSk --pinnedpubkey "$pin" -o /dev/null -w '%{http_code}' "$url") \
   || fail "could not reach nervus at $url. Nothing here was changed."
-[ "$first" = 200 ] || fail "this script's code is used or expired (nervus answered $first): make a new line in nervus's page. Nothing here was changed."
+[ "$first" = 200 ] || fail "this script's code is used or expired (nervus answered $first): make a new line in nervus' page. Nothing here was changed."
 
-# The accounts nervus's page named (ADR-0031 question 8): only an ordinary
+# The accounts nervus' page named (ADR-0031 question 8): only an ordinary
 # account, never root or one of this machine's own system accounts: below
 # UID_MIN; above UID_MAX up to 65535, which a machine keeps for itself, nobody
 # (65534) among them, and systemd's dynamic users; or the last two uids, never
@@ -277,7 +277,7 @@ for u in $rw $ro; do
     case $uid in ''|*[!0-9]*) fail "cannot read the account $u's uid" ;; esac
     if [ "$uid" -lt "$uid_min" ] || { [ "$uid" -gt "$uid_max" ] && [ "$uid" -le 65535 ]; } \
         || [ "$uid" -ge 4294967294 ]; then
-      fail "$u is one of this machine's system accounts (uid $uid), which nervus never uses: in nervus's page, give another name. Nothing here was changed."
+      fail "$u is one of this machine's system accounts (uid $uid), which nervus never uses: in nervus' page, give another name. Nothing here was changed."
     fi
   fi
 done
@@ -296,7 +296,7 @@ command -v su >/dev/null 2>&1 \
 sudoers=$root/etc/sudoers.d
 lib=$root/usr/local/lib/nervus
 copy=$lib/bwrap apparmor=$root/etc/apparmor.d/nervus-bwrap hook=$root/etc/apt/apt.conf.d/99nervus-bwrap
-# nervus's copy of bubblewrap, its AppArmor profile and its apt hook (question 9)
+# nervus' copy of bubblewrap, its AppArmor profile and its apt hook (question 9)
 # are the read-only account's alone: taken off first, made again below where
 # that account needs them, and put back as they were if nervus does not add the machine.
 unbwrap() {
@@ -306,7 +306,7 @@ unbwrap() {
   rm -f "$copy" "$apparmor" "$hook"
 }
 
-# nervus's keys, as any line of nervus's holds them: its certificate authority's, and its own, which a
+# nervus' keys, as any line of nervus' holds them: its certificate authority's, and its own, which a
 # machine given it by hand or enrolled before ADR-0025 holds (procedure 068, section 12). Each account
 # reads this, so it is in /tmp itself, whatever root's TMPDIR.
 patterns=$(mktemp /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary file. Nothing here was changed."
@@ -317,7 +317,7 @@ trap 'rm -f "$patterns"' EXIT
 } > "$patterns" && chmod 644 "$patterns" || fail "cannot make a temporary file. Nothing here was changed."
 
 # What this will change, kept first, in a folder root's alone: each account's authorized_keys, read by the
-# account itself as trust reads it, and its sudoers file; nervus's read-only shell; and its copy of bwrap
+# account itself as trust reads it, and its sudoers file; nervus' read-only shell; and its copy of bwrap
 # with the profile and the hook. If nervus does not add the machine, or this stops before it is done, undo
 # puts each back as it was and deletes the accounts this made (ADR-0031 question 12).
 keep=$(mktemp -d /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary folder. Nothing here was changed."
@@ -357,7 +357,7 @@ put_back() {
   return 0
 }
 # Everything this changed, put back as it was before it ran (ADR-0031 question 12): each account's
-# authorized_keys and sudoers file, nervus's read-only shell, and its copy of bwrap with the profile and
+# authorized_keys and sudoers file, nervus' read-only shell, and its copy of bwrap with the profile and
 # the hook; and the accounts this made, deleted. The packages it installed stay. Never stops; says what it
 # could not put back.
 undo() {
@@ -393,13 +393,13 @@ undo() {
       { cp -p "$keep/nervus-bwrap" "$apparmor" \
         && { ! command -v apparmor_parser >/dev/null 2>&1 || apparmor_parser -r "$apparmor" >/dev/null 2>&1; }; } || ok=
     fi
-    if [ -z "$ok" ]; then left="$left, nervus's copy of bwrap with its AppArmor profile"
-    elif [ -n "$had" ]; then back="$back, nervus's copy of bwrap with its AppArmor profile as it was"
-    else back="$back, nervus's copy of bwrap with its AppArmor profile taken off"; fi
+    if [ -z "$ok" ]; then left="$left, nervus' copy of bwrap with its AppArmor profile"
+    elif [ -n "$had" ]; then back="$back, nervus' copy of bwrap with its AppArmor profile as it was"
+    else back="$back, nervus' copy of bwrap with its AppArmor profile taken off"; fi
   fi
   rm -f "$lib/.readonly-shell" "$lib/.bwrap"
   if [ -e "$keep/readonly-shell" ]; then
-    cp -p "$keep/readonly-shell" "$lib/readonly-shell" || left="$left, nervus's read-only shell"
+    cp -p "$keep/readonly-shell" "$lib/readonly-shell" || left="$left, nervus' read-only shell"
   else
     rm -f "$lib/readonly-shell"
   fi
@@ -414,7 +414,7 @@ undo() {
   [ -z "$left" ] || echo "nervus enrollment: it could NOT put back${left#,}: see to them by hand" >&2
 }
 
-# 1. The accounts, and tmux for nervus's background jobs. Those this script makes are named in its report,
+# 1. The accounts, and tmux for nervus' background jobs. Those this script makes are named in its report,
 # so that removing the machine deletes only the accounts nervus made (ADR-0031 question 9).
 made=
 # From here on, a stop puts back what this changed.
@@ -453,11 +453,11 @@ alone() {
 if [ -e "$copy" ] || [ -e "$apparmor" ] || [ -e "$hook" ]; then
   unbwrap
   [ -e "$copy" ] || [ -e "$apparmor" ] || [ -e "$hook" ] \
-    && fail "cannot take off nervus's copy of bwrap, its AppArmor profile or its apt hook"
-  say "took off nervus's copy of bwrap, its AppArmor profile and its apt hook, which an earlier enrollment left"
+    && fail "cannot take off nervus' copy of bwrap, its AppArmor profile or its apt hook"
+  say "took off nervus' copy of bwrap, its AppArmor profile and its apt hook, which an earlier enrollment left"
 fi
 if [ "$kind" = machine ]; then
-  # One sudoers file for each of nervus's accounts, nervus-<account> (procedure 068): another account's
+  # One sudoers file for each of nervus' accounts, nervus-<account> (procedure 068): another account's
   # is never touched, so `agent`'s, where nervus uses this machine as a VM by its id, stays as it is.
   if [ "$level" = full ]; then
     need sudo sudo
@@ -481,7 +481,7 @@ if [ "$kind" = machine ]; then
   done
 fi
 
-# The read-only account's sandbox (ADR-0031): bubblewrap, and nervus's read-only
+# The read-only account's sandbox (ADR-0031): bubblewrap, and nervus' read-only
 # shell, tried as the account before its line is written. Where it cannot run,
 # a machine at standard or full is added read-write alone (question 5).
 readonly=yes why=
@@ -508,15 +508,15 @@ if [ $readonly = yes ]; then
         && ! alone "$ro" "$gid"; then
       readonly=no why="its own group (${gid:-unknown}) is not $ro's alone, so nervus makes no copy of bwrap, which AppArmor would let every member of that group use to make user namespaces"
     elif [ "$restricted" = 1 ] && command -v apparmor_parser >/dev/null 2>&1 && [ -d "$root/etc/apparmor.d" ]; then
-      say "this machine's AppArmor keeps programs from making user namespaces: giving nervus's own copy of bwrap, which only $ro may run, a profile that lets it"
+      say "this machine's AppArmor keeps programs from making user namespaces: giving nervus' own copy of bwrap, which only $ro may run, a profile that lets it"
       system=$(command -v bwrap)
       tmp=$lib/.bwrap
       rm -f "$tmp"
       cp "$system" "$tmp" && chown root:"$gid" "$tmp" && chmod 750 "$tmp" && mv -f "$tmp" "$copy" \
-        || { rm -f "$tmp"; fail "cannot make nervus's copy of bwrap"; }
-      cat > "$apparmor" <<'NERVUS_APPARMOR' || { unbwrap; fail "cannot write nervus's AppArmor profile"; }
-# nervus (ADR-0024 question 9, ADR-0031): nervus's own copy of bubblewrap, which only
-# nervus's read-only account may run, may make user namespaces, for nervus's read-only
+        || { rm -f "$tmp"; fail "cannot make nervus' copy of bwrap"; }
+      cat > "$apparmor" <<'NERVUS_APPARMOR' || { unbwrap; fail "cannot write nervus' AppArmor profile"; }
+# nervus (ADR-0024 question 9, ADR-0031): nervus' own copy of bubblewrap, which only
+# nervus' read-only account may run, may make user namespaces, for nervus' read-only
 # shell, which runs it with --disable-userns. Nothing else here is changed. Taken off
 # when the machine is enrolled without a read-only account, or removed.
 abi <abi/4.0>,
@@ -528,8 +528,8 @@ profile nervus-bwrap /usr/local/lib/nervus/bwrap flags=(unconfined) {
 NERVUS_APPARMOR
       if loaded=$(apparmor_parser -r "$apparmor" 2>&1); then
         if [ -d "$root/etc/apt/apt.conf.d" ]; then
-          cat > "$hook" <<NERVUS_APT_HOOK || { unbwrap; fail "cannot write nervus's apt hook"; }
-// nervus (ADR-0024 question 9, ADR-0031): after apt changes packages, nervus's copy of
+          cat > "$hook" <<NERVUS_APT_HOOK || { unbwrap; fail "cannot write nervus' apt hook"; }
+// nervus (ADR-0024 question 9, ADR-0031): after apt changes packages, nervus' copy of
 // bubblewrap is made the system's again, so it never lags bubblewrap's updates.
 // Taken off when the machine is enrolled without a read-only account, or removed.
 DPkg::Post-Invoke { "if [ -e /usr/local/lib/nervus/bwrap ] && [ -x $system ] && ! cmp -s $system /usr/local/lib/nervus/bwrap; then cp $system /usr/local/lib/nervus/.bwrap && chown root:$gid /usr/local/lib/nervus/.bwrap && chmod 750 /usr/local/lib/nervus/.bwrap && mv -f /usr/local/lib/nervus/.bwrap /usr/local/lib/nervus/bwrap; fi; true"; };
@@ -537,11 +537,11 @@ NERVUS_APT_HOOK
         fi
         if ! tried=$(su -s /bin/sh -c "SSH_ORIGINAL_COMMAND=true $lib/readonly-shell" "$ro" 2>&1); then
           unbwrap
-          readonly=no why="bubblewrap cannot run here, even as nervus's own copy with its AppArmor profile ($tried)"
+          readonly=no why="bubblewrap cannot run here, even as nervus' own copy with its AppArmor profile ($tried)"
         fi
       else
         unbwrap
-        readonly=no why="AppArmor would not load nervus's profile for its copy of bwrap ($loaded)"
+        readonly=no why="AppArmor would not load nervus' profile for its copy of bwrap ($loaded)"
       fi
     else
       readonly=no why="bubblewrap cannot run here ($tried)"
@@ -552,11 +552,11 @@ if [ $readonly = no ]; then
   why=$(printf '%s' "$why" | tr '\r\n' '  ' | cut -c1-300)
   [ "$kind" = machine ] || fail "$why, so $ro cannot be a read-only account here. Nothing was added."
   [ "$level" != read-only ] \
-    || fail "$why, so this machine cannot be read-only. In nervus's page, add it as standard instead."
+    || fail "$why, so this machine cannot be read-only. In nervus' page, add it as standard instead."
   say "this machine cannot have a read-only account: $why. It is added with $rw alone, read-write: no client can be read-only here until it is added again."
 fi
 
-# 3. nervus's certificate authority, and no other key. Each account writes its own line. Its home is
+# 3. nervus' certificate authority, and no other key. Each account writes its own line. Its home is
 # its own, and where it has no sudo, anything root did there by path -- a write, a chown, a rename --
 # could be turned onto a file elsewhere by a link it swaps in at the right instant (procedure 056,
 # C32, whose first fix closed only a link planted beforehand; procedure 058). As the account, a link
@@ -575,9 +575,9 @@ trust() {  # $1 the account, $2 its line, which replaces every line it had
   su -s /bin/sh -c "umask 077; mkdir -p '$h/.ssh' && chmod 700 '$h/.ssh' && rm -f '$h/.ssh/.authorized_keys.nervus' && cat '$line_file' > '$h/.ssh/.authorized_keys.nervus' && mv -f '$h/.ssh/.authorized_keys.nervus' '$h/.ssh/authorized_keys'" "$1" \
     || { rm -f "$line_file"; fail "$1 could not write its authorized_keys in $h/.ssh"; }
   rm -f "$line_file"
-  [ "$own_keys" = yes ] && say "$1's own SSH keys are replaced by nervus's line: whoever logged in to $1 with a key can no longer"
+  [ "$own_keys" = yes ] && say "$1's own SSH keys are replaced by nervus' line: whoever logged in to $1 with a key can no longer"
 }
-# nervus's lines taken off account $1's authorized_keys, by $1 itself, every other line kept: 0 when
+# nervus' lines taken off account $1's authorized_keys, by $1 itself, every other line kept: 0 when
 # they are, 1 when it holds none, 2 when they cannot be. Never stops the script, so undo can use it.
 drop_lines() {
   getent passwd "$1" >/dev/null 2>&1 || return 1
@@ -590,23 +590,23 @@ drop_lines() {
   su -s /bin/sh -c "umask 077; { grep -v -F -f '$patterns' '$h/.ssh/authorized_keys' || true; } > '$h/.ssh/.authorized_keys.nervus' && mv -f '$h/.ssh/.authorized_keys.nervus' '$h/.ssh/authorized_keys'" "$1" \
     || return 2
 }
-untrust() {  # $1 an account nervus used here before: nervus's line taken off it, its other lines kept
+untrust() {  # $1 an account nervus used here before: nervus' line taken off it, its other lines kept
   drop_lines "$1"
   case $? in
-    0) say "took nervus's line off $1, which nervus used here before" ;;
-    2) fail "$1 could not take nervus's line off its authorized_keys" ;;
+    0) say "took nervus' line off $1, which nervus used here before" ;;
+    2) fail "$1 could not take nervus' line off its authorized_keys" ;;
   esac
 }
 if [ $readonly = yes ]; then
   trust "$ro" "cert-authority,restrict,command=\"/usr/local/lib/nervus/readonly-shell\" $key"
-  say "$ro trusts nervus's certificate authority, read-only"
+  say "$ro trusts nervus' certificate authority, read-only"
 else
   untrust "$ro"  # an earlier enrollment's read-only line, which nothing here can run now
 fi
 # The read-write account's line goes in last of the lines; at full, its sudoers line after it.
 if [ -n "$rw" ]; then
   trust "$rw" "cert-authority $key"
-  say "$rw trusts nervus's certificate authority"
+  say "$rw trusts nervus' certificate authority"
 fi
 if [ "$kind" = machine ] && [ "$level" = full ]; then
   sudo_line "$sudoers/.nervus-$rw"
@@ -639,7 +639,7 @@ cat "$answer"
 # What nervus does not accept is put back as it was (ADR-0031 question 12).
 [ "$status" = 200 ] || fail "nervus did not add this machine"
 # nervus has added the machine with its new accounts: nothing is put back from here. Only now do the
-# accounts nervus used here before lose nervus's line and sudoers file (ADR-0031 question 11), so a re-add
+# accounts nervus used here before lose nervus' line and sudoers file (ADR-0031 question 11), so a re-add
 # nervus refuses, or cannot hear, leaves them as they were.
 changing=
 trap - HUP INT TERM
@@ -650,7 +650,7 @@ for u in $off; do
   fi
   drop_lines "$u"
   case $? in
-    0) say "took nervus's line off $u, which nervus used here before" ;;
+    0) say "took nervus' line off $u, which nervus used here before" ;;
     2) left="$left $u" ;;
   esac
 done
@@ -669,8 +669,8 @@ _KEY_WORDS = re.compile(r"[a-z0-9@.-]+ [A-Za-z0-9+/]+={0,3}")
 
 
 def own_hash(code: str, machine_id: str) -> str:
-    """What a full script compares its own machine id with: nervus's, hashed
-    with the code, so the script never holds nervus's id (decision 6)."""
+    """What a full script compares its own machine id with: nervus', hashed
+    with the code, so the script never holds nervus' id (decision 6)."""
     return hashlib.sha256(f"{code}:{machine_id}".encode()).hexdigest()
 
 
@@ -680,17 +680,17 @@ def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key
                   kind: str = "machine", nervus_key: str | None = None) -> str:
     """The enrollment script for one code: machine `name` at `level`, its
     report sent to `url`, whose last part is the code, pinned to `pin`
-    (`sha256//<base64>`), making the accounts trust nervus's certificate
+    (`sha256//<base64>`), making the accounts trust nervus' certificate
     authority, whose public `key` this is. `origin` names nervus in the opening
     comment. A full script, and only a full one, takes `own_hash`, from own_hash().
 
     The accounts (ADR-0031 question 8): `readwrite`, at standard or full, and
-    `readonly`, always, nervus's names by default. `off` names the accounts
+    `readonly`, always, nervus' names by default. `off` names the accounts
     nervus used on this machine before and will not now, whose line it takes
     off. Of `kind` READONLY_ACCOUNT, for a machine described by hand (question
     4), the read-only account alone, nothing else changed. `nervus_key` is
-    nervus's own public key, which a machine given it by hand or enrolled
-    before ADR-0025 holds: a line with it is nervus's too, taken off the
+    nervus' own public key, which a machine given it by hand or enrolled
+    before ADR-0025 holds: a line with it is nervus' too, taken off the
     accounts nervus used there before (procedure 068, section 12)."""
     if kind == "machine":
         if level not in LEVELS:
@@ -712,10 +712,10 @@ def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key
     if readwrite == readonly or {readwrite, readonly} & set(off):
         raise ValueError("the read-write and the read-only accounts are two, and neither is one to take off")
     if (level == "full") != bool(own_hash) or (own_hash and not re.fullmatch(r"[0-9a-f]{64}", own_hash)):
-        raise ValueError("a full script, and only a full one, takes nervus's machine id hashed with the code")
+        raise ValueError("a full script, and only a full one, takes nervus' machine id hashed with the code")
     if any(c in text for text in (name, origin, url, pin, key) for c in "\r\n\0"):
         raise ValueError("a value for the script holds a line break")
-    # The script finds nervus's lines by these words, so neither may be empty or other than a key's.
+    # The script finds nervus' lines by these words, so neither may be empty or other than a key's.
     plainkey = " ".join((nervus_key or "").split()[:2])
     if not _KEY_WORDS.fullmatch(" ".join(key.split()[:2])) or (nervus_key and not _KEY_WORDS.fullmatch(plainkey)):
         raise ValueError("a key for the script is not a public key's type and base64")
@@ -728,7 +728,7 @@ def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key
                else f"enroll this machine as {name}, {level}"),
         origin=origin, plural="s" if len(both) > 1 else "", accounts=" and ".join(both),
         what=_WHAT[level].format(rw=readwrite, ro=readonly), trusting=" and ".join(both),
-        off_line=(f"\n#      once nervus has added this machine, takes nervus's line and sudoers file off\n"
+        off_line=(f"\n#      once nervus has added this machine, takes nervus' line and sudoers file off\n"
                   f"#      {', '.join(off)}, which nervus used here before;" if off else ""),
         q_name=shlex.quote(name), q_level=shlex.quote(level), q_kind=shlex.quote(kind),
         q_rw=shlex.quote(readwrite or ""), q_ro=shlex.quote(readonly), q_off=shlex.quote(" ".join(off)),
@@ -738,12 +738,12 @@ def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key
 
 def _line_off(account: str, keys: Iterable[str]) -> str:
     """For an account that was there before nervus (ADR-0031 question 9a):
-    nervus's line taken off it by the account itself, as the script writes it,
-    every other line kept. `keys` are nervus's key words, its authority's and
+    nervus' line taken off it by the account itself, as the script writes it,
+    every other line kept. `keys` are nervus' key words, its authority's and
     its own, as a line holds them."""
     words = [w for w in keys if _KEY_WORDS.fullmatch(w)]
     if not words:
-        return f"# take nervus's line off {account} by hand: nervus could not read its own keys to name them\n"
+        return f"# take nervus' line off {account} by hand: nervus could not read its own keys to name them\n"
     patterns = " ".join(f'-e "{w}"' for w in words)
     return (f"su -s /bin/sh -c 'umask 077; f=$HOME/.ssh/authorized_keys; [ -f \"$f\" ] || exit 0; "
             f"grep -v -F {patterns} \"$f\" > \"$f.nervus\"; mv -f \"$f.nervus\" \"$f\"' {account}\n")
@@ -759,12 +759,12 @@ def _made_first(names: list[str], made: Iterable[str]) -> list[str]:
 def remove_commands(readwrite: str | None = "agent", readonly: str | None = None, made: Iterable[str] = (),
                     keys: Iterable[str] = ()) -> str:
     """What the owner runs as root to take nervus off a machine once it is
-    forgotten (decision 5a). Every account nervus's script made there (`made`, as
+    forgotten (decision 5a). Every account nervus' script made there (`made`, as
     its record says), those of names the machine had before included (ADR-0031
     question 13), goes with its processes, its home and its key, as always. Any
     other, one that was there before nervus or one nervus cannot tell about,
-    keeps itself, its home and its own keys, and loses only nervus's line, by
-    `keys`, and nervus's sudoers file (question 9a). Then nervus's AppArmor
+    keeps itself, its home and its own keys, and loses only nervus' line, by
+    `keys`, and nervus' sudoers file (question 9a). Then nervus' AppArmor
     profile and apt hook (question 9), and the read-only shell with the copy of
     bwrap. Shown in the UI; tested as written."""
     names = [a for a in dict.fromkeys((readwrite, readonly)) if a]
@@ -785,7 +785,7 @@ def remove_commands(readwrite: str | None = "agent", readonly: str | None = None
 
 def remove_readonly_commands(readonly: str, made: Iterable[str] = (), keys: Iterable[str] = ()) -> str:
     """For a machine described by hand: its read-only account, deleted where
-    nervus's script made it, and otherwise kept with nervus's line off it
+    nervus' script made it, and otherwise kept with nervus' line off it
     (ADR-0031 question 9a), and any read-only account nervus made there under
     an earlier name, deleted (question 13); and what nervus put there for that
     account alone, its copy of bwrap with the AppArmor profile and the apt hook.
@@ -803,7 +803,7 @@ def remove_readonly_commands(readonly: str, made: Iterable[str] = (), keys: Iter
 
 
 def enroll_url(host: str, port: int, code: str) -> str:
-    """Where a machine fetches its script: nervus's MCP port at `host`. Port 443
+    """Where a machine fetches its script: nervus' MCP port at `host`. Port 443
     is left out, as curl leaves it out of what it asks for, so the script's own
     `url` is the line's."""
     if ":" in host and not host.startswith("["):
@@ -813,9 +813,9 @@ def enroll_url(host: str, port: int, code: str) -> str:
 
 def enroll_line(url: str, pin: str, *, sudo: bool = True) -> str:
     """The line the owner runs on the machine (ADR-0032 question 7, a): it
-    fetches the script, checked against nervus's key, and runs it as root,
+    fetches the script, checked against nervus' key, and runs it as root,
     `| sudo sh`, or `| sh` in a root shell. `-k` only stops curl asking the
-    machine's own certificate authorities, which do not know nervus's; the pin
+    machine's own certificate authorities, which do not know nervus'; the pin
     is still checked. `-f`: an answer that is not the script (a used code's,
     say) is never handed to the shell."""
     return f"curl -fsSk --pinnedpubkey {shlex.quote(pin)} {shlex.quote(url)} | {'sudo sh' if sudo else 'sh'}\n"
@@ -840,12 +840,12 @@ EXPECTED = {
 }
 FULL_UNKNOWN = ("nervus cannot read its own machine id, so it cannot tell whether this is the machine it runs on; "
                 "full access is refused. Add it as standard or read-only.")
-HTTPS_ONLY = ("this nervus serves plain HTTP, and enrollment needs HTTPS: the machine checks nervus's key "
+HTTPS_ONLY = ("this nervus serves plain HTTP, and enrollment needs HTTPS: the machine checks nervus' key "
               "before it runs anything nervus sends. Serve MCP over HTTPS (docs/install.md), then make a new code.")
-UNKNOWN = "this enrollment code is unknown, used or expired; make a new one in nervus's page"
+UNKNOWN = "this enrollment code is unknown, used or expired; make a new one in nervus' page"
 OLDER_CODE = ("this enrollment code was made by a release of nervus before this one, which kept no accounts for "
-              "its script; make a new line in nervus's page")
-NOT_ITS_OWN = ("the key that answered nervus's login at {address} is not one of this machine's own "
+              "its script; make a new line in nervus' page")
+NOT_ITS_OWN = ("the key that answered nervus' login at {address} is not one of this machine's own "
                "host keys, so something between nervus and the machine may have answered instead and "
                "seen {login}'s password. nervus did not add the machine. Change that password, then add "
                "the machine with the line run on it yourself.")
@@ -885,7 +885,7 @@ def check_failed(level: str, seen: list[str], account: str = "agent") -> str | N
         return f"nervus logged in, but not as {account} ({' '.join(seen)[:80]!r})"
     sudo = seen[1:2] == ["root"]
     if sudo and level != "full":
-        return (f"{account} can still use sudo without a password: something other than nervus's sudoers line "
+        return (f"{account} can still use sudo without a password: something other than nervus' sudoers line "
                 "allows it, a group or another file in /etc/sudoers.d. Remove that, or add the machine as full.")
     if not sudo and level == "full":
         return f"{account} cannot use sudo without a password, so the machine is not full"
@@ -895,10 +895,10 @@ def check_failed(level: str, seen: list[str], account: str = "agent") -> str | N
 
 
 class HostEnrollment:
-    """The enrollment route's work. `key` is nervus's public key line for
+    """The enrollment route's work. `key` is nervus' public key line for
     `agent`; `connect` opens SSH as agent trusting only the keys given; `pin`
-    is nervus's serving key as curl pins it, None where MCP is plain HTTP;
-    `own_machine_id` is nervus's machine's, None if unreadable; `reserved`
+    is nervus' serving key as curl pins it, None where MCP is plain HTTP;
+    `own_machine_id` is nervus' machine's, None if unreadable; `reserved`
     the names hosts.yaml has. The callables are read at each request."""
 
     def __init__(self, codes, store, audit, *, key: Callable[[], str], connect: Connect,
@@ -911,7 +911,7 @@ class HostEnrollment:
         accounts; `described` gives the machines described by hand by name, and
         `connect_described` opens SSH to one of them as nervus does, with the
         known_hosts file, as the account chosen for the call. `nervus_key` gives
-        nervus's own public key, for the script to find a line holding it.
+        nervus' own public key, for the script to find a line holding it.
         `taken` gives, for a machine described by hand, the accounts every
         hosts.yaml entry at its address is described with."""
         self.codes, self.store, self.audit = codes, store, audit
@@ -990,14 +990,14 @@ class HostEnrollment:
             self.audit.record_result(run_id, TOOL, {"failure_code": "spent"})
             raise Refused(404, UNKNOWN)
         machine_id = None
-        # nervus's check signs as the operator's, under this record (ADR-0025).
+        # nervus' check signs as the operator's, under this record (ADR-0025).
         certs.acting_for(None, run_id)
         made = self.codes.accounts_of(code.id)
         try:
             if made is None:
                 raise Refused(409, OLDER_CODE)
             machine_id, lines = _report(body)
-            # Lines of nervus's own, beside the host keys (ADR-0031 question 5).
+            # Lines of nervus' own, beside the host keys (ADR-0031 question 5).
             why_none = next((_reason(line.split(" ", 1)[1]) if " " in line else "it could not be made"
                              for line in lines if line.split(" ", 1)[0] == "nervus-readonly-none"), None)
             # The accounts the script made (ADR-0031 question 9), of this code's alone.
@@ -1035,7 +1035,7 @@ class HostEnrollment:
                                                 "readonly": None if why_none else made.readonly,
                                                 **({"readonly_none": why_none} if why_none else {}),
                                                 **certs.ssh_ports()})
-        return (f"nervus: {enrolled.name} is enrolled, {enrolled.level}.{before}{has} In nervus's page, give a "
+        return (f"nervus: {enrolled.name} is enrolled, {enrolled.level}.{before}{has} In nervus' page, give a "
                 f"token this machine to let a client use it.\n")
 
     async def _enroll(self, code, address: str, machine_id: str, lines: list[str], made, why_none,
@@ -1101,7 +1101,7 @@ class HostEnrollment:
         except asyncssh.HostKeyNotVerifiable:
             return None, f"the SSH server at {address} has other host keys than this machine sent: is {address} this machine?"
         except asyncssh.PermissionDenied:
-            return None, f"the SSH server at {address} refused nervus's key for {route.username}"
+            return None, f"the SSH server at {address} refused nervus' key for {route.username}"
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
             return None, f"no SSH at {address} ({type(exc).__name__}: {str(exc)[:120]})"
         try:
@@ -1129,7 +1129,7 @@ class HostEnrollment:
         known_hosts file's keys, and recorded."""
         host = self.described().get(code.name)
         if host is None or self.connect_described is None or self.machine_accounts is None:
-            raise Refused(409, f"{code.name} is not a machine described by hand in this nervus's inventory now")
+            raise Refused(409, f"{code.name} is not a machine described by hand in this nervus' inventory now")
         if why_none is not None:
             raise Refused(422, f"{code.name} cannot have a read-only account: {why_none}")
         if made.readonly == host.agent_user or made.readonly in set(self.taken(code.name)):
@@ -1139,7 +1139,7 @@ class HostEnrollment:
         try:
             conn = await self.connect_described(host)
         except asyncssh.PermissionDenied:
-            raise Refused(422, f"nervus checked {code.name} and did not record it: it refused nervus's key for "
+            raise Refused(422, f"nervus checked {code.name} and did not record it: it refused nervus' key for "
                                f"{made.readonly}") from None
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
             raise Refused(422, f"nervus checked {code.name} and did not record it: no SSH there "
@@ -1166,7 +1166,7 @@ class HostEnrollment:
                                f"so it did not add the machine's read-only account") from exc
         return (f"nervus: {code.name} has the read-only account {made.readonly}"
                 + (f", in {', '.join(groups)}" if groups else "")
-                + ". In nervus's page, a token can now be read-only there.\n")
+                + ". In nervus' page, a token can now be read-only there.\n")
 
     async def _check(self, address: str, level: str, keys: tuple[str, ...], route=None) -> str | None:
         if route is not None:
@@ -1177,7 +1177,7 @@ class HostEnrollment:
         except asyncssh.HostKeyNotVerifiable:
             return f"the SSH server at {address} has other host keys than this machine sent: is {address} this machine?"
         except asyncssh.PermissionDenied:
-            return f"the SSH server at {address} refused nervus's key"
+            return f"the SSH server at {address} refused nervus' key"
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
             return f"no SSH at {address} ({type(exc).__name__}: {str(exc)[:120]})"
         try:

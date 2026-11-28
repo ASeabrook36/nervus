@@ -124,7 +124,7 @@ def _script(path: Path, body: str) -> None:
 
 
 class Machine:
-    """nervus's machine, under one folder: its system paths, its commands."""
+    """nervus' machine, under one folder: its system paths, its commands."""
 
     def __init__(self, tmp: Path):
         self.root = tmp / "root"
@@ -343,7 +343,7 @@ def _files(top: Path, leave_out=()) -> dict:
 
 
 def _given_to_nervus(m) -> set[str]:
-    """What the logged chown and `install -o` calls gave nervus's account, each by the entry of
+    """What the logged chown and `install -o` calls gave nervus' account, each by the entry of
     /opt/nervus it is in ('' for /opt/nervus itself), or as var/log/nervus."""
     given = set()
     for line in m.logged():
@@ -406,13 +406,13 @@ def test_it_installs_nervus_and_starts_it(installed):
 
 
 def test_root_reads_nothing_by_name_in_nervus_s_secrets_as_it_installs(installed):
-    """It shows the start of each key it has just had nervus's account make. Root read them by
+    """It shows the start of each key it has just had nervus' account make. Root read them by
     name, in a folder that account owns; now that account reads them, each read given a time, as
     everywhere else root needs something from a folder that is not its own (procedure 062)."""
     m, done = installed
     reads = [line for line in m.logged() if line.startswith("runuser -u nervus -- timeout --foreground 10 cut ")]
     assert [line.rsplit("/", 1)[1] for line in reads] == ["nervus_ed25519.pub", "nervus_ca_ed25519.pub"], reads
-    shown = [line for line in done.stdout.splitlines() if "nervus's SSH key: " in line or "certificate authority: " in line]
+    shown = [line for line in done.stdout.splitlines() if "nervus' SSH key: " in line or "certificate authority: " in line]
     assert len(shown) == 2 and all("ssh-ed25519 AAAA" in line for line in shown), shown
 
 
@@ -507,7 +507,7 @@ def test_it_says_what_to_do_next_with_the_real_fingerprint(installed):
     assert "https://ui.test:8443/signin?link=ONE-TIME" in out
     # docs/install.md step 3 as it is since ADR-0015: the tier at setup first, then the Machines
     # page, no restart (procedure 037).
-    tier = out.index("On its setup page, the first it shows, choose nervus's tier (docs/install.md step 3)")
+    tier = out.index("On its setup page, the first it shows, choose nervus' tier (docs/install.md step 3)")
     assert tier < out.index("On its Machines page, add each machine nervus will reach (docs/install.md step 3)")
     assert "restart" not in out
     assert "Never give nervus full access to this machine" in out
@@ -531,7 +531,7 @@ def test_it_ends_with_nervus_s_key_as_the_lines_it_gives_carry_it(installed):
     assert out.index(f"  {fp}\n") < out.index(pin) < said < out.index("Next, from docs/install.md")
     assert "check that the key shown there is this one; if it is not, do not run it" in out
     # A client's computer no longer compares the root by eye: the line carries it, or nervus-trust compares it.
-    assert ("Its root certificate's fingerprint (keep it with nervus's key below; on a computer with a copy of\n"
+    assert ("Its root certificate's fingerprint (keep it with nervus' key below; on a computer with a copy of\n"
             "this repository, tools/nervus-trust compares it):\n") in out
     assert "compares it once" not in out
     # Each computer a client runs on takes the Clients page's line, once its key checks out; a clone, nervus-trust.
@@ -910,7 +910,7 @@ def test_an_ipv6_address_is_bracketed_in_urls(machine, clone):
 # The release page's line ends `sudo ./install.sh`, with nothing in it to edit, so the installer asks
 # which of this machine's own addresses and names clients and machines will use.
 
-# What `ip -j address show` gives on a machine with an address of every kind: those nervus's
+# What `ip -j address show` gives on a machine with an address of every kind: those nervus'
 # certificate names, and those it never does.
 INTERFACES = [
     {"ifname": "lo", "addr_info": [{"family": "inet", "local": "127.0.0.1", "scope": "host"},
@@ -939,7 +939,7 @@ LISTED = ["  1  192.0.2.5", "  2  2001:db8::5", "  3  198.51.100.7", "  4  host.
 
 def _network(m, interfaces=INTERFACES, hostname="host.test"):
     """The machine's own addresses, as `ip -j address show` gives them, or no `ip` at all; and its
-    hostname, as `hostname` gives it. nervus's tls-init, run by the install, reads the same `ip`, but
+    hostname, as `hostname` gives it. nervus' tls-init, run by the install, reads the same `ip`, but
     the hostname by itself (socket.gethostname()), so a test of the hostname tests what the installer
     asks and refuses, not what tls-init would do with it."""
     if interfaces is None:
@@ -952,14 +952,14 @@ def _network(m, interfaces=INTERFACES, hostname="host.test"):
 
 
 def _names(m) -> set[str]:
-    """The names and addresses nervus's certificate is for."""
+    """The names and addresses nervus' certificate is for."""
     from cryptography import x509
     cert = x509.load_pem_x509_certificates((m.opt / "secrets" / "tls.crt").read_bytes())[0]
     return {str(n.value) for n in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value}
 
 
 def _plan_names(out: str) -> str:
-    """What the plan says nervus's certificate is for."""
+    """What the plan says nervus' certificate is for."""
     return out.split("its TLS authority and certificate for:\n", 1)[1].splitlines()[0].strip()
 
 
@@ -983,7 +983,7 @@ def test_without_an_address_it_asks_listing_this_machines_own_addresses_and_its_
 
 
 def test_the_addresses_it_lists_are_the_ones_nervus_s_certificate_names(machine, clone):
-    # Read by the machine's own python3, which has none of nervus's libraries: the same list as
+    # Read by the machine's own python3, which has none of nervus' libraries: the same list as
     # tls.machine_addresses, which tls-init puts in the certificate, from the same `ip`.
     _network(machine)
     done = machine.run(clone, answer="")
@@ -1025,8 +1025,8 @@ NOT_A_NAME = "a name is labels of 1 to 63 letters, digits and hyphens, joined by
     ("0", "0 is not one of the numbers listed"),
     ("1 not_a_name", f"not_a_name will not do: {NOT_A_NAME}"),
     ("https://192.0.2.5", f"https://192.0.2.5 will not do: {NOT_A_NAME}"),
-    ("4", "none of them is an IP address: nervus's certificate needs one"),
-    ("nervus.test", "none of them is an IP address: nervus's certificate needs one"),
+    ("4", "none of them is an IP address: nervus' certificate needs one"),
+    ("nervus.test", "none of them is an IP address: nervus' certificate needs one"),
     # Names tls-init would refuse once the install had begun (tls.certificate_name).
     ("1 nervus..lan", f"nervus..lan will not do: {NOT_A_NAME}"),
     ("1 nervus-.lan", f"nervus-.lan will not do: {NOT_A_NAME}"),
@@ -1085,7 +1085,7 @@ def test_with_no_address_of_its_own_it_says_so_and_asks_for_one_to_be_typed(mach
     ("", "install.sh could not read this machine's hostname to use instead"),
 ], ids=["underscore", "localhost", "none"])
 def test_without_a_hostname_the_certificate_can_hold_an_install_is_given_a_name(machine, clone, hostname, why):
-    # nervus's certificate needs a DNS name (ADR-0021 B1). tls-init takes the machine's hostname where it
+    # nervus' certificate needs a DNS name (ADR-0021 B1). tls-init takes the machine's hostname where it
     # can, and refused one it cannot with "needs at least one DNS name" once the install had begun; so
     # the installer does not offer it, says so, and asks again for an answer with no name, Enter included.
     _network(machine, hostname=hostname)
@@ -1094,7 +1094,7 @@ def test_without_a_hostname_the_certificate_can_hold_an_install_is_given_a_name(
     out = done.stdout
     assert "(its hostname)" not in out
     assert f"And one must be a DNS name, which the certificate needs too: {why}" in out
-    assert out.count(f"  none of them is a DNS name, and nervus's certificate needs one: {why}") == 2
+    assert out.count(f"  none of them is a DNS name, and nervus' certificate needs one: {why}") == 2
     assert _plan_names(out) == "nervus.test, 192.0.2.5, and this machine's own addresses and hostname"
 
 
@@ -1290,7 +1290,7 @@ def _modes(m) -> dict:
 
 
 def test_a_strict_umask_in_the_persons_shell_changes_nothing_the_install_makes(machine, clone, tmp_path):
-    # sudo passes the shell's umask on. From `umask 077`, a venv nervus's account could not read, and
+    # sudo passes the shell's umask on. From `umask 077`, a venv nervus' account could not read, and
     # an install stopped at `Permission denied` (procedure 051, finding 1).
     usual = Machine(tmp_path / "usual")
     done = usual.run(clone, "--address", "192.0.2.5", "--yes", umask="022")
@@ -1510,7 +1510,7 @@ def test_when_pip_fails_no_link_is_made_and_it_says_what_is_left(machine, clone)
     done = machine.run(clone, "--address", "192.0.2.5", "--yes")
     assert done.returncode == 1
     assert "No matching distribution" in done.stderr  # pip's own reason, shown
-    assert "pip could not install nervus's libraries" in done.stderr and "package index" in done.stderr
+    assert "pip could not install nervus' libraries" in done.stderr and "package index" in done.stderr
     assert "The account nervus and the service were not made" in done.stderr
     assert f"remove {machine.opt} (sudo rm -rf {machine.opt}) before running it again" in done.stderr
     assert os.listdir(machine.opt) == ["releases"]
@@ -1609,7 +1609,7 @@ def _documented(name, tree, backup=None):
     block = re.search(rf"<!-- install:{name} -->\n```bash\n(.*?)\n```", INSTALL_DOC.read_text(), re.S)
     assert block, f"docs/install.md has no install:{name} block"
     cmd = (block.group(1).replace("<your copy of this repository>", str(tree))
-           .replace("<nervus's address>", "192.0.2.5").replace("<nervus's name>", "nervus.test")
+           .replace("<nervus' address>", "192.0.2.5").replace("<nervus' name>", "nervus.test")
            .replace("<the backup>", str(backup)))
     words = shlex.split(cmd)
     assert words[:3] == ["cd", str(tree), "&&"] and words[3] == "sudo" and words[4] == "./install.sh"
@@ -1686,7 +1686,7 @@ def test_restore_makes_no_keys_and_starts_nervus_only_through_the_restore(machin
     assert restore < log.index("systemctl start nervus") < log.index("systemctl enable nervus")
     assert log.index("systemctl enable nervus") < log.index("systemctl enable --now nervus-backup.timer")
     assert not [line for line in log if line.endswith("recovery-key")]
-    assert "no new keys: nervus's keys, certificates, database and audit log from the backup" in done.stdout
+    assert "no new keys: nervus' keys, certificates, database and audit log from the backup" in done.stdout
     assert "LOCKDOWN" in done.stdout and "nervus-ctl unlock --all" in done.stdout
     assert "AGE-SECRET-KEY" not in done.stdout and "NOTE" not in done.stdout
     # The drop-in is this machine's: its address.
@@ -1700,7 +1700,7 @@ def test_a_restore_ends_with_what_is_true_after_one_not_a_fresh_installs_steps(m
     done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
     assert done.returncode == 0, done.stdout + done.stderr
     end = done.stdout[done.stdout.index("nervus is restored from"):]
-    for fresh in ("choose nervus's tier", "add each machine nervus will reach", "issue a token for each client",
+    for fresh in ("choose nervus' tier", "add each machine nervus will reach", "issue a token for each client",
                   "tools/nervus-trust", "keep it with your tokens"):
         assert fresh not in end, fresh
     fp = certificate_fingerprint((machine.opt / "secrets" / "tls-root.crt").read_bytes())
@@ -1722,7 +1722,7 @@ def test_a_restore_ends_with_the_backup_s_key_as_the_lines_carry_it(machine, clo
     end = done.stdout[done.stdout.index("nervus is restored from"):]
     pin = _served_pin(machine)
     fp = certificate_fingerprint((machine.opt / "secrets" / "tls-root.crt").read_bytes())
-    assert f"nervus's key, the backup's too, as the lines its web UI gives you carry it:\n  {pin}\n" in end
+    assert f"nervus' key, the backup's too, as the lines its web UI gives you carry it:\n  {pin}\n" in end
     said = end.index("The web UI's Machines and Clients pages show this key above each line they give you to run.")
     assert end.index(fp) < end.index(pin) < said < end.index("Next, from docs/install.md (Backups)")
 
@@ -2009,7 +2009,7 @@ def test_from_a_strict_umask_an_upgrade_builds_a_release_nervus_can_read(upgrada
 
 
 def test_from_a_strict_umask_going_back_leaves_a_drop_in_every_backup_can_read(upgradable, clone, tmp_path):
-    # Each backup reads the drop-in as nervus's account. Written 0600 by going back, it stopped every
+    # Each backup reads the drop-in as nervus' account. Written 0600 by going back, it stopped every
     # later backup, the daily one too, with nothing else wrong (procedure 051, finding 1).
     m = upgradable
     tree = _newer(clone, tmp_path, "0.2.0", unit="--example-new-option on")
@@ -2088,7 +2088,7 @@ def test_an_off_switch_the_new_release_cannot_read_is_not_up(upgradable, clone, 
 
 
 def test_the_words_the_upgrade_looks_for_are_the_ones_nervus_prints(tmp_path):
-    # Its stand-in journal shows what the check does with them; this holds them to nervus's own.
+    # Its stand-in journal shows what the check does with them; this holds them to nervus' own.
     import asyncssh
     from nervus.tls import generate_own_authority, root_cert_path
     from test_main import _write_hosts, _write_key, _write_proxmox, _write_tokens
@@ -2124,7 +2124,7 @@ def _asked_on(m) -> list[str]:
 
 
 def test_going_back_asks_the_release_before_on_its_own_ports(upgradable, clone, tmp_path):
-    # A release that moves nervus's ports and does not come up. The release before is asked on the ports
+    # A release that moves nervus' ports and does not come up. The release before is asked on the ports
     # it serves, not on those of the release it came from, or it is called down while it answers.
     m = upgradable
     was, tree = _running(m), _newer(clone, tmp_path, "0.2.0")

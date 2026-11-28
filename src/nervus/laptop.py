@@ -3,15 +3,15 @@
 The Clients page, issuing a token, shows a line to run on the computer its client runs on, as the
 person, not as root: on macOS and Linux
 
-    curl -fsSk --pinnedpubkey 'sha256//<nervus's key>' 'https://<nervus>:8000/laptop/<code>' | sh
+    curl -fsSk --pinnedpubkey 'sha256//<nervus' key>' 'https://<nervus>:8000/laptop/<code>' | sh
 
 and in Windows PowerShell
 
-    iex (curl.exe -fsSk --pinnedpubkey 'sha256//<nervus's key>' 'https://<nervus>:8000/laptop/<code>/windows' | Out-String)
+    iex (curl.exe -fsSk --pinnedpubkey 'sha256//<nervus' key>' 'https://<nervus>:8000/laptop/<code>/windows' | Out-String)
 
 The script it fetches, written here for one code, does tools/nervus-trust's job with the root it
 carries, puts the helper a client runs for its headers, fetches the token with the same code and
-keeps it in a place of nervus's own, and prints the commands that tell the client to use nervus. It
+keeps it in a place of nervus' own, and prints the commands that tell the client to use nervus. It
 runs none of them (question 6).
 
 What the scripts hold to:
@@ -20,7 +20,7 @@ What the scripts hold to:
   so a shell given part of it finds the group unfinished and runs none of it, a cut word above the
   body included (procedure 069, step 4's review). The PowerShell line also hands the whole text
   to the parser before any of it runs.
-- **They carry nothing secret.** nervus's root and address are public; the code is in the URL the
+- **They carry nothing secret.** nervus' root and address are public; the code is in the URL the
   person ran. The token comes only by presenting the code (POST), once (nervus.token_codes).
 - **The token is never on a screen, in a clipboard, or in a command's arguments** (verification
   6): the shell holds it in a variable and gives it to the keychain on its standard input; on Linux
@@ -52,10 +52,10 @@ from nervus.token_codes import CLIENTS, CodeRefused, TokenCodes
 
 TARGET = Path(__file__).resolve().parent / "target"
 TOOL = "laptop"
-HTTPS_ONLY = ("this nervus serves plain HTTP, and a laptop's line needs HTTPS: it checks nervus's key before it "
+HTTPS_ONLY = ("this nervus serves plain HTTP, and a laptop's line needs HTTPS: it checks nervus' key before it "
               "runs anything nervus sends")
 LOCKED = "nervus is locked down, so it hands over no token; ask its operator"
-UNKNOWN = ("this line's code is unknown, used or expired; on nervus's Clients page, give the token a new line, "
+UNKNOWN = ("this line's code is unknown, used or expired; on nervus' Clients page, give the token a new line, "
            "or issue another")
 # A host as a URL may carry it, and as a file's name does: what the scripts put in a path.
 HOST = re.compile(r"[A-Za-z0-9.:-]+")
@@ -68,7 +68,7 @@ class Refused(Exception):
 
 
 def laptop_url(host: str, port: int, code: str, windows: bool = False) -> str:
-    """Where a laptop fetches its script: nervus's MCP port at `host`. Port 443 is left out, as curl
+    """Where a laptop fetches its script: nervus' MCP port at `host`. Port 443 is left out, as curl
     leaves it out of what it asks for, so the script's own URL is the line's."""
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"  # an IPv6 address
@@ -77,8 +77,8 @@ def laptop_url(host: str, port: int, code: str, windows: bool = False) -> str:
 
 def laptop_line(url: str, pin: str) -> str:
     """The macOS and Linux line (question 4 a), run as the person: the script fetched pinned to
-    nervus's key, `-k` only stopping curl asking the computer's own authorities, which do not know
-    nervus's; `-f`, so an answer that is not the script is never handed to the shell."""
+    nervus' key, `-k` only stopping curl asking the computer's own authorities, which do not know
+    nervus'; `-f`, so an answer that is not the script is never handed to the shell."""
     return f"curl -fsSk --pinnedpubkey {shlex.quote(pin)} {shlex.quote(url)} | sh\n"
 
 
@@ -95,7 +95,7 @@ def powershell_line(url: str, pin: str) -> str:
 
 
 def _names(host: str, token_id: str) -> tuple[str, str]:
-    """The names the scripts give nervus's files on the laptop: `safe`, the host as tools/nervus-trust
+    """The names the scripts give nervus' files on the laptop: `safe`, the host as tools/nervus-trust
     names its root (`root-<safe>.pem`), and `name`, the token's, `<safe>-<token id>`."""
     bare = host.strip("[]")
     if not HOST.fullmatch(bare):
@@ -110,14 +110,14 @@ def _helper(name: str) -> str:
 
 def laptop_script(*, origin: str, host: str, url: str, pin: str, root_pem: str, token_id: str, client: str) -> str:
     """The macOS and Linux script for one code: nervus at `origin` (https://<host>:<port>), its
-    line's `url`, nervus's key as curl pins it, nervus's root, and the token it hands over, for
+    line's `url`, nervus' key as curl pins it, nervus' root, and the token it hands over, for
     `client`, one of CLIENTS."""
     if client not in CLIENTS:
         raise ValueError(f"not a client nervus knows: {client!r}")
     if any(c in text for text in (origin, host, url, pin, token_id) for c in "\r\n\0'\""):
         raise ValueError("a value for the script holds a line break or a quote")
     if "-----BEGIN CERTIFICATE-----" not in root_pem or "'" in root_pem:
-        raise ValueError("nervus's root is not a certificate the script can carry")
+        raise ValueError("nervus' root is not a certificate the script can carry")
     safe, name = _names(host, token_id)
     helper = _helper("nervus-headers")
     if not helper.endswith("\n") or "NERVUS_HELPER" in helper.splitlines():
@@ -163,7 +163,7 @@ def laptop_powershell(*, origin: str, host: str, url: str, pin: str, root_pem: s
     if any(c in text for text in (origin, host, url, pin, token_id) for c in "\r\n\0'\"`$"):
         raise ValueError("a value for the script holds a line break, a quote or a character PowerShell expands")
     if "-----BEGIN CERTIFICATE-----" not in root_pem or "'" in root_pem:
-        raise ValueError("nervus's root is not a certificate the script can carry")
+        raise ValueError("nervus' root is not a certificate the script can carry")
     safe, name = _names(host, token_id)
     helper = _helper("nervus-headers.ps1")
     if "'@" in helper:
@@ -209,8 +209,8 @@ $nervusHelper = @'
 
 
 class LaptopRoute:
-    """The laptop route's work. `pin` is nervus's serving key as curl pins it, None where MCP is
-    plain HTTP; `root` reads nervus's root certificate, the PEM a client trusts; `locked` says
+    """The laptop route's work. `pin` is nervus' serving key as curl pins it, None where MCP is
+    plain HTTP; `root` reads nervus' root certificate, the PEM a client trusts; `locked` says
     whether nervus is locked down. Each is read at every request."""
 
     def __init__(self, codes: TokenCodes, audit, *, pin: Callable[[], str | None], root: Callable[[], str],
@@ -257,7 +257,7 @@ class LaptopRoute:
             self.audit.record_result(run_id, TOOL, {"handed_over": True})
         except AuditError:
             # The token is handed over and its record is not written: it is the person's still, whose run
-            # gets it now, and the intent above names it. Said on nervus's own log.
+            # gets it now, and the intent above names it. Said on nervus' own log.
             print(f"nervus: token {code.token_id} handed over to {client}, its result not audited", flush=True)
         return token_value
 

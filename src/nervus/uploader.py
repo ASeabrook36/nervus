@@ -2,7 +2,7 @@
 file (ADR-0020 decision G).
 
 A delivery may take minutes: through a VM's guest agent, files move at about
-0.17 MB/s (procedure 026). So the route starts it as a task of nervus's own and
+0.17 MB/s (procedure 026). So the route starts it as a task of nervus' own and
 waits for it only up to `wait` seconds. A client timeout or disconnect ends the
 wait, not the delivery. Asking again, by request key, finds the same upload.
 
@@ -68,7 +68,7 @@ class Uploader:
         self._running: dict[str, asyncio.Task] = {}
 
     def start(self, upload: Upload, run_id: str) -> None:
-        """Deliver this upload as nervus's own work. `run_id` is the sending
+        """Deliver this upload as nervus' own work. `run_id` is the sending
         request's audit intent, whose result is written when it ends."""
         task = asyncio.get_running_loop().create_task(self._work(upload, run_id))
         self._running[upload.id] = task
@@ -85,12 +85,12 @@ class Uploader:
     async def tidy(self, interrupted: list[Upload]) -> None:
         """After a stop: ask each interrupted delivery's target to remove the
         temporary file it may have left (decision G). Best effort: its name
-        says it is nervus's, so one left behind is recognisable.
+        says it is nervus', so one left behind is recognisable.
 
         No client asks for this, so each clean-up has its own audit record,
         `actor: operator`, and its login is signed `operator run=<record>`
         (ADR-0025, the operator's choice at step 3). A machine enrolled with
-        nervus's CA admits nothing else. Without the record, nothing connects."""
+        nervus' CA admits nothing else. Without the record, nothing connects."""
         cleanup = getattr(self.deliver, "cleanup", None)
         for upload in interrupted if cleanup else ():
             try:

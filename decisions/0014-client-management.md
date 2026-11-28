@@ -66,7 +66,7 @@ would leave nervus down rather than back on the old release. Question F.
 1. **Make `/opt/nervus/secrets` writable** to the service. One unit line. But the directory
    also holds the fleet key and the token file, and its being read-only to nervus is
    deliberate: the unit says it "keeps `get` away from the secrets and the code".
-2. **Move the switch file into nervus's state directory**, `/var/lib/nervus/switches.yaml`,
+2. **Move the switch file into nervus' state directory**, `/var/lib/nervus/switches.yaml`,
    which the unit already makes writable (`StateDirectory=nervus`). It stays a text file of its
    own, apart from the database, as ADR-0011 decision 2 requires, and root on the nervus
    machine can still edit it by hand. The deploy moves it once, keeping its content, and the unit's
@@ -77,7 +77,7 @@ would leave nervus down rather than back on the old release. Question F.
    root process, for a file whose whole purpose is to be easy to change.
 
 **Recommended: 2.** The secrets stay read-only to nervus, no new path is opened, and the file
-lands where nervus's other writable state already is. The cost is a one-time move in the
+lands where nervus' other writable state already is. The cost is a one-time move in the
 deploy, which the deploy and `tools/ensure-switches` must learn, tested before it
 runs, and an amendment to ADR-0003 decision 2's path.
 
@@ -121,7 +121,7 @@ installation's tokens move there "once", how to be decided now.
    decided as permanent rather than as a step.
 
 **Recommended: 1.** It delivers ADR-0006 verification 9 (a token issued and used "without
-editing any of nervus's files") without moving the tokens the deploy tools guard. The import
+editing any of nervus' files") without moving the tokens the deploy tools guard. The import
 of ADR-0011 consequence 3 stays open, to be decided with whichever piece next changes the
 token tools, most likely piece 7, when grants replace tokens anyway.
 
@@ -206,7 +206,7 @@ where the schema is, so a later change that is incompatible does bump it.
 - **What cannot be audited does not happen, except taking access away** (ADR-0001 s10, and
   ADR-0012's sign-out). Issuing, switching on and lifting lockdown are refused if their record
   cannot be written; switching off and lockdown stand without it, and say so.
-- **Every form needs the session's form token and nervus's own origin** (ADR-0012).
+- **Every form needs the session's form token and nervus' own origin** (ADR-0012).
 - **A switched-off client still learns nothing about why** (ADR-0003 question B), and an
   issued-then-revoked token is refused exactly as an unknown one, after the same 50 ms (ADR-0003
   decision D).
@@ -248,7 +248,7 @@ where the schema is, so a later change that is incompatible does bump it.
 
 Moves to Accepted when observed in tests first seen to fail, or on an installation.
 
-1. A token issued in the UI is used by a client at once, with no file of nervus's edited and no
+1. A token issued in the UI is used by a client at once, with no file of nervus' edited and no
    restart, and is labelled unconfined in the UI and in every audit record of its calls
    (ADR-0006 verification 9). The tokens in the file are labelled the same.
 2. Revoking a token asks for its id, and its next call is refused exactly as an unknown
@@ -278,7 +278,7 @@ Moves to Accepted when observed in tests first seen to fail, or on an installati
 
 **Where each stood, 2026-10-12, before the deploy.** All in tests first seen to fail, with
 the code missing or broken on purpose; the commit messages say how.
-- **1:** a token issued in the UI works on a running nervus's next call (end to end), and is
+- **1:** a token issued in the UI works on a running nervus' next call (end to end), and is
   labelled unconfined on the page and in every audit record, as are the file's tokens.
 - **2:** revoking needs the id typed; a revoked token's refusal is the same as an unknown
   token's, through the same middleware and its 50 ms wait.
@@ -300,7 +300,7 @@ audit record each.
 
 ## Amendment 2026-11-13: the switches file is written through its handle (procedure 058)
 
-Decision A put the switches file in nervus's state directory, which nervus's account owns, so that
+Decision A put the switches file in nervus' state directory, which nervus' account owns, so that
 the UI can write it; `nervus-ctl`, run as root, writes it there too. The writer made the new copy
 beside the old one, then set its mode and owner **by name**, then renamed it. In a folder another
 account owns a name proves nothing: a process of that account can swap the new copy's name for a link

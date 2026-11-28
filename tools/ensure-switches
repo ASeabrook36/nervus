@@ -1,8 +1,8 @@
 #!/opt/nervus/.venv/bin/python
-"""ensure-switches -- make sure nervus's off switch exists, without ever lifting a lock.
+"""ensure-switches -- make sure nervus' off switch exists, without ever lifting a lock.
 
 Run on the nervus machine (inside its container, if it has one), as root, with
-nervus's own venv, by whatever deploys nervus:
+nervus' own venv, by whatever deploys nervus:
 
     /opt/nervus/.venv/bin/python /opt/nervus/releases/<release>/tools/ensure-switches [--check] [--owner USER] [--from OLD] <path>
 
@@ -48,7 +48,7 @@ EVERYTHING_ON = "lockdown: false\ndisabled: []\n"
 
 def read_plain(path: Path) -> str:
     """The text of the file at `path`, opened without waiting and read only if it is a file.
-    nervus's own account owns the folder, and can put a pipe where the file was: a plain read
+    nervus' own account owns the folder, and can put a pipe where the file was: a plain read
     of a pipe waits for a writer that never comes, and whatever ran this waits with it. As
     nervus.plainfile.read_text, which this cannot use: see above."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
@@ -147,7 +147,7 @@ def main(argv: list[str]) -> int:
         with os.fdopen(fd, "w") as f:
             f.write(content)
             f.flush()
-            # Mode and owner through the handle, never the name: this folder is nervus's
+            # Mode and owner through the handle, never the name: this folder is nervus'
             # account's and this runs as root, so a name swapped for a link must not carry
             # root's chmod and chown to what the link names (procedure 058).
             os.fchmod(fd, 0o600)

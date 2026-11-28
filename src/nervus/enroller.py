@@ -3,7 +3,7 @@
 The guest agent is the trust anchor, as a person at the console is for a host.
 Through it, as root in the VM, one fixed script:
 
-- creates `agent` if it is missing, with exactly nervus's public key in its
+- creates `agent` if it is missing, with exactly nervus' public key in its
   `authorized_keys`, and a sudoers file giving it passwordless `sudo`, checked
   by `visudo` before it is put in place (ADR-0001 s4);
 - makes sure the SSH server is running, and waits for its host keys;
@@ -66,7 +66,7 @@ HOST_KEY_WAIT_SECONDS = 30
 SCRIPT_TIMEOUT = 90.0
 MARKER = "nervus-host-keys"
 
-# $1 nervus's CA public key, one line, written after `cert-authority` (ADR-0025
+# $1 nervus' CA public key, one line, written after `cert-authority` (ADR-0025
 # decision 4: agent trusts certificates nervus signs); $2 the sudoers directory; $3 the SSH
 # server's directory; $4 how many seconds to wait for its host keys; $5 the directory
 # for the challenge, root's alone (/run); $6 the challenge, 32 hex digits nervus chose.
@@ -147,7 +147,7 @@ def ssh_connector(key_path: Path, port: int = 22, timeout: float = SSH_CONNECT_S
     """The Connect nervus uses: its own key, the pinned keys, strict checking;
     with a certificate naming the call, on a client's call, when nervus has its
     CA (ADR-0025); as the account chosen for the call (ADR-0031), which for a VM
-    is `agent`, or `agent` where nervus's own work chose none."""
+    is `agent`, or `agent` where nervus' own work chose none."""
     def connect(address: str, keys: tuple[str, ...], machine: str | None = None):
         route = certs.route()
         return ssh.connect(address=address, port=port, username=route.username if route else AGENT_USER,
@@ -244,7 +244,7 @@ class Enroller:
         except asyncssh.HostKeyNotVerifiable:
             return "another machine's host key", ""
         except asyncssh.PermissionDenied:
-            return "it refused nervus's key", ""
+            return "it refused nervus' key", ""
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
             return f"no SSH ({type(exc).__name__}: {str(exc)[:120]})", ""
         command = (CHECK_COMMAND if challenge is None

@@ -454,3 +454,41 @@ def read_row(path: Path, at: int) -> Row | None:
             result = _find_result(log, entry)
             return Row((entry, result) if result else (entry,))
         return Row((entry,))
+
+
+# The most rows the Overview's count reads (ADR-0033 question 7): a day busier than this says "more than".
+COUNT_CEILING = 50_000
+
+
+@dataclass(frozen=True)
+class Count:
+    """Calls and refusals since a moment; `more` when the count stopped at its ceiling with more to count."""
+
+    calls: int
+    refused: int
+    more: bool
+
+
+def count_since(path: Path, since: float, ceiling: int = COUNT_CEILING) -> Count:
+    """The calls and refusals the log holds from `since` on, read from the end
+    backwards, as the newest page is, and stopping at the first row older than
+    `since`. Operator actions and lines that are not records are not counted.
+    At most `ceiling` rows are counted, so a long day cannot hold the page up."""
+    calls = refused = 0
+    with plainfile.open_file(path) as f:
+        log = _Log(f)
+        for row, _ in _rows(log, log.size):
+            when = row.when
+            if when is None:
+                continue
+            if when < since:
+                break
+            if row.kind not in ("call", "refused"):
+                continue
+            if calls + refused == ceiling:
+                return Count(calls, refused, more=True)
+            if row.kind == "call":
+                calls += 1
+            else:
+                refused += 1
+    return Count(calls, refused, more=False)

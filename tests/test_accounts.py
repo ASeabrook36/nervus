@@ -256,7 +256,7 @@ async def test_a_read_only_connection_offers_only_a_certificate_carrying_the_rea
 
 async def test_a_machine_admitting_only_nervus_s_plain_key_refuses_a_read_only_call(ssh_server, ca):
     """Question 1a on the wire (procedure 068, section 12): given a key with its certificate, the SSH
-    library offers the certificate and then the bare key, so a machine whose line admits nervus's plain
+    library offers the certificate and then the bare key, so a machine whose line admits nervus' plain
     key with no forced command would have run a read-only call unconfined. This one trusts the plain
     key and not the authority: it must refuse the call."""
     certs.acting_for("t", RUN)
@@ -268,7 +268,7 @@ async def test_a_machine_admitting_only_nervus_s_plain_key_refuses_a_read_only_c
     except asyncssh.PermissionDenied:
         return
     conn.close()  # so the server's close does not wait on it
-    pytest.fail("a machine that admits only nervus's plain key admitted a read-only call")
+    pytest.fail("a machine that admits only nervus' plain key admitted a read-only call")
 
 
 async def test_the_same_machine_still_admits_a_read_write_call_by_the_plain_key(ssh_server, ca):
@@ -329,7 +329,7 @@ def test_the_certificate_s_forced_command_is_set_only_when_asked(ca, tmp_path):
 
 
 def _run_head(script: str, home: Path) -> None:
-    """The lines of nervus's script before the client's command, as bash runs them."""
+    """The lines of nervus' script before the client's command, as bash runs them."""
     head = script.split("{\n", 1)[0]
     subprocess.run(["bash", "-c", head.replace("set -o pipefail\n", "") + "\ntrue"], check=True,
                    env={**os.environ, "HOME": str(home)})

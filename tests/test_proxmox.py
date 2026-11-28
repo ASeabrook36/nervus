@@ -247,7 +247,7 @@ async def test_an_unreachable_api_is_an_error_without_the_secret(pki):
 ])
 def test_whole_node_bulk_actions_are_refused(path):
     # These check the privilege on the node, then act on every guest with no per-guest
-    # check, so the NoAccess on nervus's own container does not stop them. nervus never
+    # check, so the NoAccess on nervus' own container does not stop them. nervus never
     # acts on all guests at once (procedure 056, finding 4).
     with pytest.raises(ProxmoxError):
         check_request("POST", path, None)

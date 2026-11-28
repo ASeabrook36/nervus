@@ -1,14 +1,14 @@
-"""Opening one of nervus's files: a plain file, or a refusal that names what is
+"""Opening one of nervus' files: a plain file, or a refusal that names what is
 there instead. Never a wait.
 
-nervus's settings, its secrets, the off switch and the audit log sit in folders
-that nervus's own account owns. nervus-ctl reads the same names as root.
+nervus' settings, its secrets, the off switch and the audit log sit in folders
+that nervus' own account owns. nervus-ctl reads the same names as root.
 Whoever owns a folder can put a named pipe where a file was, and a plain open
 of a pipe waits for the other end, which never comes: a command the operator
 ran would sit there saying nothing. Opened to write, a pipe somebody is reading
 takes what was meant for the file.
 
-So nervus's own code opens these names here. The name is opened without
+So nervus' own code opens these names here. The name is opened without
 waiting, and what was opened is looked at before a byte is read or written: a
 pipe, a folder, a socket or a device is refused as NotAFile, an OSError like
 any other file that cannot be read, so each caller says it the way it says

@@ -180,7 +180,7 @@ def test_a_backup_made_while_nervus_writes_holds_every_earlier_write_whole(insta
     connection writes all the while; the backup's database passes SQLite's own
     check and holds every link made before the backup began.
 
-    A connection is held open throughout, as one of nervus's is whenever two
+    A connection is held open throughout, as one of nervus' is whenever two
     overlap: then recent changes sit in the write-ahead file, not the main
     one, and a copy of the main file alone would miss them."""
     reader = sqlite3.connect(install.database.path)

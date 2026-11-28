@@ -18,7 +18,7 @@ class JobError(Exception):
 # name and its job paths under ~/.nervus/jobs, so it must match a safe shape: a shell
 # metacharacter or a slash would otherwise inject or escape the jobs directory. The
 # caller already has exec on that host, so this is defence in depth, not a boundary
-# (procedure 056, C6). nervus's own default is a uuid4, which matches.
+# (procedure 056, C6). nervus' own default is a uuid4, which matches.
 _JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 

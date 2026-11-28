@@ -17,7 +17,7 @@
 # It stops at the first thing that is not as expected. In order:
 #
 #   1. Reads, changing nothing: that this is the node named; that no user, role
-#      or token named for nervus exists yet; that nervus's container is running
+#      or token named for nervus exists yet; that nervus' container is running
 #      and holds neither proxmox.yaml nor pve-root-ca.pem; that API_HOST resolves;
 #      and the full privilege list, read from the Administrator role on this
 #      machine rather than typed in.
@@ -26,16 +26,16 @@
 #      token nervus@pve!nervus with privilege separation.
 #   3. Grants NervusScoped on / and NoAccess on /vms/<NERVUS_CT>, to both the user
 #      and the token: with privilege separation a token gets only what both hold.
-#      Storage holding nervus's own disk needs its NoAccess too, set separately.
-#   4. Has the nervus account write the token and Proxmox's root CA in nervus's
+#      Storage holding nervus' own disk needs its NoAccess too, set separately.
+#   4. Has the nervus account write the token and Proxmox's root CA in nervus'
 #      container, as /opt/nervus/secrets/proxmox.yaml and pve-root-ca.pem, both
-#      0600 and nervus's own, and read each back to compare it with what was
+#      0600 and nervus' own, and read each back to compare it with what was
 #      sent. The secret is never printed. It exists only in Proxmox and in
 #      that file (ADR-0009 consequence 3); if it is lost, make a new token.
 #   5. Verifies, read-only: the role's privileges; the token's effective
 #      permissions on / and /vms/<NERVUS_CT>; live API calls with the token,
-#      trusting only Proxmox's CA (the version answers, nervus's container is
-#      refused and missing from the guest list); and, from inside nervus's
+#      trusting only Proxmox's CA (the version answers, nervus' container is
+#      refused and missing from the guest list); and, from inside nervus'
 #      container, a TLS handshake to API_HOST:8006 with exactly the pin nervus
 #      will use.
 #
@@ -73,7 +73,7 @@ ok()   { printf '[proxmox-access]   ok  %s\n' "$*"; }
 die()  { printf '[proxmox-access] STOP  %s\n' "$*"; exit 1; }
 
 [ -n "$EXPECTED_NODE" ] && [ -n "$FQDN" ] && [ -n "$NERVUS_CT" ] \
-  || die "name all three: NODE=<node> API_HOST=<name nervus reaches the API by> NERVUS_CT=<nervus's container id> bash proxmox-access"
+  || die "name all three: NODE=<node> API_HOST=<name nervus reaches the API by> NERVUS_CT=<nervus' container id> bash proxmox-access"
 [[ $NERVUS_CT =~ ^[0-9]+$ ]] && [ "$NERVUS_CT" -ge 100 ] || die "NERVUS_CT must be a container id, a number of 100 or more; got '$NERVUS_CT'"
 [[ $FQDN =~ ^[A-Za-z0-9.-]+$ ]] || die "API_HOST must be a host name or address; got '$FQDN'"
 [[ $EXPECTED_NODE =~ ^[A-Za-z0-9-]+$ ]] || die "NODE must be a node name; got '$EXPECTED_NODE'"
@@ -174,7 +174,7 @@ pveum acl modify "/vms/$NERVUS_CT" --roles NoAccess --users "$USER_ID" --tokens 
   || die "could not set NoAccess on /vms/$NERVUS_CT"
 ok "NoAccess on /vms/$NERVUS_CT for the user and the token"
 
-# --- 4. write into nervus's container ------------------------------------------
+# --- 4. write into nervus' container ------------------------------------------
 say "4. writing the settings into CT $NERVUS_CT"
 {
   printf '# Written by tools/proxmox-access on %s (ADR-0009 decision 2).\n' "$(date -u +%FT%TZ)"
@@ -190,7 +190,7 @@ unset SECRET
 # name, then renamed over it, 0600, and only if the whole file arrived. nervus owns this folder,
 # so root does nothing there by path: a link planted at either name would otherwise carry root's
 # write, and its chown, to whatever the link names (procedures 056 and 058). tools/proxmox-accounts
-# writes nervus's known_hosts the same way.
+# writes nervus' known_hosts the same way.
 put_as_nervus() {  # put_as_nervus <file here> <path in the container>
   pct exec "$NERVUS_CT" -- runuser -u nervus -- sh -c \
     'umask 077; t=$(mktemp "$1.XXXXXX") && cat > "$t" && [ -s "$t" ] && mv -f "$t" "$1" || { [ -z "$t" ] || rm -f "$t"; exit 1; }' \

@@ -1,10 +1,11 @@
 """Reading the audit log for the viewer (ADR-0013 decisions A, B, E and H).
 
-The logs here are written by nervus's own AuditLog, so their records have the
+The logs here are written by nervus' own AuditLog, so their records have the
 shapes the real one has, as read off a deployed nervus on 2026-10-12. No real record is
 used: a command can hold anything (rule 7)."""
 
 import json
+import time
 
 import pytest
 
@@ -283,7 +284,7 @@ def test_a_call_that_names_a_vm_by_its_id_shows_it_and_is_found_by_it(log):
 
 def test_a_refused_call_that_named_a_vm_is_found_by_it(log):
     log.record_refusal("exec", {"token_id": "t", "host": None, "vmid": 104,
-                                "reason": "VMs need nervus's Proxmox settings (--proxmox)"})
+                                "reason": "VMs need nervus' Proxmox settings (--proxmox)"})
     row, = read_page(log.path, Query(host="vmid 104")).rows
     assert row.kind == "refused" and row.machines == ("vmid 104",)
 
@@ -404,3 +405,39 @@ def test_pairing_is_bounded_so_a_far_apart_pair_does_not_scan_the_whole_log(log)
     # beyond the bound it is shown on its own (procedure 056, finding 3).
     row = read_row(log.path, 0)
     assert len(row.entries) == 1 and row.entries[0].phase == "intent"
+
+
+# --- the Overview's count of the day (ADR-0033 question 7) ------------------------------
+
+
+def test_the_days_count_takes_calls_and_refusals_since_the_moment_given(log):
+    _call(log, "yesterday")
+    log.record_refusal("initialize", {"token_id": "off", "reason": "switches: disabled"})
+    time.sleep(0.01)
+    since = time.time()
+    time.sleep(0.01)
+    _call(log, "a")
+    _call(log, "b", exit_code=1)
+    _call(log, "still running", result=False)
+    log.record_refusal("exec", {"token_id": "t", "reason": "host not allowed"})
+    log.record_operator("lock", {"target": "all"})
+    with log.path.open("ab") as f:
+        f.write(b"not json\n")
+    assert audit_view.count_since(log.path, since) == audit_view.Count(calls=3, refused=1, more=False)
+
+
+def test_the_days_count_stops_at_its_ceiling_and_says_so(log):
+    since = time.time() - 1
+    for i in range(5):
+        _call(log, f"c{i}")
+    assert audit_view.count_since(log.path, since, ceiling=3) == audit_view.Count(calls=3, refused=0, more=True)
+    assert audit_view.count_since(log.path, since, ceiling=5) == audit_view.Count(calls=5, refused=0, more=False)
+
+
+def test_the_days_count_of_an_empty_log_is_nothing_and_of_a_missing_one_an_error(log):
+    # As the viewer's (test_an_empty_or_missing_log): the page says it could not read the log, never "0".
+    log.path.write_bytes(b"")
+    assert audit_view.count_since(log.path, 0) == audit_view.Count(calls=0, refused=0, more=False)
+    log.path.unlink()
+    with pytest.raises(FileNotFoundError):
+        audit_view.count_since(log.path, 0)

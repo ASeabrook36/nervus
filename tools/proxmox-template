@@ -15,7 +15,7 @@
 #
 # It stops at the first thing that is not as expected. In order:
 #
-#   1. Reads, changing nothing: root on the node named; the template id free; nervus's
+#   1. Reads, changing nothing: root on the node named; the template id free; nervus'
 #      user and token present; the role, if it exists, holding exactly
 #      VM.Audit and VM.Clone; the storages it uses; genisoimage present.
 #   2. Fetches the pinned Debian image into local:import and checks its SHA-512.
@@ -28,13 +28,13 @@
 #   6. Clears what must differ per clone (cloud-init state, machine id, SSH
 #      host keys), shuts the VM down, swaps the seed disc for Proxmox's own
 #      cloud-init drive (DHCP, no upgrade at first boot), and makes it a template.
-#   7. Protects it (ADR-0017 E1): NervusTemplateUse on /vms/<id> for nervus's
+#   7. Protects it (ADR-0017 E1): NervusTemplateUse on /vms/<id> for nervus'
 #      user and token, and protection: 1.
 #   8. Verifies: the token holds exactly VM.Audit and VM.Clone there; the
 #      template's configuration; that it is in no pool.
 #   9. Removes the image and the seed disc. The template does not need them.
 #
-# Protecting nervus's own container (ADR-0017 K1) is not this script's job.
+# Protecting nervus' own container (ADR-0017 K1) is not this script's job.
 #
 # Settings can be read without building, for review and for the tests:
 #   bash tools/proxmox-template --print-settings | --print-user-data | --print-meta-data

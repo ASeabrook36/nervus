@@ -65,7 +65,7 @@ class EnrolledHost:
     enrolled_by: str
 
     def as_host(self, accounts=None) -> Host:
-        """The machine as nervus's tools use a host: at its address, pinned to
+        """The machine as nervus' tools use a host: at its address, pinned to
         its own keys, with the accounts its enrollment made (ADR-0031).
 
         `accounts` is its `machine_account` row, believed only if it was made
