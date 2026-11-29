@@ -716,7 +716,14 @@ def _owner(service: Service) -> tuple[int, int] | None:
 
 
 def _systemctl(*args: str) -> None:
-    done = subprocess.run(["systemctl", *args], capture_output=True, text=True)
+    try:
+        done = subprocess.run(["systemctl", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        # nervus' container image has no service manager: there a backup is restored by its setup,
+        # with nervus stopped, on fresh storage (ADR-0034, "Settled already").
+        raise ConfigError(f"there is no systemctl here to {args[0]} nervus with. In nervus' container image a "
+                          "backup is restored by its setup, on fresh storage: docker compose run --rm setup "
+                          "--restore <backup>") from None
     if done.returncode != 0:
         raise ConfigError(f"systemctl {' '.join(args)} failed: {(done.stderr or done.stdout).strip()}")
 
@@ -733,8 +740,10 @@ def _backup_path(service: Service, file: str) -> Path:
     return restore.backups_folder(service) / file
 
 
-def backup(service: Service, out) -> int:
-    """Question 4: one backup, as nervus' account, then the keeping."""
+def make_backup(service: Service) -> dict:
+    """Question 4: one backup, as nervus' account, then the keeping. What was made: its `file`, its
+    `size`, the backups `removed` as no longer kept, and the recovery key it is locked to, as `key`.
+    The container image's start makes one this way when the release changes (ADR-0034 question 5)."""
     key = recipient(service.recovery_key)
     pieces = restore.pieces(service)
     request = {
@@ -744,7 +753,13 @@ def backup(service: Service, out) -> int:
         "recipient": key, "folder": str(restore.backups_folder(service)),
         "audit_log": str(service.audit_log), "database": str(service.database),
     }
-    made = _as_account(service, _BACKUP, [], "the backup", stdin=json.dumps(request))
+    return {**_as_account(service, _BACKUP, [], "the backup", stdin=json.dumps(request)), "key": key}
+
+
+def backup(service: Service, out) -> int:
+    """Question 4: one backup, as nervus' account, then the keeping."""
+    made = make_backup(service)
+    key = made["key"]
     print(f"made {made['file']} ({made['size'] / 1e6:.1f} MB), locked to the recovery key {key[:16]}…", file=out)
     for name in made["removed"]:
         print(f"  removed {name}, no longer kept", file=out)
@@ -778,9 +793,11 @@ def backup_check(service: Service, file: str, out, secret) -> int:
     return 0
 
 
-def restore_backup(service: Service, file: str, yes: bool, out, ask, secret) -> int:
+def restore_backup(service: Service, file: str, yes: bool, out, ask, secret, manage: bool = True) -> int:
     """Question 5a: check first, then stop nervus, keep what is replaced, put
-    the backup in place, clear what is short-lived, lockdown, start."""
+    the backup in place, clear what is short-lived, lockdown, start. With
+    `manage` false nervus is neither stopped nor started: the container image's
+    setup restores with nervus not yet started, and starts it after (ADR-0034)."""
     path = _backup_path(service, file)
     identity_text = secret(SECRET_PROMPT)
     stage = service.audit_log.with_name(f".{service.audit_log.name}.{os.urandom(8).hex()}.restore")
@@ -797,14 +814,16 @@ def restore_backup(service: Service, file: str, yes: bool, out, ask, secret) -> 
     print("These files are replaced (what is there now is kept in a dated folder beside the database):", file=out)
     for dest in sorted(set(plan.values()) | {service.audit_log}, key=str):
         print(f"  {dest}", file=out)
-    print("nervus stops, then starts again in lockdown, acting for no client until you lift it. "
+    print(("nervus stops, then starts again in lockdown" if manage else "nervus starts in lockdown") +
+          ", acting for no client until you lift it. "
           "Machines enrolled and tokens issued after the backup was made are not in it.", file=out)
     if not yes and ask("Type 'restore' to go ahead: ") != "restore":
         stage.unlink(missing_ok=True)
         print("nervus-ctl: not confirmed; nothing changed", file=out)
         return 1
     try:
-        _systemctl("stop", "nervus")
+        if manage:
+            _systemctl("stop", "nervus")
     except ConfigError as exc:
         stage.unlink(missing_ok=True)
         print(f"nervus-ctl: {exc}. Nothing changed", file=out)
@@ -814,15 +833,17 @@ def restore_backup(service: Service, file: str, yes: bool, out, ask, secret) -> 
     except restore.BackupRefused as exc:
         # Refused while making the folder that keeps what is replaced, before anything moved.
         stage.unlink(missing_ok=True)
-        _systemctl("start", "nervus")
-        print(f"nervus-ctl: {exc}. Nothing was replaced; nervus is started again", file=out)
+        if manage:
+            _systemctl("start", "nervus")
+        print(f"nervus-ctl: {exc}. Nothing was replaced" + ("; nervus is started again" if manage else ""), file=out)
         return 1
     database_change(service, "restored", json.dumps(
         {"kind": "restored", "file": path.name, "made_at": opened.made_at, "at": time.time()}))
     operator_record(service, "restored", {"file": path.name, "made_at": opened.made_at,
                                           "nervus": opened.manifest.get("nervus"), "replaced": str(placed.replaced),
                                           "kept_log": placed.kept_log})
-    _systemctl("start", "nervus")
+    if manage:
+        _systemctl("start", "nervus")
     print(f"restored. What it replaced is in {placed.replaced}.", file=out)
     if placed.kept_log:
         print("The audit log here already began with the backup's, so it was kept whole.", file=out)

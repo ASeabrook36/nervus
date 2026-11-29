@@ -4,7 +4,9 @@
 first installation, except points the operator accepted on stated grounds instead, recorded at
 each item. Amended twice on 2026-09-24 (after the host was surveyed, procedure 008, and after the
 token-confinement research) and on 2026-09-30 (after step 6's verification, procedure 014); the
-amendments are folded into the decisions below.
+amendments are folded into the decisions below. **Amended 2026-11-29** (decisions 3, 5, 7 and 8),
+decided by the operator: the full level may go to more than one token, and a client that cannot run
+a header helper gets its token through a relay.
 **Rewritten:** 2026-10-16, under ADR-0019 F and the operator's choice that day to split it, as
 ADR-0001 was: every decision keeps its number and its meaning, stated for any Proxmox host. The
 operator's original, written for their own host, is kept whole in the deployment record
@@ -155,6 +157,15 @@ knowingly, that the agent holding it can:
   connection it works through. The operator keeps a way back in that does not go through nervus
   (deployment note 0004).
 
+*Amended 2026-11-29, decided by the operator.* The full level goes to **each token the operator
+names**, not to one only. Each application still has a token of its own (ADR-0030), so the log says
+which application did what, and everything accepted above is accepted again for each. The first
+added was for a second application, at the operator's word: "I only want one key made for
+anti-gravity, and I want it to have root access." That token is the application's only one, so it
+serves every project the application opens, not one. The operator was told so before saying to
+build it; what stands between another project's session and the full level is the prompt of
+decision 5, when the application starts nervus' connection.
+
 **4. Before the full level is granted, every audit record is copied, as it is written, to a
 machine the full level cannot reach.** Records already copied cannot be rewritten from the host.
 That restores the property decision 3 gives away: a history the agent cannot erase.
@@ -203,6 +214,15 @@ connects (`tools/nervus-headers` for Claude Code's `headersHelper`), so it lives
 client's memory; and it is rotated at the switch. The first installation's setup, its accepted
 limits and the options rejected are in deployment note 0009 (procedure 009).
 
+*Amended 2026-11-29.* A client that can run no helper for its request headers, and whose settings
+would otherwise have to hold the token's value, is given a **relay**: a program on the client's
+computer, which the client starts and talks to over standard input and output. The relay reads the
+token from the keystore, so the same prompt is raised, keeps it in its own memory, and passes the
+client's messages to nervus over HTTPS, trusting nervus' root and no other. The client never holds
+the token, and its settings name only the relay. One prompt covers a relay for as long as it runs.
+Rejected: the token written into the client's settings, where every program running as the same
+person could read it without asking.
+
 **6. When nervus runs on the host it manages, its disk moves to storage of its own.** A thin pool
 lets guests claim more space than exists. If agents fill it, writes fail on every volume in the
 pool, nervus' included. That is the one way the scoped level could damage nervus without
@@ -218,11 +238,12 @@ Nothing agents do can then fill the disk nervus runs on. The move means a few mi
 downtime. The first installation's sizes, and the survey that found the space, are in deployment
 note 0009 (procedures 008 and 011).
 
-**7. Who gets what.** Every in-use token may get the scoped entry; the full entry goes to one
-token. The first installation's grants are in deployment note 0009 and its token file.
+**7. Who gets what.** Every in-use token may get the scoped entry; the full entry goes to the
+tokens decision 3 names, and a deploy stops if any other holds it. The first installation's grants are in deployment note 0009 and its token file.
 
 **8. Deferred, without conditions.** The full level for other clients (Codex, Cursor, other
-projects) may be added later. New VMs joining nervus' SSH inventory is also deferred.
+projects) may be added later. (2026-11-29: added for one more application, decisions 3 and 5 as
+amended; no other.) New VMs joining nervus' SSH inventory is also deferred.
 (2026-10-15: ADR-0017 question J, decided by the operator, lifts the second deferral in
 direction: VMs that do more than short work are to be enrolled through the guest agent. How is a
 later ADR.)

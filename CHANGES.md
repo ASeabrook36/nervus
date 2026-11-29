@@ -7,6 +7,45 @@ exported; until then it says "Not yet exported.", and what is still being built.
 heads: what you will see, what each client must do, and what the upgrade does on nervus'
 machine. An ADR named beside a change is the decision record behind it, in `decisions/`.
 
+## 0.6.0
+
+Exported 2026-11-29.
+
+**What you will see:**
+
+- **nervus comes as a container image too** (ADR-0034), another way onto the same release, in place
+  of the guide's steps 1 and 2 ("In Docker: the container image"). GitHub makes it at each release,
+  for Intel/AMD and 64-bit ARM, from the release's own tree, and keeps it in its registry. The
+  release page gives its line: for Linux with Docker, with and without `sudo`, and for Docker Desktop
+  on a Mac and on Windows. The line makes the folder `nervus` in your home folder, downloads the
+  release and checks its SHA-256 as the install line does, takes the release's `compose.yaml` alone
+  out of it, makes nervus' storage, runs setup once in the terminal, and starts nervus.
+- **On Linux it needs Docker Engine 28 or later**, from Docker's own packages: before 28, other
+  machines on the network could reach a container past ports opened on one address alone. The line
+  asks Docker its version first, and stops below 28 before anything is downloaded or written.
+- **Docker Desktop, on a Mac or Windows, is to try nervus on that computer alone** (tier 3): its ports
+  are opened on 127.0.0.1, and since nervus there cannot tell which computer it runs on, it gives no
+  machine full access; read-only works.
+- **Setup** asks, as the installer does, which address and names your clients will use, and has
+  Docker open nervus' ports on that one address alone. It shows the recovery key once, at its
+  terminal, which Docker does not log, and writes the settings beside the compose file, so nothing is
+  edited by hand. Started before setup, nervus refuses, saying to run it. `setup --restore` brings a
+  backup back on a fresh machine; `setup --new-address` moves nervus to its machine's new address,
+  every client keeping the root it saved.
+- **Backups** go into the folder `backups` beside `compose.yaml`, the daily one made by a second small
+  container with no network. nervus' storage is a Docker volume made outside Compose, so
+  `docker compose down -v` removes neither.
+- **Upgrades are Docker's own two commands**, in the release page's upgrade line. As it starts on a
+  new release, nervus makes a backup by itself, and does not start without one; Docker's health check
+  says whether the new release came up, and the page gives the line that runs the release before
+  again. A backup kept before a release stays until nervus is seen up on a later upgrade.
+
+**What each client must do:** nothing.
+
+**What the upgrade does:** for a nervus the installer installed, `sudo ./install.sh --upgrade`, from
+this release's folder, as before. Nothing in nervus' database changes, so going back still starts.
+In Docker this is the first release, so there is nothing to upgrade.
+
 ## 0.5.0
 
 Exported 2026-11-28.

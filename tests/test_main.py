@@ -1481,6 +1481,29 @@ def test_a_public_address_is_warned_about_and_nervus_still_starts(tmp_path, monk
     assert "nervus: WARNING: nervus listens on 1.2.3.4, public in form" in capsys.readouterr().err
 
 
+def test_in_the_container_image_the_check_reads_the_address_docker_opens_the_ports_on(tmp_path, monkeypatch, capsys):
+    # ADR-0034 question 3: inside a container nervus listens on Docker's private network alone, and Docker
+    # opens its ports on the address chosen at setup, so that address is the one checked, public or not.
+    checked = []
+    real = main_module.check_exposure
+    monkeypatch.setattr(main_module, "check_exposure",
+                        lambda host, declared: checked.append(host) or real(host, declared))
+    served = {}
+    monkeypatch.setattr(main_module, "serve", lambda listeners, background=(): served.setdefault("listeners", listeners))
+    rc = main(["--hosts", str(_write_hosts(tmp_path)), "--tokens", str(_write_tokens(tmp_path)),
+               "--ssh-key", str(_write_key(tmp_path)), "--bind-host", "127.0.0.1", "--bind-port", "8123",
+               "--published-on", "8.8.4.4"])
+    assert rc == 0 and served
+    assert checked == ["8.8.4.4"]
+    assert "nervus: WARNING: nervus listens on 8.8.4.4, public in form" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("given", ["0.0.0.0", "::", "nervus.example", "224.0.0.1"])
+def test_published_on_is_one_address(given):
+    with pytest.raises(SystemExit):
+        main_module.parse_args(["--published-on", given])
+
+
 def test_the_ranges_declared_at_setup_reach_the_check(tmp_path, monkeypatch):
     # ADR-0015 decision C: a declaration turns the warning into a note.
     from nervus.first_run import FirstRun

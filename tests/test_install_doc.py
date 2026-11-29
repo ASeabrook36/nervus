@@ -71,8 +71,11 @@ def test_what_the_preview_supports_is_what_adr_0023_decided():
     assert rows[separate] == ("1", "**yes, recommended**")
     assert rows[everyday] == ("2", "yes")
     assert rows[vm][0] == "3" and rows[vm][1].startswith("yes; declare it as tier 3")
-    for name in ("macOS natively", "Windows", "a container image"):
-        assert not rows[name][1].startswith("yes"), name
+    assert not rows["macOS natively"][1].startswith("yes")
+    # ADR-0034: the container image, on a separate computer at tier 1 or in Docker Desktop at tier 3, which
+    # is how Windows runs nervus (ADR-0032 question 12).
+    assert rows["a container image"][0] == "1 or 3" and rows["a container image"][1].startswith("yes")
+    assert rows["Windows"] == ("3", "in Docker Desktop, with the container image (ADR-0032 question 12, ADR-0034)")
 
 
 def test_a_vm_the_everyday_computer_hosts_is_said_to_be_tier_3_and_why():
@@ -188,13 +191,13 @@ def _proxmox_flags():
 
 def _passing(service):
     """The folders files pass through, read from the code that names them: the unit's transfer
-    folder, and the two nervus' main() puts beside the database when the unit names none."""
+    folder, and the two nervus' start (open_state) puts beside the database when the unit names none."""
     import nervus.__main__
 
     words = ctl.exec_start(SHIPPED_UNIT)
     assert "--exports-dir" not in words and "--uploads-dir" not in words
     beside = re.findall(r'args\.\w+_dir or Path\(args\.database\)\.parent / "(\w+)"',
-                        inspect.getsource(nervus.__main__.main))
+                        inspect.getsource(nervus.__main__.open_state))
     assert len(beside) == 2
     return [Path(words[words.index("--transfer-dir") + 1]), *(service.database.parent / name for name in beside)]
 
@@ -643,3 +646,34 @@ def test_the_guide_s_release_lines_are_the_ones_the_release_page_gives():
                 .replace("<its SHA-256>", "ab" * 32).replace("<number>", "9.8.7"))
     assert block("release") == given[0] and given[0].endswith("&& sudo ./install.sh")
     assert block("release-upgrade") in given and block("release-upgrade").endswith("sudo ./install.sh --upgrade")
+
+
+def test_the_guides_docker_lines_are_the_release_pages_with_their_placeholders():
+    """ADR-0034: the guide shows the release page's own Docker lines, so the two cannot drift."""
+    import importlib.machinery
+    import importlib.util
+
+    loader = importlib.machinery.SourceFileLoader("release_archive", str(REPO / "tools" / "release-archive"))
+    spec = importlib.util.spec_from_loader("release_archive", loader)
+    tool = importlib.util.module_from_spec(spec)
+    loader.exec_module(tool)
+    page = tool.page("<the release's download folder>", "<its SHA-256>", "<number>", [], "<the image>", "0.9.9")
+    given = re.findall(r"```(?:bash|powershell)\n(.*?)\n```", page)
+    guide = INSTALL.read_text()
+
+    def block(name, lang="bash"):
+        found = re.search(rf"<!-- install:{name} -->\n```{lang}\n(.*?)\n```", guide, re.S)
+        assert found, f"docs/install.md has no install:{name} block"
+        return found.group(1)
+    assert block("docker") in given and block("docker").endswith("setup && docker compose up -d --wait")
+    assert block("docker-mac") in given and "shasum -a 256 -c -" in block("docker-mac")
+    assert block("docker-windows", "powershell") in given
+    assert block("docker-upgrade") in given and block("docker-upgrade").endswith("pull && docker compose up -d --wait")
+    assert "--restore <the backup>" in block("docker-restore")
+    assert "--new-address <nervus' new address>" in block("docker-new-address")
+
+
+def test_the_guide_no_longer_says_there_is_no_container_image():
+    text = INSTALL.read_text()
+    assert "no container image" not in text.lower()
+    assert "docker compose exec nervus nervus-ctl" in text and "docker compose down -v" in text

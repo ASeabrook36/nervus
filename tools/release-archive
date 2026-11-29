@@ -6,6 +6,7 @@ Run on the operator's machine at export, from this repository, with its venv, on
 tools/export-preview has passed and its result is committed in the preview repository:
 
     .venv/bin/python tools/release-archive <preview checkout> --out <folder> [--commit REF] [--url URL]
+                                           [--image IMAGE]
 
 <preview checkout> is the preview repository's checkout, the one the export was committed in. REF
 is its export commit (default HEAD). Everything is read from that commit, never from the working
@@ -44,7 +45,9 @@ that fails:
         commit's git archive: the same number and code. The code covers every file's bytes and its
         owner's run bit, and is how install.sh names a release and checks what it copied;
      b. the archive's own tools/lock-libraries --check passes, as install.sh requires;
-     c. install.sh is a file its owner may run.
+     c. install.sh is a file its owner may run;
+     d. its compose.yaml is a file, naming this release's image by default (ADR-0034): the Docker
+        lines take it alone out of the archive, and GitHub's build names the image by the number.
   4. Puts the archive and its description in <folder>, made if missing: each is written whole under
      a name of its own there, flushed to the disk, and only then given its name, which fails if the
      name is taken. A write that fails, a full disk say, leaves nothing of the run in <folder>, so
@@ -54,8 +57,12 @@ that fails:
      description, to paste, the text of nervus-<number>.release.md. The description holds the
      install line, exactly ADR-0032 question 2's; the same line for a root shell, as on a fresh
      container with no sudo; what a minimal machine with no curl installs first; the upgrade line,
-     and its root-shell form; what the SHA-256 proves; and the release's own section of
-     CHANGES.md, read from the archive.
+     and its root-shell form; the Docker lines (ADR-0034): on a separate Linux computer, the same
+     with sudo, on a Mac in Docker Desktop, and on Windows in PowerShell, each downloading and
+     checking the archive as the install line does and taking its compose.yaml alone out of it,
+     then setup and nervus started; their upgrade lines; and the line that runs the release before
+     again, the one below this in CHANGES.md, unless it is from before the image; what the SHA-256
+     proves; and the release's own section of CHANGES.md, read from the archive.
   5. Says what the operator does next: create the release on the repository's release page, with
      the tag on the export commit, attach the file, and paste the description.
 
@@ -66,6 +73,10 @@ download folder, https://github.com/<owner>/<repository>/releases/download/v<num
 from the preview checkout's origin remote, which may be https://github.com/<owner>/<repository>.git,
 git@github.com:<owner>/<repository>.git or ssh://git@github.com/<owner>/<repository>, with or
 without the .git. Any other remote, or none, with no --url, stops it, asking for --url.
+
+The Docker lines name the image's registry path, without its tag, as GitHub's build pushes it:
+ghcr.io/<owner>/<repository>, in lower case, from the same remote; or IMAGE, when --image is given,
+as for a trial. A remote not on GitHub with no --image stops it, asking for --image.
 
 Exit 0: the archive passed every check, and it and its description are in <folder>. Exit 1:
 something failed, said above; nothing is put in <folder>. Exit 2: it could not run (its arguments,
@@ -107,6 +118,11 @@ NOT_IN_AN_EXPORT = ("procedures", "CURRENT_STATE.md", "hosts.yaml", "deployment"
 THE_PREVIEWS_OWN = ("README.md", ".mcp.json.example")
 DEPLOYMENT_RECORD = ("procedures", "CURRENT_STATE.md", "hosts.yaml", "deployment")
 NOT_THE_PREVIEW = "run release-archive on the preview repository's checkout, at its export commit"
+# The last release published before nervus had a container image (ADR-0034): no release at or before it can
+# be run again in Docker, so a page's line to run the release before again names one after it, or none.
+LAST_WITHOUT_IMAGE = "0.5.0"
+# A registry path as the compose file takes it, before its tag: lower case, with an optional port.
+IMAGE = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*")
 
 
 class Stop(Exception):
@@ -221,6 +237,31 @@ def download_folder(checkout: Path, number: str, given: str | None) -> str:
             return f"https://github.com/{owner}/{repository}/releases/download/v{number}"
     which = f"its origin remote, {remote}, is not on GitHub" if remote else "it has no origin remote"
     raise Stop(f"the release page's line needs the folder it downloads from, and {which}: give it as --url")
+
+
+def registry(checkout: Path, given: str | None) -> str:
+    """The image's registry path, without its tag: --image's, or GitHub's registry for the origin remote."""
+    if given is not None:
+        return given
+    done = subprocess.run(["git", "-C", str(checkout), "remote", "get-url", "origin"], capture_output=True,
+                          text=True, check=False)
+    remote = done.stdout.strip() if done.returncode == 0 else None
+    for form in GITHUB:
+        if remote and (found := form.fullmatch(remote)):
+            owner, repository = found.groups()
+            return f"ghcr.io/{owner.lower()}/{repository.lower()}"
+    which = f"its origin remote, {remote}, is not on GitHub" if remote else "it has no origin remote"
+    raise Stop(f"the release page's Docker lines need the image's registry path, and {which}: give it as --image")
+
+
+def earlier(text: str, number: str) -> str | None:
+    """The release below `number` in CHANGES.md, newest first, if one there was published as an image."""
+    numbers = re.findall(r"(?m)^## ((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})(?: .*)?$", text)
+    if number not in numbers or numbers.index(number) + 1 == len(numbers):
+        return None
+    before = numbers[numbers.index(number) + 1]
+    as_numbers = lambda text: tuple(int(part) for part in text.split("."))  # noqa: E731
+    return before if as_numbers(before) > as_numbers(LAST_WITHOUT_IMAGE) else None
 
 
 def make(checkout: Path, sha: str, top: str) -> bytes:
@@ -356,15 +397,82 @@ def runnable(folder: Path) -> None:
                    "refused; it is committed with its run bit in this repository, and exported so")
 
 
-def page(url: str, digest: str, number: str, changes: list[str]) -> str:
+def composed(folder: Path, number: str) -> None:
+    compose = folder / "compose.yaml"
+    if compose.is_symlink() or not compose.is_file():
+        raise Stop("the archive has no compose.yaml at its top, which the Docker lines take out of it (ADR-0034); "
+                   f"{FIX}")
+    if f":${{NERVUS_VERSION:-{number}}}" not in compose.read_text(encoding="utf-8", errors="replace"):
+        raise Stop(f"the archive's compose.yaml does not name {number}'s image by default, "
+                   f"${{NERVUS_VERSION:-{number}}}, so the Docker lines would start another release's; its number "
+                   f"is raised with pyproject.toml's; {FIX}")
+
+
+def page(url: str, digest: str, number: str, changes: list[str], image: str = "<the image>",
+         previous: str | None = None) -> str:
     """The release page's description: the lines to paste, what the SHA-256 proves, and the release's changes."""
     name, top = f"nervus-{number}.tar.gz", f"nervus-{number}"
     fetch = (f"curl -fsSLO '{url}/{name}' && echo '{digest}  {name}' | sha256sum -c - && tar -xzf {name} "
              f"&& cd {top} && ")
     what_changed = "\n".join(changes).strip()
 
-    def block(line: str) -> str:
-        return f"```bash\n{line}\n```"
+    def block(line: str, language: str = "bash") -> str:
+        return f"```{language}\n{line}\n```"
+
+    # The Docker lines (ADR-0034): this release's compose.yaml alone taken out of the archive, checked first as
+    # the install line checks it, into a folder that keeps it, beside .env and the backups, from one release to
+    # the next. .env is written only where there is none, so a set-up folder keeps its own.
+    # On Linux, Docker Engine 28 or later, asked first, before anything is downloaded or written ("As built" item
+    # 10): before it, other machines on the network could route to a container's own address, past ports opened
+    # on one address alone. Where Docker does not answer, the line stops with what it said. Docker Desktop's
+    # containers are in a virtual machine of its own, which that hole is not in: its lines do not ask.
+    def docker(check: str, then: str, first: bool = True, sudo: str = "", engine: bool = True) -> str:
+        asks = (f"engine=$({sudo}docker version --format '{{{{.Server.Version}}}}') && "
+                '{ [ "${engine%%.*}" -ge 28 ] 2>/dev/null || { echo "nervus needs Docker Engine 28 or later, and '
+                'this machine has $engine: install Docker\'s own, https://docs.docker.com/engine/install/" >&2; '
+                "false; }; } && " if engine else "")
+        # Braced: a bare `||` would run the rest of the line after a check that failed.
+        made = (f"{{ [ -e .env ] || printf 'NERVUS_IMAGE=%s\\n' '{image}' > .env; }} && {sudo}docker volume create "
+                "nervus-data && " if first else "")
+        return (f"{asks}{'mkdir -p ~/nervus && ' if first else ''}cd ~/nervus && curl -fsSLO '{url}/{name}' && "
+                f"echo '{digest}  {name}' | {check} && tar -xzf {name} --strip-components=1 {top}/compose.yaml && "
+                f"rm {name} && {made}{then}")
+
+    def windows(then: str, first: bool = True) -> str:
+        made = (f"if (-not (Test-Path .env)) {{ Set-Content -Encoding ascii .env 'NERVUS_IMAGE={image}' }}; "
+                "docker volume create nervus-data | Out-Null; if ($LASTEXITCODE) { throw 'Docker could not make "
+                "nervus storage: is Docker Desktop running?' }; " if first else "")
+        return ((f'New-Item -ItemType Directory -Force "$HOME\\nervus" | Out-Null; ' if first else "")
+                + f'Set-Location "$HOME\\nervus"; curl.exe -fsSLO \'{url}/{name}\'; if ($LASTEXITCODE) {{ throw '
+                f"'the download failed' }}; if ((Get-FileHash {name} -Algorithm SHA256).Hash -ne '{digest}') "
+                f"{{ throw '{name} is not the file this page names' }}; tar.exe -xzf {name} --strip-components=1 "
+                f"{top}/compose.yaml; if ($LASTEXITCODE) {{ throw '{name} could not be unpacked' }}; "
+                f"Remove-Item {name}; {made}{then}")
+
+    linux, mac = "sha256sum -c -", "shasum -a 256 -c -"
+    on_linux = docker(linux, "docker compose run --rm setup && docker compose up -d --wait")
+    with_sudo = docker(linux, "sudo docker compose run --rm setup && sudo docker compose up -d --wait", sudo="sudo ")
+    on_mac = docker(mac, "docker compose run --rm setup --desktop && docker compose up -d --wait", engine=False)
+    on_windows = windows("docker compose run --rm setup --desktop; if (-not $LASTEXITCODE) { docker compose up -d "
+                         "--wait }")
+    upgrade = "docker compose pull && docker compose up -d --wait"
+    upgrade_sudo = "sudo docker compose pull && sudo docker compose up -d --wait"
+    upgrade_windows = windows("docker compose pull; if (-not $LASTEXITCODE) { docker compose up -d --wait }",
+                              first=False)
+    if previous is None:
+        back = ("This is the first release nervus has in Docker, so there is no release before it to run again "
+                "there; a backup is the way back (`docs/install.md`, Backups).")
+    else:
+        back = (f"nervus makes a backup by itself as it starts on {number}, before anything else uses its database. "
+                f"If it does not come up, `--wait` says so. To run {previous}, the release before, again:\n\n"
+                + block(f"cd ~/nervus && NERVUS_VERSION={previous} docker compose up -d --wait")
+                + "\n\nWhere `docker` needs `sudo`:\n\n"
+                + block(f"cd ~/nervus && sudo NERVUS_VERSION={previous} docker compose up -d --wait")
+                + "\n\nIn PowerShell:\n\n"
+                + block(f'Set-Location "$HOME\\nervus"; $env:NERVUS_VERSION=\'{previous}\'; docker compose up -d '
+                        "--wait; Remove-Item Env:NERVUS_VERSION", "powershell")
+                + f"\n\nIt runs {previous} until `docker compose up` is next run without naming it, as the upgrade "
+                  f"line and setup's --new-address do, which starts {number} again.")
 
     return f"""\
 ## Install
@@ -393,6 +501,49 @@ To upgrade a nervus installed from an earlier release to this one, on its machin
 In a root shell:
 
 {block(fetch + "./install.sh --upgrade")}
+
+## In Docker
+
+nervus also runs as a container image, `{image}:{number}`, made by GitHub at this release for Intel/AMD and
+64-bit ARM (`docs/install.md`, The container image). On a separate Linux computer with Docker, from your home
+folder, paste this line. It stops unless Docker is 28 or later; then it makes the folder `nervus`, downloads
+this release and checks it as the install line does, takes its `compose.yaml` alone out of it, makes nervus'
+storage, and runs nervus' setup, which asks which address your clients use, shows its plan and waits for `yes`;
+then it starts nervus:
+
+{block(on_linux)}
+
+Where `docker` needs `sudo`:
+
+{block(with_sudo)}
+
+To try it on a Mac, in Docker Desktop, on that computer alone (tier 3):
+
+{block(on_mac)}
+
+On Windows, in Docker Desktop, on that computer alone (tier 3), in PowerShell:
+
+{block(on_windows, "powershell")}
+
+### Upgrade, in Docker
+
+On Linux it stops unless Docker is 28 or later, as the install line does:
+
+{block(docker(linux, upgrade, first=False))}
+
+Where `docker` needs `sudo`:
+
+{block(docker(linux, upgrade_sudo, first=False, sudo="sudo "))}
+
+On a Mac:
+
+{block(docker(mac, upgrade, first=False, engine=False))}
+
+In PowerShell:
+
+{block(upgrade_windows, "powershell")}
+
+{back}
 
 ## What the SHA-256 proves
 
@@ -474,11 +625,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit", default="HEAD", help="the export commit (default HEAD)")
     parser.add_argument("--url", help="the folder the release page's line downloads the archive from (default: the "
                                       "GitHub release's, from the preview checkout's origin remote)")
+    parser.add_argument("--image", help="the image's registry path, without its tag, which the Docker lines name "
+                                        "(default: GitHub's registry, from the preview checkout's origin remote)")
     args = parser.parse_args(argv)
     url = args.url.rstrip("/") if args.url is not None else None
     if url is not None and not URL.fullmatch(url):
         parser.error(f"--url {args.url!r} is not a URL the line can carry: a scheme such as https:// or file://, "
                      "then no spaces and no single quotes")
+    if args.image is not None and not IMAGE.fullmatch(args.image):
+        parser.error(f"--image {args.image!r} is not a registry path the lines can carry, such as "
+                     "ghcr.io/<owner>/nervus, in lower case and with no tag")
 
     out = args.out.resolve()
     try:
@@ -498,6 +654,7 @@ def main(argv: list[str] | None = None) -> int:
         sha, number, day = release(top, args.commit)
         say(f'1.   commit {sha}, release {number}: its CHANGES.md section says "{day}"')
         url = download_folder(top, number, url)
+        image = registry(top, args.image)
         root, name, described = f"nervus-{number}", f"nervus-{number}.tar.gz", f"nervus-{number}.release.md"
         refuse_kept(out, [name, described])
         data = make(top, sha, root)
@@ -509,11 +666,13 @@ def main(argv: list[str] | None = None) -> int:
             release_name = named(top, sha, folder, number)
             lock(folder)
             runnable(folder)
-            changes = section((folder / "CHANGES.md").read_text(encoding="utf-8", errors="replace"), number)
+            composed(folder, number)
+            changelog = (folder / "CHANGES.md").read_text(encoding="utf-8", errors="replace")
+            changes, previous = section(changelog, number), earlier(changelog, number)
         say(f"3.   its members are safe to unpack; tar -xzf unpacks it into {root}/, which release-name names "
-            f"{release_name}, as it names the commit; its lock is its release's; install.sh may be run")
+            f"{release_name}, as it names the commit; its lock is its release's; install.sh may be run; its compose.yaml names its image")
         digest = hashlib.sha256(data).hexdigest()
-        description = page(url, digest, number, changes or [])
+        description = page(url, digest, number, changes or [], image, previous)
         keep(out, [(name, data), (described, description.encode("utf-8"))])
         say(f"4.   {out / name}: {len(data):,} bytes, SHA-256 {digest}")
         say("     the release page:")

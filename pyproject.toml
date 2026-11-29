@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nervus"
-version = "0.5.0"
+version = "0.6.0"
 description = "MCP bastion giving AI agents programmatic SSH access to the operator's home fleet"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -23,6 +23,7 @@ dependencies = [
 [project.scripts]
 nervus = "nervus.__main__:main"
 nervus-ctl = "nervus.ctl:main"
+nervus-container = "nervus.container:main"
 
 [dependency-groups]
 dev = [

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import os
 import re
@@ -350,6 +351,21 @@ def _ui_url(text: str) -> str:
     return text.rstrip("/")
 
 
+def _published_on(text: str) -> str:
+    """--published-on: an IP address, the one Docker opens nervus' ports on (ADR-0034 question 3).
+    Loopback is one: "try it on this computer" opens them on this computer's own address."""
+    if not text:
+        return ""
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an IP address") from exc
+    if address.is_unspecified or address.is_multicast:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not one address Docker can open nervus' ports on: give the one setup chose")
+    return str(address)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="nervus", description="MCP bastion for the operator's home fleet"
@@ -507,6 +523,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=int(_default("NERVUS_SSH_PORT", "22")),
         help="SSH port used to reach every host",
+    )
+    parser.add_argument(
+        "--published-on",
+        type=_published_on,
+        default=_default("NERVUS_PUBLISHED_ON", ""),
+        help=(
+            "In nervus' container image: the address Docker opens nervus' ports on, chosen at setup. "
+            "The public-address check reads it in place of the addresses nervus listens on, which "
+            "inside a container are Docker's own (ADR-0034 question 3)"
+        ),
     )
     return parser.parse_args(argv)
 
@@ -790,6 +816,62 @@ def tls_reissue(argv: list[str]) -> int:
 TLS_COMMANDS = {"tls-init": tls_init, "tls-fingerprint": tls_fingerprint, "tls-reissue": tls_reissue}
 
 
+@dataclass
+class Opened:
+    """What nervus has read and opened once every check before serving has passed."""
+
+    hosts: dict
+    tokens: dict
+    ssh_ca: CertificateAuthority
+    proxmox: ProxmoxClient | None
+    certificate: ServingCertificate | None
+    ui_cert: ServingCertificate | None
+    database: Database
+    issued_ids: set
+    export_store: ExportStore
+    upload_store: UploadStore
+    interrupted: list
+
+
+def open_state(args: argparse.Namespace) -> Opened:
+    """Everything nervus reads and checks before it serves, its every refusal to start among them,
+    and its database opened. At the first start this makes the database and records nervus' keys
+    (ADR-0027 question 6), which must come before anything else writes to the audit log: the
+    container image's setup runs it, as nervus' first start, before it makes the recovery key
+    (ADR-0034). Raises ConfigError for a refusal."""
+    hosts = load_hosts(Path(args.hosts))
+    tokens = load_tokens(Path(args.tokens))
+    require_private_file(Path(args.ssh_key))
+    # Read once, here, and kept as the SSH key is (ADR-0025 question 1a).
+    ssh_ca = CertificateAuthority(Path(args.ssh_ca_key))
+    proxmox = ProxmoxClient(load_config(Path(args.proxmox))) if args.proxmox else None
+    if args.ui_port == args.bind_port:
+        raise ConfigError(
+            f"--ui-port and --bind-port are both {args.bind_port}; the UI has a port of its own "
+            "(ADR-0012 decision 1)"
+        )
+    certificate = tls_certificate(args)
+    ui_cert = ui_certificate(args, certificate)
+    # Last, so that a start refused for anything else makes no database.
+    database = Database(Path(args.database))
+    # ADR-0027 question 6: never an empty database where nervus has run,
+    # and never a database beside keys it was not made with.
+    identity.check_history(database.path, Path(args.audit_log))
+    database.open()
+    served = certificate or ui_cert
+    issuer = issuer_key_path(served.key_path) if served is not None else None
+    identity.check(database, identity.Keys(ssh_key=Path(args.ssh_key), ssh_ca_key=Path(args.ssh_ca_key),
+                                           tls_issuer=issuer if issuer is not None and issuer.exists() else None),
+                   AuditLog(path=Path(args.audit_log)))
+    issued_ids = {issued.token.id for issued in database.issued_tokens()}
+    export_store = ExportStore(database, Path(args.exports_dir or Path(args.database).parent / "exports"))
+    export_store.open()
+    upload_store = UploadStore(database, Path(args.uploads_dir or Path(args.database).parent / "uploads"))
+    interrupted = upload_store.open()
+    return Opened(hosts, tokens, ssh_ca, proxmox, certificate, ui_cert, database, issued_ids,
+                  export_store, upload_store, interrupted)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in TLS_COMMANDS:
@@ -797,38 +879,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     try:
-        hosts = load_hosts(Path(args.hosts))
-        tokens = load_tokens(Path(args.tokens))
-        require_private_file(Path(args.ssh_key))
-        # Read once, here, and kept as the SSH key is (ADR-0025 question 1a).
-        ssh_ca = CertificateAuthority(Path(args.ssh_ca_key))
-        proxmox = ProxmoxClient(load_config(Path(args.proxmox))) if args.proxmox else None
-        if args.ui_port == args.bind_port:
-            raise ConfigError(
-                f"--ui-port and --bind-port are both {args.bind_port}; the UI has a port of its own "
-                "(ADR-0012 decision 1)"
-            )
-        certificate = tls_certificate(args)
-        ui_cert = ui_certificate(args, certificate)
-        # Last, so that a start refused for anything else makes no database.
-        database = Database(Path(args.database))
-        # ADR-0027 question 6: never an empty database where nervus has run,
-        # and never a database beside keys it was not made with.
-        identity.check_history(database.path, Path(args.audit_log))
-        database.open()
-        served = certificate or ui_cert
-        issuer = issuer_key_path(served.key_path) if served is not None else None
-        identity.check(database, identity.Keys(ssh_key=Path(args.ssh_key), ssh_ca_key=Path(args.ssh_ca_key),
-                                               tls_issuer=issuer if issuer is not None and issuer.exists() else None),
-                       AuditLog(path=Path(args.audit_log)))
-        issued_ids = {issued.token.id for issued in database.issued_tokens()}
-        export_store = ExportStore(database, Path(args.exports_dir or Path(args.database).parent / "exports"))
-        export_store.open()
-        upload_store = UploadStore(database, Path(args.uploads_dir or Path(args.database).parent / "uploads"))
-        interrupted = upload_store.open()
+        opened = open_state(args)
     except ConfigError as exc:
         print(f"nervus: {exc}", file=sys.stderr)
         return 1
+    hosts, tokens, ssh_ca, proxmox = opened.hosts, opened.tokens, opened.ssh_ca, opened.proxmox
+    certificate, ui_cert, database = opened.certificate, opened.ui_cert, opened.database
+    issued_ids, export_store, upload_store = opened.issued_ids, opened.export_store, opened.upload_store
+    interrupted = opened.interrupted
 
     settings = Settings(
         hosts=hosts,
@@ -940,7 +998,9 @@ def main(argv: list[str] | None = None) -> int:
     except DatabaseUnusable as exc:
         _console(f"WARNING: could not read the ranges declared internal, so none is applied: {exc}")
         declared = []
-    exposure = check_exposure(settings.bind_host, declared)
+    # In the container image nervus listens on Docker's private network, and Docker opens its ports
+    # on the address chosen at setup alone: that is the address checked (ADR-0034 question 3).
+    exposure = check_exposure(args.published_on or settings.bind_host, declared)
     for line in exposure.lines():
         _console(line)
     # The backups page's button makes the backup `nervus-ctl backup` makes,

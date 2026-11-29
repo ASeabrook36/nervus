@@ -1,0 +1,90 @@
+# image.yml -- nervus' container image, made by GitHub's own machines for Intel/AMD and 64-bit ARM each
+# time a release, or a release candidate marked as a pre-release, is published (ADR-0034 questions 1
+# and 9), and pushed to GitHub's registry as ghcr.io/<owner>/<repository>:<number>.
+#
+# It pushes with the short-lived token GitHub gives this one run, allowed to write packages and to read
+# the repository, and nothing else: no credential of the operator's is involved. Each step it borrows is
+# named by its commit, not by a tag its owner could move, and the release's tag must name the tree's own
+# number, v<number>, as tools/release-archive makes it; and the two images those steps run, the one that lets
+# this machine run ARM programs and the builder, are named by their digests too. Then each image is
+# started, on its own chip, and must refuse as nervus does before setup.
+#
+# A release deleted and published again at the same tag, as a release candidate that failed its trials
+# is, builds again and replaces the image of that number: the image tried is the one published.
+#
+# The image is made from the release's tree; what its tag proves is what the archive's SHA-256 proves:
+# that it is the one the release names. Someone who controls the repository's account could change
+# either (question 1).
+
+name: image
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The release's tag names this tree's number
+        id: release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.event.repository.name }}
+        run: |
+          number=$(python3 -I -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$TAG" != "v$number" ]; then
+            echo "The release's tag, $TAG, is not v$number, the number of the tree it names." >&2
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${OWNER,,}/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.release.outputs.image }}:${{ steps.release.outputs.number }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.release.outputs.number }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Each image starts on its own chip, and refuses as nervus does before setup
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}:${{ steps.release.outputs.number }}
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            said=$(docker run --rm --platform "$platform" "$IMAGE" 2>&1) && status=0 || status=$?
+            printf '%s: %s\n' "$platform" "$said"
+            if [ "$status" -ne 1 ] || ! grep -q 'nervus is not set up here yet' <<<"$said"; then
+              echo "The image for $platform did not refuse as nervus does before setup (exit $status)." >&2
+              exit 1
+            fi
+          done

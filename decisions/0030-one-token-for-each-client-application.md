@@ -120,6 +120,10 @@ per-project token's calls can say it too.
   owner's approval at every connection (ADR-0009 decision 5), for the one project it was made for.
   An application's token lives in an environment variable, where every program can read it: the
   very reason that level was kept out of one.
+  *Amended 2026-11-29 (ADR-0009 decision 3, decided by the operator):* an application's one token
+  may hold the full level where the operator names it. It is then kept in the keystore and never in
+  an environment variable, fetched with its owner's approval at every connection, and serves every
+  project the application opens.
 - **It is a static token**, labelled unconfined wherever it appears (ADR-0006 decision 7).
 - **The switch is per token** (ADR-0003). Nothing about it changes.
 

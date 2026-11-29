@@ -1,0 +1,148 @@
+# compose.yaml -- nervus in its container image (ADR-0034), for Docker Engine 28 or later with
+# Compose 2.20 or later, or Docker Desktop. Before Engine 28, other machines on the network could
+# route to a container's own address, past a port opened on one address alone. docs/install.md, "The container image", says it all;
+# the release page's lines run it. In this folder, once:
+#
+#   docker volume create nervus-data
+#   docker compose run --rm setup          (--this-computer: on this computer alone;
+#                                           --desktop: in Docker Desktop on a Mac or Windows)
+#   docker compose up -d --wait
+#
+# To upgrade, put the next release's compose.yaml here, then:
+#
+#   docker compose pull && docker compose up -d --wait
+#
+# nervus makes a backup by itself as it starts on a new release. To run the release before again:
+# NERVUS_VERSION=<its number> docker compose up -d --wait.
+#
+# nervus-ctl: docker compose exec nervus nervus-ctl <command>; while nervus does not start,
+# docker compose run --rm ctl <command>. Neither's output is in Docker's log.
+#
+# .env, beside this file, is setup's: the image's registry path, the address Docker opens nervus' ports
+# on, and, in Docker Desktop, where nervus' machine id comes from. Nothing in either file is edited by hand.
+#
+# - nervus' storage is the volume nervus-data, named here, so every release, unpacked anywhere, finds the
+#   same one; and made outside compose, so that no compose command removes it: `docker compose down -v`
+#   leaves it, and its keys, database and audit log with it. Only `docker volume rm nervus-data` removes
+#   it, and nervus with it.
+# - Backups go into the folder backups, beside this file, out of the volume (question 4).
+# - nervus' two ports are opened on the address chosen at setup alone (question 3), never on every
+#   address of the machine, where Docker's rules would come before the machine's own firewall.
+# - It never has Docker's socket. It runs as its own account, with the image's files read-only, every
+#   Linux capability dropped, and no way to gain privileges; only its storage, its backups and /tmp are
+#   writable.
+
+name: nervus
+
+x-image: &image "${NERVUS_IMAGE:?give NERVUS_IMAGE, the image's registry path, as the release page's line does}:${NERVUS_VERSION:-0.6.0}"
+
+# nervus' own log is Docker's (ADR-0028), kept in Docker's rotating store: its health check answers twice a
+# minute, and Docker's default log never stops growing (found by the first trial, procedure 074).
+x-log: &log
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "5"
+
+x-limits: &limits
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  nervus:
+    image: *image
+    <<: *limits
+    command: ["nervus-container", "start"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    ports:
+      - target: 8000
+        published: "8000"
+        host_ip: ${NERVUS_ADDRESS:-127.0.0.1}
+        protocol: tcp
+      - target: 8443
+        published: "8443"
+        host_ip: ${NERVUS_ADDRESS:-127.0.0.1}
+        protocol: tcp
+    volumes:
+      - nervus-data:/var/lib/nervus
+      - ./backups:/var/lib/nervus/backups
+      # The machine's id, read-only, so nervus refuses full access to the machine it runs on (ADR-0024
+      # question 6). In Docker Desktop, which has none to give, .env names an empty file in its place.
+      - ${NERVUS_MACHINE_ID:-/etc/machine-id}:/etc/machine-id:ro
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    logging: *log
+
+  # The daily backup (question 4): the same image, with no network at all.
+  backup:
+    image: *image
+    <<: *limits
+    command: ["nervus-container", "daily-backup"]
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - nervus-data:/var/lib/nervus
+      - ./backups:/var/lib/nervus/backups
+    logging: *log
+    healthcheck:
+      disable: true
+
+  # Setup, run once: `docker compose run --rm setup`. As root, to give nervus' account its files, with only
+  # the capabilities that needs; on the machine's own network, to read its addresses and hostname; with this
+  # folder mounted, to write .env; and with nothing it prints logged by Docker, so the recovery key it shows
+  # is kept nowhere.
+  setup:
+    image: *image
+    <<: *limits
+    profiles:
+      - setup
+    entrypoint: ["nervus-container", "setup"]
+    user: root
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+    network_mode: host
+    environment:
+      NERVUS_IMAGE: ${NERVUS_IMAGE}
+    volumes:
+      - nervus-data:/var/lib/nervus
+      - ./backups:/var/lib/nervus/backups
+      - .:/here
+    logging:
+      driver: none
+    healthcheck:
+      disable: true
+
+  # nervus-ctl while nervus does not start: `docker compose run --rm ctl <command>`. As nervus' own account,
+  # and with nothing it prints logged by Docker, since the recovery key and sign-in links are printed.
+  ctl:
+    image: *image
+    <<: *limits
+    profiles:
+      - ctl
+    entrypoint: ["nervus-ctl"]
+    volumes:
+      - nervus-data:/var/lib/nervus
+      - ./backups:/var/lib/nervus/backups
+    logging:
+      driver: none
+    healthcheck:
+      disable: true
+
+volumes:
+  nervus-data:
+    name: nervus-data
+    external: true

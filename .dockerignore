@@ -1,0 +1,13 @@
+# What the image's recipe leaves out of the tree it copies (ADR-0034): what tools/release-name leaves out of
+# a release's code, so that the image's release is named as the release download's is, and anything a
+# checkout keeps beside its code that is never committed. Nothing committed is left out.
+.git
+.venv
+secrets
+transfer
+hosts.yaml
+releases
+.release
+**/__pycache__
+.claude
+**/.DS_Store

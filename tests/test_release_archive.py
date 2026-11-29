@@ -115,6 +115,8 @@ def base(tmp_path_factory):
     pyproject.write_text(re.sub(r'(?m)^version = ".*"$', f'version = "{NUMBER}"', pyproject.read_text()))
     lock = preview / "requirements.lock"
     lock.write_text(re.sub(r"(?m)^# Made for nervus \S+ on ", f"# Made for nervus {NUMBER} on ", lock.read_text()))
+    compose = preview / "compose.yaml"
+    compose.write_text(re.sub(r":\$\{NERVUS_VERSION:-[0-9.]+\}", f":${{NERVUS_VERSION:-{NUMBER}}}", compose.read_text()))
     (preview / "CHANGES.md").write_text(CHANGES)
     _git(preview, "init", "-q", "-b", "main")
     _git(preview, "add", "-A")
@@ -410,8 +412,23 @@ def test_a_commit_with_no_pyproject_is_refused(preview, tmp_path):
 def test_url_is_used_as_given_whatever_the_remote(preview, tmp_path):
     _git(preview, "remote", "set-url", "origin", "https://code.example.net/someone/nervus.git")
     out = tmp_path / "out"
-    _, page = _made(_run(preview, "--url", "https://downloads.example.net/nervus/", out=out), out)
+    _, page = _made(_run(preview, "--url", "https://downloads.example.net/nervus/", "--image",
+                         "registry.example.net/someone/nervus", out=out), out)
     assert _line(page).startswith(f"curl -fsSLO 'https://downloads.example.net/nervus/{FILE}' && ")
+    assert "printf 'NERVUS_IMAGE=%s\\n' 'registry.example.net/someone/nervus' > .env" in page
+
+
+def test_a_remote_not_on_github_with_no_image_stops_it_asking_for_image(preview, tmp_path):
+    _git(preview, "remote", "set-url", "origin", "https://code.example.net/someone/nervus.git")
+    out = tmp_path / "out"
+    _refused(_run(preview, "--url", "https://downloads.example.net/nervus", out=out), out, "give it as --image")
+
+
+@pytest.mark.parametrize("image", ["GHCR.io/Someone/nervus", "ghcr.io/someone/nervus:0.7.0", "ghcr.io/a b",
+                                   "ghcr.io/someone/nervus'"])
+def test_an_image_the_lines_cannot_carry_cannot_run(preview, tmp_path, image):
+    done = _run(preview, "--image", image, out=tmp_path / "out")
+    assert done.returncode == 2 and "is not a registry path" in done.stderr, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("url", ["https://downloads.example.net/it's", "downloads.example.net/nervus",
@@ -436,6 +453,8 @@ def test_the_download_folder_is_the_github_releases_from_the_origin_remote(previ
     out = tmp_path / "out"
     _, page = _made(_run(preview, out=out), out)
     assert _line(page).startswith(f"curl -fsSLO '{DOWNLOAD}/{FILE}' && ")
+    # And the image is GitHub's build's, in its registry, in lower case as the registry requires (ADR-0034).
+    assert f"`ghcr.io/example-owner/nervus:{NUMBER}`" in page
 
 
 @pytest.mark.parametrize("remote, says", [
@@ -699,3 +718,147 @@ def test_a_file_whose_bytes_differ_is_refused_before_anything_is_unpacked_or_run
     assert "FAILED" in done.stdout + done.stderr
     assert sorted(p.name for p in machine.iterdir()) == [FILE]  # downloaded, and nothing unpacked
     assert not record.exists()  # nothing run
+
+
+# --- the Docker lines (ADR-0034) -------------------------------------------------------------------------
+
+ASKS_ENGINE = "engine=$(docker version --format '{{.Server.Version}}') && "
+UPGRADE_ENDS = " && docker compose pull && docker compose up -d --wait"
+
+
+def _docker_line(page: str, has: str = "mkdir -p ~/nervus && ", ends: str = " && docker compose up -d --wait",
+                 checks: str = "sha256sum -c -") -> str:
+    found = [line for line in page.splitlines() if has in line and line.endswith(ends)
+             and f"| {checks} &&" in line and "sudo" not in line]
+    assert len(found) == 1, page
+    return found[0]
+
+
+def _standin_docker(bin_dir: Path, record: Path) -> Path:
+    """A docker that answers its version as DOCKER_ENGINE says (none: it does not answer, as with no Docker running),
+    and otherwise writes down the folder it ran in, what it was asked, and the .env it found, and runs nothing."""
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "docker"
+    fake.write_text('#!/bin/sh\nif [ "$1" = version ]; then\n'
+                    '  [ "$DOCKER_ENGINE" = none ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }\n'
+                    '  echo "$DOCKER_ENGINE"; exit 0\nfi\n'
+                    f'{{ pwd; echo "$@"; cat .env 2>/dev/null; echo --; }} >> {record}\n')
+    fake.chmod(0o755)
+    return bin_dir
+
+
+def _paste_at_home(line: str, home: Path, bin_dir: Path, engine: str = "28.0.0") -> subprocess.CompletedProcess:
+    home.mkdir(exist_ok=True)
+    return subprocess.run(["bash", "-c", line], cwd=home, capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                               "DOCKER_ENGINE": engine})
+
+
+def test_an_archive_whose_compose_file_names_another_release_is_refused(preview, tmp_path):
+    _commit(preview, "compose.yaml", (preview / "compose.yaml").read_text().replace(
+        f"NERVUS_VERSION:-{NUMBER}", "NERVUS_VERSION:-0.1.0"))
+    out = tmp_path / "out"
+    _refused(_run(preview, out=out), out, f"does not name {NUMBER}'s image by default")
+
+
+def test_an_archive_without_a_compose_file_is_refused(preview, tmp_path):
+    _commit(preview, "compose.yaml", None)
+    out = tmp_path / "out"
+    _refused(_run(preview, out=out), out, "has no compose.yaml")
+
+
+def test_the_page_names_the_release_before_to_run_again_once_it_had_an_image(preview, tmp_path):
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, out=out), out)
+    assert "cd ~/nervus && NERVUS_VERSION=0.6.0 docker compose up -d --wait" in page
+    assert "$env:NERVUS_VERSION='0.6.0'" in page
+
+
+def test_a_release_before_any_image_is_never_named_to_run_again(preview, tmp_path):
+    _commit(preview, "CHANGES.md", CHANGES.replace("## 0.6.0", "## 0.5.0"))
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, out=out), out)
+    assert "NERVUS_VERSION=" not in page and "first release nervus has in Docker" in page
+
+
+@NEEDS_THE_LINE
+def test_the_docker_line_takes_the_compose_file_alone_names_the_image_and_runs_setup_then_starts(preview, tmp_path):
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, "--url", f"file://{out}", out=out), out)
+    record, home = tmp_path / "docker-was-asked", tmp_path / "home"
+    done = _paste_at_home(_docker_line(page), home, _standin_docker(tmp_path / "bin", record))
+    assert done.returncode == 0, done.stdout + done.stderr
+    folder = home / "nervus"
+    assert sorted(p.name for p in folder.iterdir()) == [".env", "compose.yaml"]
+    assert (folder / "compose.yaml").read_bytes() == (preview / "compose.yaml").read_bytes()
+    assert (folder / ".env").read_text() == "NERVUS_IMAGE=ghcr.io/example-owner/nervus\n"
+    calls = record.read_text().split("--\n")[:-1]
+    asked = [call.splitlines()[1] for call in calls]
+    assert asked == ["volume create nervus-data", "compose run --rm setup", "compose up -d --wait"]
+    assert all(call.splitlines()[0] == str(folder.resolve()) for call in calls)
+    # Pasted again in a folder that is set up, it keeps that folder's .env, which setup wrote.
+    (folder / ".env").write_text("NERVUS_IMAGE=ghcr.io/example-owner/nervus\nNERVUS_ADDRESS=192.0.2.10\n")
+    done = _paste_at_home(_docker_line(page), home, _standin_docker(tmp_path / "bin", record))
+    assert done.returncode == 0 and "NERVUS_ADDRESS=192.0.2.10" in (folder / ".env").read_text()
+    # The upgrade line, there: the next compose file in place, then Docker's own two commands.
+    record.unlink()
+    done = _paste_at_home(_docker_line(page, "cd ~/nervus && ", UPGRADE_ENDS), home, _standin_docker(tmp_path / "bin", record))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [c.splitlines()[1] for c in record.read_text().split("--\n")[:-1]] == ["compose pull", "compose up -d --wait"]
+
+
+@NEEDS_THE_LINE
+def test_a_docker_line_whose_download_differs_stops_before_anything_is_unpacked_written_or_run(preview, tmp_path):
+    out = tmp_path / "out"
+    data, page = _made(_run(preview, "--url", f"file://{out}", out=out), out)
+    (out / FILE).write_bytes(data[:4] + b"\x01" + data[5:])
+    record, home = tmp_path / "docker-was-asked", tmp_path / "home"
+    done = _paste_at_home(_docker_line(page), home, _standin_docker(tmp_path / "bin", record))
+    assert done.returncode != 0 and "FAILED" in done.stdout + done.stderr
+    assert sorted(p.name for p in (home / "nervus").iterdir()) == [FILE]  # no compose.yaml, no .env
+    assert not record.exists()  # docker never asked
+
+
+@NEEDS_THE_LINE
+@pytest.mark.parametrize("engine", ["27.5.1", "dev", "none"])
+def test_the_linux_docker_lines_stop_below_docker_28_before_anything_is_downloaded_or_written(preview, tmp_path, engine):
+    """ADR-0034 "As built" item 10, at the operator's word: before Docker Engine 28, other machines on the network
+    could route to a container's own address, past ports opened on one address alone. The install line and the
+    upgrade line stop there, saying why, before anything is downloaded, written or run; and where Docker does not
+    answer, with what it said."""
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, "--url", f"file://{out}", out=out), out)
+    record, home = tmp_path / "docker-was-asked", tmp_path / "home"
+    bin_dir = _standin_docker(tmp_path / "bin", record)
+    done = _paste_at_home(_docker_line(page), home, bin_dir, engine=engine)
+    said = done.stdout + done.stderr
+    assert done.returncode != 0, said
+    if engine == "none":
+        assert "Cannot connect to the Docker daemon" in said
+    else:
+        assert "Docker Engine 28 or later" in said and f"this machine has {engine}" in said
+        assert "https://docs.docker.com/engine/install/" in said
+    assert not (home / "nervus").exists() and not record.exists()
+    # The upgrade line, in a folder set up: nothing downloaded, nothing changed, Docker never asked to do anything.
+    folder = home / "nervus"
+    folder.mkdir()
+    (folder / "compose.yaml").write_text("the release before's\n")
+    done = _paste_at_home(_docker_line(page, "cd ~/nervus && ", UPGRADE_ENDS), home, bin_dir, engine=engine)
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert sorted(p.name for p in folder.iterdir()) == ["compose.yaml"]
+    assert (folder / "compose.yaml").read_text() == "the release before's\n" and not record.exists()
+
+
+def test_every_linux_docker_line_asks_docker_s_version_first_and_docker_desktop_s_do_not(preview, tmp_path):
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, out=out), out)
+    lines = [line for line in page.splitlines() if "docker compose" in line and "~/nervus" in line
+             and "NERVUS_VERSION=" not in line]
+    linux = [line for line in lines if "| sha256sum -c - &&" in line]
+    mac = [line for line in lines if "| shasum -a 256 -c - &&" in line]
+    assert len(linux) == 4 and len(mac) == 2, lines  # install and upgrade, each with and without sudo; the Mac's two
+    for line in linux:
+        asks = ASKS_ENGINE.replace("$(docker", "$(sudo docker") if "sudo docker compose" in line else ASKS_ENGINE
+        assert line.startswith(asks), line
+    assert not any("docker version" in line for line in mac)
+    assert "docker version" not in "".join(line for line in page.splitlines() if "Set-Location" in line)

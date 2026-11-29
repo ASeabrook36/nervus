@@ -1,0 +1,37 @@
+# nervus' settings in its container image (ADR-0034, "Settled already").
+#
+# No systemd reads this file: a container has no service manager. It is in a
+# systemd unit's shape because nervus-ctl reads nervus' settings from its unit
+# and that unit's drop-ins (ctl.py, --unit), and the container's own start,
+# `nervus-container start`, runs nervus with exactly the command line they
+# give, so what nervus runs and what nervus-ctl acts on are one. The image puts
+# it at /etc/systemd/system/nervus.service, nervus-ctl's default.
+#
+# Everything nervus writes is in one place, /var/lib/nervus, which the compose
+# file gives a named volume; its backups folder there is a folder on the
+# machine instead, out of the volume's reach (ADR-0034 question 4). The
+# installation's own flags, its sign-in links' address and the address Docker
+# opens its ports on, are in the drop-in setup writes in the volume
+# (nervus.service.d/instance.conf, a link into it), in the installer's shape:
+# the command line below, then those flags.
+#
+# Inside the container nervus listens on every address of Docker's private
+# network; Docker opens its two ports on the address chosen at setup alone.
+
+[Service]
+User=nervus
+WorkingDirectory=/var/lib/nervus
+ExecStart=/opt/nervus/.venv/bin/nervus \
+    --hosts /var/lib/nervus/hosts.yaml \
+    --tokens /var/lib/nervus/secrets/tokens.yaml \
+    --known-hosts /var/lib/nervus/secrets/known_hosts \
+    --ssh-key /var/lib/nervus/secrets/nervus_ed25519 \
+    --ssh-ca-key /var/lib/nervus/secrets/nervus_ca_ed25519 \
+    --audit-log /var/lib/nervus/log/audit.jsonl \
+    --transfer-dir /var/lib/nervus/transfer \
+    --switches /var/lib/nervus/switches.yaml \
+    --recovery-key /var/lib/nervus/secrets/recovery.pub \
+    --bind-host 0.0.0.0 \
+    --bind-port 8000 \
+    --database /var/lib/nervus/nervus.db \
+    --ui-port 8443

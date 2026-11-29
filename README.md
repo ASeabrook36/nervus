@@ -101,9 +101,10 @@ back by itself if the new release does not come up (ADR-0029; shown by tests and
 - **A client on Windows has not been tried on a real Windows computer.** Its line is built and
   passes its tests, and `docs/clients.md` gives it, but no one has run it on Windows yet. If you
   do, please say how it went (Feedback, below).
-- **No container image.** One line installs it on a Linux machine; the rest happens in its web UI:
-  `docs/install.md`. So nervus itself does not yet run on a Mac or on Windows, except in a Linux VM
-  (below); the clients on them do.
+- **The container image is new.** Beside the one line that installs nervus on a Linux machine, it
+  runs as a container image (ADR-0034): on a separate Linux computer with Docker, or in Docker Desktop
+  on a Mac or a Windows computer, to try it there, at tier 3, where it gives no machine full access.
+  Podman is not tried. `docs/install.md` says how.
 - **Cursor is not yet tested** over HTTPS with nervus' root, and the connector that would remove
   even the one-file step for every client is later work (ADR-0008).
 - **The machines nervus reaches must be Linux.** A Mac is not covered yet. Read-only is tried on

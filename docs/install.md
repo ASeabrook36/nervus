@@ -1,8 +1,8 @@
 # Installing nervus
 
-**This is an early preview.** There is no container image yet (ADR-0005 decision 1). One line, from
-the repository's latest release page, downloads nervus, checks it, and runs its installer on
-nervus' machine; then, in its web UI, you choose where it runs, give it the machines it reaches, and
+**This is an early preview.** One line, from the repository's latest release page, downloads
+nervus, checks it, and runs its installer on nervus' machine; or, where Docker runs, sets up its
+container image ("In Docker: the container image", after step 2); then, in its web UI, you choose where it runs, give it the machines it reaches, and
 set up each client's computer with one line more (ADR-0032). Nothing is cloned anywhere. Plan on
 half an hour. The steps are written to
 be followed by a person or by their own AI agent, and say at each what should be true before the
@@ -51,9 +51,9 @@ So **which computer hosts nervus decides the tier**, not whether it is a VM or a
 | Linux on a separate computer: a VM or container on a hypervisor host, or a small box | 1 | **yes, recommended** |
 | Linux on your everyday computer, under nervus' own account | 2 | yes |
 | Linux in a VM your everyday computer hosts | 3 | yes; declare it as tier 3 |
-| macOS natively | 2 or 3 | not yet: on a Mac with nothing else, run Linux in a VM the Mac hosts, tier 3 |
-| Windows | 3 | not yet: the container image will cover it (ADR-0032 question 12); until then, run nervus on a separate computer |
-| a container image | 1 or 3 | not yet (ADR-0005 decision 1) |
+| macOS natively | 2 or 3 | not yet: on a Mac, the container image in Docker Desktop, or Linux in a VM the Mac hosts, tier 3 |
+| Windows | 3 | in Docker Desktop, with the container image (ADR-0032 question 12, ADR-0034) |
+| a container image | 1 or 3 | yes, from this release (ADR-0034): Linux with Docker on a separate computer, tier 1; Docker Desktop on your everyday computer, tier 3 |
 
 **Never give nervus root on the machine it runs on.** If nervus' own machine is also one of the
 machines it reaches, with root (full access: nervus' read-write account and its `sudo`, step 3), then any agent can, through
@@ -184,6 +184,118 @@ Leave out `--name` if your network gives nervus none; `--name` may be given more
 
 `systemctl status nervus` then shows it active, and `journalctl -u nervus -n 20 --no-pager` shows it
 serving on port 8000 (clients) and 8443 (web UI).
+
+## In Docker: the container image, in place of steps 1 and 2
+
+nervus also comes as a container image (ADR-0034), made by GitHub at each release for Intel/AMD and
+64-bit ARM from the release's own tree, and kept in GitHub's registry: the same release as the
+download, another way onto it. Where it may run is as the table above says:
+
+- **On a separate Linux computer with Docker, tier 1**: Docker Engine 28 or later with Compose 2.20
+  or later, from Docker's own packages (Docker's documentation, "Install Docker Engine"). Before
+  Engine 28, other machines on the network could route to a container's own address, past nervus'
+  ports opened on one address alone; the Linux lines ask Docker its version first, and stop below 28.
+  Whoever can run `docker` there is root there, as the installer's root is.
+- **On your everyday computer, tier 3**: Docker Desktop on a Mac or a Windows computer, to try it on
+  that computer alone. nervus' ports are opened on 127.0.0.1, so clients on that computer reach it
+  and no other computer does. Docker Desktop has no machine id to give nervus, so nervus there cannot
+  tell which computer it runs on, and gives no machine full access (ADR-0024 question 6); read-only
+  works. For full access, run nervus on a separate computer.
+- Podman, Docker's main alternative, is not tried. A nervus that makes VMs on a Proxmox host is the
+  installer's ("A Proxmox host").
+
+**Paste the Docker line from the release page**, from your home folder. On Linux it has this form,
+with the release's number, its SHA-256 and the image written in:
+
+<!-- install:docker -->
+```bash
+engine=$(docker version --format '{{.Server.Version}}') && { [ "${engine%%.*}" -ge 28 ] 2>/dev/null || { echo "nervus needs Docker Engine 28 or later, and this machine has $engine: install Docker's own, https://docs.docker.com/engine/install/" >&2; false; }; } && mkdir -p ~/nervus && cd ~/nervus && curl -fsSLO '<the release's download folder>/nervus-<number>.tar.gz' && echo '<its SHA-256>  nervus-<number>.tar.gz' | sha256sum -c - && tar -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml && rm nervus-<number>.tar.gz && { [ -e .env ] || printf 'NERVUS_IMAGE=%s\n' '<the image>' > .env; } && docker volume create nervus-data && docker compose run --rm setup && docker compose up -d --wait
+```
+
+It stops unless Docker is 28 or later, before anything is downloaded or written, saying how to get
+Docker's own; where Docker does not answer, it stops with what Docker said. Then it makes the folder
+`nervus`, downloads the release and checks its SHA-256 as the install line does,
+takes the release's `compose.yaml` alone out of it, writes the image's registry path into `.env`,
+makes nervus' storage, the Docker volume `nervus-data`, and runs **setup**, once, in the terminal.
+Setup asks, as the installer does, which address and names your clients and machines will use; one
+address, which Docker opens nervus' two ports on, and no other: never every address of the machine,
+where Docker's rules would come before its own firewall. It shows its plan and waits for `yes`; makes
+nervus' keys and its certificate, and the **recovery key**, whose private half it shows **once**,
+there, as the installer does (step 2), and Docker logs nothing setup prints; writes `.env` beside the
+compose file, so that nothing is edited by hand; and ends with nervus' key, the root's fingerprint
+and a sign-in link. Then `docker compose up -d --wait` starts nervus and waits until it answers its
+clients. Started before setup, nervus refuses, saying to run it.
+
+Where `docker` needs `sudo`, the release page gives the same line with it. On a Mac, in Docker
+Desktop, the line checks the file with `shasum` and runs `setup --desktop`:
+
+<!-- install:docker-mac -->
+```bash
+mkdir -p ~/nervus && cd ~/nervus && curl -fsSLO '<the release's download folder>/nervus-<number>.tar.gz' && echo '<its SHA-256>  nervus-<number>.tar.gz' | shasum -a 256 -c - && tar -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml && rm nervus-<number>.tar.gz && { [ -e .env ] || printf 'NERVUS_IMAGE=%s\n' '<the image>' > .env; } && docker volume create nervus-data && docker compose run --rm setup --desktop && docker compose up -d --wait
+```
+
+On Windows, in Docker Desktop, the page gives it for PowerShell, in the folder `$HOME\nervus`:
+
+<!-- install:docker-windows -->
+```powershell
+New-Item -ItemType Directory -Force "$HOME\nervus" | Out-Null; Set-Location "$HOME\nervus"; curl.exe -fsSLO '<the release's download folder>/nervus-<number>.tar.gz'; if ($LASTEXITCODE) { throw 'the download failed' }; if ((Get-FileHash nervus-<number>.tar.gz -Algorithm SHA256).Hash -ne '<its SHA-256>') { throw 'nervus-<number>.tar.gz is not the file this page names' }; tar.exe -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml; if ($LASTEXITCODE) { throw 'nervus-<number>.tar.gz could not be unpacked' }; Remove-Item nervus-<number>.tar.gz; if (-not (Test-Path .env)) { Set-Content -Encoding ascii .env 'NERVUS_IMAGE=<the image>' }; docker volume create nervus-data | Out-Null; if ($LASTEXITCODE) { throw 'Docker could not make nervus storage: is Docker Desktop running?' }; docker compose run --rm setup --desktop; if (-not $LASTEXITCODE) { docker compose up -d --wait }
+```
+
+On Linux, `setup --this-computer` opens the ports on 127.0.0.1 alone, and `setup --address <nervus'
+address> --name <nervus' name>` skips the question. Then go on with step 3. **What is different from
+the installer**, in the folder `nervus`:
+
+- **nervus-ctl** runs inside nervus' container: `docker compose exec nervus nervus-ctl <command>`
+  wherever this guide says `sudo nervus-ctl <command>`. While nervus does not start, run it in a
+  container of its own: `docker compose run --rm ctl <command>`. Docker logs neither's output, which
+  can be a sign-in link or the recovery key.
+- **nervus' log** is Docker's: `docker compose logs nervus`.
+- **Backups** go into the folder `backups`, beside `compose.yaml`, once a day, made by a second small
+  container, `backup`, with no network. They are kept as "Backups" says. On Linux they are nervus'
+  account's: copy them with `sudo`. A backup on the same computer does not survive that computer:
+  copy them off it. Check one with the recovery key: `docker compose exec nervus nervus-ctl backup
+  --check <its name>`.
+- **nervus' storage**, the volume `nervus-data`, holds its keys, its database and its audit log. It
+  is made outside compose, so `docker compose down -v` leaves it, and the backups too. `docker
+  volume rm nervus-data` removes nervus itself, and every client's trust with it.
+- **Never give nervus Docker's socket**, nor open its ports another way.
+
+**Upgrading**: the release page's Docker upgrade line, of this form, puts the new release's
+`compose.yaml` in place, then runs Docker's own two commands:
+
+<!-- install:docker-upgrade -->
+```bash
+engine=$(docker version --format '{{.Server.Version}}') && { [ "${engine%%.*}" -ge 28 ] 2>/dev/null || { echo "nervus needs Docker Engine 28 or later, and this machine has $engine: install Docker's own, https://docs.docker.com/engine/install/" >&2; false; }; } && cd ~/nervus && curl -fsSLO '<the release's download folder>/nervus-<number>.tar.gz' && echo '<its SHA-256>  nervus-<number>.tar.gz' | sha256sum -c - && tar -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml && rm nervus-<number>.tar.gz && docker compose pull && docker compose up -d --wait
+```
+
+As it starts on the new release, before anything else uses its database, nervus makes a backup by
+itself, kept as the installer's is. Without that backup it does not start, and says why and how to go
+back. If the new release does not come up, `--wait` says so; the release page gives the line that runs
+the release before again, `NERVUS_VERSION=<its number> docker compose up -d --wait`. Going back keeps
+the backup made before the release that failed, which a restore would need, and it stays, whatever
+fails after, until nervus is seen up on a later upgrade, as the installer keeps it after `--back`. The
+release before runs
+until `docker compose up` is next run without naming it, which starts the newer one again.
+
+**Restoring** a backup onto a fresh machine: copy the backup into `nervus/backups` in your home
+folder, then paste the Docker line; at setup's plan, type `no`. Then, with the backup's name:
+
+<!-- install:docker-restore -->
+```bash
+cd ~/nervus && docker compose run --rm setup --restore <the backup> && docker compose up -d --wait
+```
+
+It asks for the recovery key and the address, puts back the backup's keys, database and audit log,
+and nervus starts in lockdown, as "Backups" says of a restore.
+
+**If the machine's address changes**, setup moves nervus to the new one: it adds it to nervus'
+certificate, from the same issuer, so every client keeps the root it saved, and opens the ports
+there:
+
+<!-- install:docker-new-address -->
+```bash
+cd ~/nervus && docker compose run --rm setup --new-address <nervus' new address> && docker compose up -d --wait
+```
 
 ## 3. Sign in, choose the tier, and add the machines nervus reaches
 
@@ -677,7 +789,8 @@ hold other code than its name says, which the upgrade relies on.
 
 ## Rough edges in this preview
 
-- No container image.
+- The container image is new in this release (ADR-0034). Podman is not tried, and in Docker Desktop
+  nervus gives no machine full access.
 - Each client machine saves nervus' root once (`tools/nervus-trust`); the connector that would
   remove even that step is later work (ADR-0008). Cursor is not yet tested with it.
 - The machines nervus reaches must be Linux: a Mac is not covered, from the UI or by hand.
