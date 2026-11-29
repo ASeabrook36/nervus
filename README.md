@@ -231,7 +231,7 @@ because they describe the author's machines. ADR-0002 and ADR-0004 are stubs for
 Commit ids in the records point to that private history too, and will not resolve here. What a
 record decided is always in the record itself.
 
-**`AGENTS.md` and `CLAUDE.md` are the rules the author's agents follow when working on nervus.**
+**`AGENTS.md` and `CLAUDE.md` are the rules for any agent working on nervus.**
 An agent you run inside this repository will load them and follow them too: one step at a time,
 reading a machine before acting on it, and stopping to ask when a design question comes up.
 

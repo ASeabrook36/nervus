@@ -15,6 +15,7 @@ note 0018.
 **Amended by:** ADR-0019 decision H (2026-10-15), carried out by the section at the end of this ADR (2026-10-17), which governs: the deployment record stays out whole, the map becomes a check rather than a rewrite, and friends get `docs/install.md` and `docs/clients.md`.
 **Amended:** 2026-11-13, by the operator (the section before the last): the preview's repository is made public and takes the project's name; nobody is invited as a collaborator.
 **Amended:** 2026-11-25, by the operator (the last section): docs-only exports between releases, which keep the last release's number and code.
+**Amended:** 2026-11-28, by the operator (the last section): `AGENTS.md` is written for any agent working on nervus; an installation's own rules go in its deployment record, which the export already leaves out.
 **Amended:** 2026-11-15, by the operator (the section before the last): the public commits' author, the Apache License 2.0 with a `NOTICE`, the README for any reader, the preview's repository deleted and made again, this repository's new name, and security problems reported privately.
 **Builds on:** ADR-0005 decisions 1 and 3 (nervus will be published; this repository stays
 private; the public one starts with fresh history), AGENTS.md rule 7 (secrets never enter the
@@ -236,7 +237,8 @@ everything but the docs is the last export's own; the rest of this decision stan
    - how to read the repository (ADRs for why, procedures for what was done, and a warning that
      they are records, not instructions)
    - that `AGENTS.md` and `CLAUDE.md` are the operator's rules for agents, which a friend's agent
-     will load and follow inside the preview
+     will load and follow inside the preview (*amended 2026-11-28, the last section:* the rules are
+     written for any agent working on nervus, and the README says so)
    - that commit hashes cited in the documents point to the private history and won't resolve
    - how to install it (decision G) and how to send feedback (decision H)
 2. One README for both repositories. It would have to describe two situations and would do
@@ -497,3 +499,29 @@ Rejected: a numbered release for each wording fix (the ceremony that prompted th
 GitHub's page (they skip the check list, `gitleaks` and the tests, and the next export would undo them).
 
 The tool's option and its tests, and the first docs-only export, are in procedure 071.
+
+## Amended 2026-11-28: `AGENTS.md` for any agent
+
+**What happened.** On 2026-11-28 the operator read the public `AGENTS.md` and found it written for
+them: one rule described the operator in person, one named the computer they work from, and the
+introduction and three rules pointed to the deployment record, which the export leaves out whole
+(ADR-0019 decision H). An agent working in a copy of the public repository loads that file, so it took
+one person's working style and machine for its own user's, and looked for files that are not there. The
+operator decided: "Make it a generic file and move my specifics to deployment/readme.md."
+
+**1. One `AGENTS.md`, written for any agent working on nervus, in both repositories.** It speaks of
+"the operator" as whoever runs an installation, and names no file of the deployment record. Its rules
+keep their numbers, since the decision records cite them by number; a rule that named a particular
+is reworded, not removed.
+
+**2. An installation's own rules are in its deployment record, read first.** `AGENTS.md` tells an
+agent that where the repository holds `deployment/README.md`, it reads that first: it says what is
+particular to the installation, and adds to the rules. The export leaves `deployment/` out already,
+so the export tool does not change, and a public copy has no such file.
+
+**3. The preview's README says the rules are for any agent working on nervus**, in place of "the
+rules the author's agents follow" (decision F).
+
+Rejected: a second, public `AGENTS.md` kept in `preview/` and swapped in on export, as the README is.
+It would leave this repository's file as it was, but the rules both share would be kept in two places
+and drift apart.
