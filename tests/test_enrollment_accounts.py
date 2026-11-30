@@ -375,6 +375,29 @@ async def test_a_machine_described_by_hand_is_checked_as_nervus_reaches_it_and_r
     del connect_host
 
 
+async def test_a_hand_described_machine_nervus_cannot_reach_says_in_docker_desktop_what_a_mac_may_be_doing(route):
+    # Found by the second review of ADR-0036's second build: on a restored nervus in Docker Desktop this can be
+    # nervus' first reach of a machine, and its line's code is spent.
+    from nervus.config import Host
+    from nervus.host_enrollment import NEW_LINE, mac_refuses
+    host = Host(name="node-a", address="127.0.0.1", os="", role="r", agent_user="agent", status="onboarded")
+
+    async def refused(h):
+        raise ConnectionRefusedError(111, "Connect call failed")
+
+    route.enrollment.described = lambda: {"node-a": host}
+    route.enrollment.connect_described = refused
+    value, _ = route.codes.make_readonly_account(name="node-a", made_by="operator", described={"node-a"})
+    answer = await route.post(value)
+    assert answer.status_code == 422 and "did not record it: no SSH there (ConnectionRefusedError)" in answer.text
+    assert "Docker Desktop" not in answer.text
+    route.enrollment.unreachable = mac_refuses(True, NEW_LINE)
+    value, _ = route.codes.make_readonly_account(name="node-a", made_by="operator", described={"node-a"})
+    answer = await route.post(value)
+    assert answer.status_code == 422
+    assert answer.text.rstrip().endswith("no SSH there (ConnectionRefusedError). " + mac_refuses(True, NEW_LINE))
+
+
 async def test_where_a_hand_described_machine_s_account_cannot_be_recorded_it_is_refused_with_its_record(route):
     """Procedure 068, section 12: a failure to record is a refusal, with the code's outcome and the audit
     result, so the script takes its line off again."""

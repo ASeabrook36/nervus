@@ -24,20 +24,33 @@ Exported 2026-11-30.
   machines on the network could reach a container past ports opened on one address alone. The line
   asks Docker its version first, and stops below 28 before anything is downloaded or written.
 - **In Docker Desktop, on a Mac or Windows, nervus is reached on the computer's home network**
-  (ADR-0036), at tier 3, the person's everyday computer. The release page's line finds the computer's
-  address on its home network and hands it to setup, which lists it first, Enter taking it, so that
-  the machines nervus reaches there can be added; second, this computer alone, 127.0.0.1, where no
-  other machine can reach nervus, so none can be added. Another address can be typed. nervus stays on
-  the address chosen: away from the home network it cannot be reached; back there with the same
-  address nothing needs moving, and if clients cannot reach it, `docker compose up -d --force-recreate
-  --wait` starts it again. Only when the home network gives the computer a new address does `setup
-  --new-address` move it, which also moves it between the two; the guide says what Docker Desktop says
-  when nervus is started without its address, and to have the router keep the computer's address. The
-  guide gives each Docker command for a Mac and for Windows PowerShell, a restore among them. Windows'
-  firewall may ask once: allow private networks, with the home network set to Private in Windows'
-  settings. Since nervus there cannot tell which computer it runs on, it gives no machine full access;
-  read-only works.
-- **Setup** asks, as the installer does, which address and names your clients will use, and has
+  (ADR-0036), at tier 3, the person's everyday computer. The release page's line finds the
+  computer's address on its home network and hands it to setup, which asks no address: it takes that
+  one and names it in its plan, where clients on the computer and on others on its network reach
+  nervus, and so do the machines added. Never on this computer alone, 127.0.0.1, where no machine
+  could reach nervus to be added. With no address found, setup makes nothing, and says to connect
+  the computer and paste the line again; another address is given with `--address`. On a Mac, macOS
+  may ask, the first time nervus reaches a machine, whether Docker may find devices on local
+  networks: setup, the guide and nervus' own refusal say to allow it, and that a machine's line run
+  meanwhile must be made again. nervus stays on that address: away from the home network it cannot
+  be reached; back there with the same address nothing needs moving, and if clients cannot reach it,
+  `docker compose up -d --force-recreate --wait` starts it again. Only when the home network gives
+  the computer a new address does `setup --new-address` move it, or where it was set up on the wrong
+  one of the computer's addresses, and each client that reaches nervus by its address is then given
+  the new one, so nervus there is better on a computer that stays put; the guide says what Docker
+  Desktop says when nervus is started without its address, and to have the router keep the
+  computer's address. The guide gives each Docker command for a Mac and for Windows PowerShell, a
+  restore among them. Windows' firewall may ask once: allow private networks, with the home network
+  set to Private in Windows' settings. Since nervus there cannot tell which computer it runs on, it
+  gives no machine full access; read-only works.
+- **The web UI says, beside a machine's line, where the line reaches nervus**: at nervus' address as
+  it is at that moment, so that a line made after nervus moves names the new one, or by nervus'
+  name. In the container image it says that Docker opens nervus' ports on that one address alone,
+  and that nervus must be moved where the machine cannot reach it there; on this computer alone, as
+  on Linux it may be, that the line works on the machine nervus runs on and on no other, and how
+  nervus is moved. In Docker Desktop a machine's line needs the machine's address given, since
+  nervus there sees every caller at Docker's own address; the page asks for it.
+- On Linux, **setup** asks, as the installer does, which address and names your clients will use, and has
   Docker open nervus' ports on that one address alone. It shows the recovery key once, at its
   terminal, which Docker does not log, and writes the settings beside the compose file, so nothing is
   edited by hand. Started before setup, nervus refuses, saying to run it. `setup --restore` brings a

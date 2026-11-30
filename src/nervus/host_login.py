@@ -57,6 +57,7 @@ from nervus.audit import AuditError, AuditLog
 from nervus.enroller import pinned_known_hosts
 from nervus.enrollment_codes import EnrollmentCode, EnrollmentCodes
 from nervus.enrollments import host_keys
+from nervus.host_enrollment import unreached
 
 # The route's tool name, so the audit viewer shows a login and its report together.
 TOOL = "enroll"
@@ -128,6 +129,13 @@ def login_command(root: str, *, sudo: bool) -> str:
     """`root` run as root: directly where the login is root, else by `sudo`
     taking its password from standard input."""
     return f"sudo -S -p '' sh -c {shlex.quote(root)}" if sudo else f"sh -c {shlex.quote(root)}"
+
+
+# In nervus' container image, what the Connect way adds where the machine could not reach nervus; the web UI says
+# the same beside a machine's line (pages.page_enroll_lines).
+ONE_ADDRESS = ("Docker opens nervus' ports on one address alone, {on}: if the machine cannot reach nervus there, nervus "
+               "must first be moved to an address of its computer's that the machine can reach (docs/install.md, The "
+               "container image)")
 
 
 class LoginRefused(Exception):
@@ -218,12 +226,23 @@ class LoginEnrollment:
 
     def __init__(self, codes: EnrollmentCodes, audit: AuditLog, *, port: int = 22,
                  locked: Callable[[], bool] = lambda: False, connect_seconds: float = CONNECT_SECONDS,
-                 run_seconds: float = RUN_SECONDS):
-        self.codes, self.audit, self.port, self.locked = codes, audit, port, locked
+                 run_seconds: float = RUN_SECONDS, unreachable: str = "", published_on: str = ""):
+        """`unreachable` is added where no connection to the machine's SSH could be made: in Docker Desktop,
+        what a Mac may be doing (host_enrollment.mac_refuses). `published_on` is, in nervus' container image,
+        the one address Docker opens nervus' ports on: where the machine could not reach nervus, the cure is to
+        move nervus, and the outcome says so."""
+        self.codes, self.audit, self.port, self.locked, self.unreachable = codes, audit, port, locked, unreachable
+        self.published_on = published_on
         self.connect_seconds, self.run_seconds = connect_seconds, run_seconds
         self._runs: dict[str, LoginRun] = {}
         self._tasks: set[asyncio.Task] = set()
         hide_codes_in_ssh_log()
+
+    def _unreached(self, why: str) -> str:
+        """`why` no connection could be made, and, in Docker Desktop, what a Mac may be doing."""
+        if not self.unreachable:
+            return why
+        return f"{why}{'' if why.endswith('?') else '.'} {self.unreachable}"
 
     async def host_key(self, address: str) -> str:
         """The host key the SSH server at `address` answers with, as the store
@@ -237,12 +256,14 @@ class LoginEnrollment:
                                f"machine's address, or, for a .local name, install avahi-daemon and libnss-mdns on "
                                f"nervus' machine.") from None
         except ConnectionRefusedError:
-            raise LoginRefused(f"nothing answers SSH at {address}, port {self.port}: is its SSH server "
-                               f"running?") from None
+            raise LoginRefused(self._unreached(f"nothing answers SSH at {address}, port {self.port}: is its SSH "
+                                               f"server running?")) from None
         except TimeoutError:
-            raise LoginRefused(f"{address} did not answer within {self.connect_seconds:g} seconds") from None
+            raise LoginRefused(self._unreached(f"{address} did not answer within {self.connect_seconds:g} "
+                                               f"seconds")) from None
         except OSError as exc:
-            raise LoginRefused(f"cannot reach {address}: {exc}"[:120]) from None
+            why = f"cannot reach {address}: {exc}"[:120]
+            raise LoginRefused(self._unreached(why) if unreached(exc) else why) from None
         except asyncssh.Error as exc:
             raise LoginRefused(f"{address} did not answer as an SSH server ({exc.reason})") from None
         if key is None:
@@ -287,7 +308,7 @@ class LoginEnrollment:
                 except LoginRefused as exc:
                     outcome = exc.message
             if outcome is None:
-                outcome = self._outcome(run, state, tail)
+                outcome = self._moved(self._outcome(run, state, tail))
         except TimeoutError:
             if limit.expired():
                 outcome = (f"did not finish within {int(self.run_seconds // 60)} minutes. nervus stopped waiting, and "
@@ -315,6 +336,15 @@ class LoginEnrollment:
         if tail:
             return tail[-1]
         return f"the script ended with status {status}"
+
+    def _moved(self, outcome: str) -> str:
+        """Where the machine could not reach nervus, in the container image: that nervus answers on one address
+        alone and is moved where the machine cannot reach it (ADR-0036 "Decided again", place 2: a nervus set up
+        on the wrong one of its computer's addresses; found by the second review, which saw Connect say nothing
+        of it)."""
+        if self.published_on and outcome.startswith("this machine could not reach nervus at "):
+            return f"{outcome}. {ONE_ADDRESS.format(on=self.published_on)}"
+        return outcome
 
     def _end(self, run: LoginRun, state: dict, outcome: str) -> None:
         """However the run ended: close the connection, make the code work for

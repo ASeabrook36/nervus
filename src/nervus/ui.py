@@ -241,6 +241,11 @@ class Machines:
     # The script a code's line fetches, by the code and its URL, shown beneath the line (ADR-0032 question 7),
     # and "", or no script and why the line would be refused.
     shown: Callable[[str, str], tuple[str | None, str]] = lambda value, url: (None, "")
+    # In nervus' container image, the one address Docker opens nervus' ports on (--published-on), for the words
+    # beside a machine's line; "" elsewhere. And whether nervus sees where a machine's report comes from: not in
+    # Docker Desktop, where a machine's line needs the machine's address given (ADR-0036 "Decided again").
+    published_on: str = ""
+    callers_seen: bool = True
 
 
 @dataclass(frozen=True)
@@ -783,6 +788,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         described = [(name, host.agent_user, kept[name].readonly if name in kept and kept[name].enrolled_at is None
                       else None) for name, host in sorted(machines.described.items())]
         return page(page_machines(machines=rows, codes=codes, by_hand=list(machines.by_hand), described=described,
+                                  callers_seen=machines.callers_seen,
                                   accounts=kept,
                                   can_enroll=machines.pin() is not None, now=time.time(), until=session.expires_at,
                                   form_token=form_token(value), standing=await standing_now(), notice=notice,
@@ -891,6 +897,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             script, why = None, f"nervus could not show the script ({type(exc).__name__})"
         return page_enroll_lines(name=name, level=level, line=enroll_line(url, pin),
                                  root_line=enroll_line(url, pin, sudo=False), pin=pin, nervus_host=host,
+                                 published_on=machines.published_on,
                                  script=script, no_script=why, until=session.expires_at,
                                  form_token=form_token(value), standing=standing)
 
@@ -918,6 +925,9 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
                     check(name, at, level, machines.by_hand)
                 except HostRefused as exc:
                     raise _Refused(f"No commands made: {exc.message}") from exc
+                if not at and not machines.callers_seen:
+                    raise _Refused(f"No commands made: give {name}'s address. In Docker Desktop nervus cannot see "
+                                   f"which address a machine reaches it from, so it cannot be left blank.")
                 shown, asked = await ask_first(form, name=name, level=level, at=at, action="add", value=value,
                                                session=session, standing=standing, carried=carried(form))
                 if asked is not None:

@@ -24,6 +24,7 @@ not govern: the progress page of an enrollment by login (ADR-0026).
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import re
 import time
@@ -913,7 +914,7 @@ def page_machines(machines: list[EnrolledHost], codes: list[EnrollmentCode], by_
                   form_token: str, standing: Standing = NO_STANDING, notice: str = "",
                   can_login: bool = False, restored: str = "",
                   described: list[tuple[str, str, str | None]] | None = None,
-                  accounts: dict[str, MachineAccount] | None = None) -> Markup:
+                  accounts: dict[str, MachineAccount] | None = None, callers_seen: bool = True) -> Markup:
     """Machines enrolled from here, each removable and its address changeable;
     the codes made lately and what became of each; and the form that adds a
     machine, or gives one already here a new level (ADR-0024 decisions 2 to 5):
@@ -931,19 +932,22 @@ def page_machines(machines: list[EnrolledHost], codes: list[EnrollmentCode], by_
     if can_enroll:
         # Connect first: Enter in a field presses the first button of its form.
         connect = Markup('<button type="submit" name="action" value="connect">Connect</button>\n' if can_login else "")
-        blank = ("the address blank to use the one the machine reaches nervus from; give a name or a reserved "
-                 "address if that can change.")
+        # Not in Docker Desktop, where every caller reaches nervus from Docker's own address (ADR-0036 "Decided
+        # again"): there the address is given.
+        blank = ("leave the address blank to use the one the machine reaches nervus from; give a name or a reserved "
+                 "address if that can change." if callers_seen else
+                 "give the address too: in Docker Desktop nervus cannot see which address a machine reaches it from.")
         how = (render('<p class="muted">Connect shows the key the machine answers with, then asks once for an admin '
                       'login, root or an account that can use sudo, and does the rest, keeping no password. Advanced '
                       'gives one line to run as root on the machine instead; it works once, within 15 minutes. '
-                      'In Advanced, leave {blank}', blank=blank) if can_login else
+                      'In Advanced, {blank}', blank=blank) if can_login else
                render('<p class="muted">The next page shows one line to run as root on the machine; it works '
-                      'once, within 15 minutes. Leave {blank}', blank=blank))
+                      'once, within 15 minutes. {blank}', blank=blank[0].upper() + blank[1:]))
         add = render(
             """<form method="post" action="machines" class="enroll">
 <input type="hidden" name="form_token" value="{form_token}">
 <label>Name <input type="text" name="name" placeholder="nas" autocomplete="off"></label>
-<label>A name or address nervus can reach <input type="text" name="address" placeholder="required for Connect"
+<label>A name or address nervus can reach <input type="text" name="address" placeholder="{needed}"
  autocomplete="off"></label>
 <fieldset><legend>Level</legend>
 {levels}</fieldset>
@@ -953,7 +957,7 @@ def page_machines(machines: list[EnrolledHost], codes: list[EnrollmentCode], by_
 machine, add it again under its name too, without removing it: the tokens that name it keep reaching
 it.</p>""",
             form_token=form_token, levels=_level_radios("read-only"), connect=connect, how=how,
-            boxes=account_boxes(READWRITE, READONLY))
+            boxes=account_boxes(READWRITE, READONLY), needed="required for Connect" if callers_seen else "required")
     else:
         add = render('<p class="notice">{why}</p>\n', why=PLAIN_HTTP)
     hand = render('<p class="muted">Also reached, described by hand in hosts.yaml and not changed here: {names}.</p>\n',
@@ -1042,16 +1046,25 @@ def page_enroll_confirm(name: str, level: str, address: str, reason: str, tokens
     ), until, form_token, standing)
 
 
+def _ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """`text` as an IP address, or None if it is a name."""
+    try:
+        return ipaddress.ip_address(text.strip("[]"))
+    except ValueError:
+        return None
+
+
 def page_enroll_lines(name: str, level: str, line: str, root_line: str, pin: str, nervus_host: str,
                       script: str | None, until: float, form_token: str, standing: Standing = NO_STANDING,
-                      no_script: str = "") -> Markup:
+                      no_script: str = "", published_on: str = "") -> Markup:
     """The line for one code, shown this once: nervus keeps only the code's
     hash (ADR-0024 decision 2). One line, as ADR-0032 question 7 made the two:
     it fetches nervus' script, checked against nervus' key, and runs it as
     root. The key it pins is shown, for the owner to check against the one the
     installer printed; the script it runs is shown beneath it, for anyone who
     wants to read it first. Where the route would refuse the line,
-    `no_script` says why in its place."""
+    `no_script` says why in its place. `published_on` is, in nervus'
+    container image, the one address Docker opens nervus' ports on."""
     if script:
         shown = render(
             """<details>
@@ -1066,6 +1079,41 @@ so reading it here costs nothing.</p>
     else:
         shown = render('<p class="notice">The script it fetches cannot be shown here: {why}.</p>\n',
                        why=no_script) if no_script else Markup("")
+    # Where the line reaches nervus, said beside it (ADR-0036 "Decided again", place 6; its words by the review of
+    # its build). An address is nervus' at the moment the line is made; a name stays when nervus moves. In the
+    # container image Docker opens nervus' ports on one address alone, so no other can be put in the line, and
+    # where that one is a loopback address only the machine nervus runs on can use the line, which procedure 077's
+    # third trial saw made with no word of it.
+    on = _ip(published_on) if published_on else None
+    if on is not None and on.is_loopback:
+        where = render(
+            """<p class="notice">nervus is on this computer alone: Docker opens its ports on <code>{on}</code>, which
+only the machine nervus runs on can reach. This line works on that machine and on no other. To add another machine,
+first move nervus to an address of this computer&#x27;s that the machine can reach, in the folder its compose file is
+in, with <code>docker compose run --rm setup --new-address &lt;that address&gt;</code> and then
+<code>docker compose up -d --wait</code>, each after <code>sudo</code> where docker needs it
+(<code>docs/install.md</code>, The container image).</p>""", on=published_on)
+    else:
+        if _ip(nervus_host) is not None:
+            where = render(
+                """<p>The line reaches nervus at <code>{host}</code>, nervus&#x27; address now. A line made after
+nervus moves to another address names the new one, and this one would no longer find nervus.</p>""", host=nervus_host)
+        else:
+            where = render(
+                """<p>The line reaches nervus by its name, <code>{host}</code>: {name} must be able to look that name
+up, and it must lead to nervus.</p>""", host=nervus_host, name=name)
+        if published_on:
+            other = render(
+                """
+<p>Docker opens nervus&#x27; ports on one address alone, <code>{on}</code>. If {name} cannot reach nervus there, the
+line fails, and nervus must first be moved to an address of its computer&#x27;s that {name} can reach
+(<code>docs/install.md</code>, The container image).</p>""", on=published_on, name=name)
+        else:
+            other = render(
+                """
+<p>If {name} reaches nervus by an address other than <code>{host}</code>, put that one in the line instead.</p>""",
+                name=name, host=nervus_host)
+        where = join((where, other))
     return _frame("nervus: add a machine", render(
         """<h1>Add {name}, {level}</h1>
 <p>On {name}, run this line. It fetches nervus&#x27; script, checks it came from this nervus by its key, and
@@ -1077,9 +1125,9 @@ runs it as root.</p>
 and <code>nervus tls-fingerprint</code> prints it on nervus&#x27; machine: if they differ, stop.</p>
 <p>It works once, within 15 minutes, and is shown only now. If curl says the URL returned error 404, the line
 was used or has expired: make another.</p>
-<p>If {name} reaches nervus by an address other than <code>{host}</code>, put that one in the line instead.</p>
+{where}
 {shown}<p>The script ends by saying whether {name} was enrolled; <a href="machines">Machines</a> shows it too.</p>""",
-        name=name, level=level, line=line, root_line=root_line, pin=pin, host=nervus_host, shown=shown,
+        name=name, level=level, line=line, root_line=root_line, pin=pin, host=nervus_host, shown=shown, where=where,
     ), until, form_token, standing)
 
 

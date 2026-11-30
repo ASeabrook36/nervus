@@ -152,12 +152,16 @@ def test_what_an_unfinished_setup_left_is_removed_first_and_said_in_the_plan(tmp
 @needs_tools
 def test_this_computer_opens_the_ports_on_loopback_and_desktop_mounts_an_empty_machine_id(tmp_path):
     place = make_place(tmp_path)
-    code, said = run_setup(place, "--desktop", "--this-computer", "--yes")
+    code, said = run_setup(place, "--this-computer", "--yes")
     assert code == 0
-    env = (place.here / ".env").read_text()
-    assert "NERVUS_ADDRESS=127.0.0.1\n" in env and "NERVUS_MACHINE_ID=./machine-id\n" in env
-    assert (place.here / "machine-id").read_text() == ""
+    assert "NERVUS_ADDRESS=127.0.0.1\n" in (place.here / ".env").read_text()
     assert "--published-on 127.0.0.1" in place.drop_in.read_text()
+    desktop = make_place(tmp_path / "desktop")
+    code, said = run_setup(desktop, "--desktop", "--address", HOME_ADDRESS, "--yes")
+    assert code == 0
+    env = (desktop.here / ".env").read_text()
+    assert f"NERVUS_ADDRESS={HOME_ADDRESS}\n" in env and "NERVUS_MACHINE_ID=./machine-id\n" in env
+    assert (desktop.here / "machine-id").read_text() == ""
     assert "gives no machine full" in said
 
 
@@ -857,15 +861,6 @@ def test_the_two_ports_differ_and_are_from_1024_to_65535(tmp_path, given, says):
         run_setup(make_place(tmp_path), "--address", "192.0.2.10", *given, "--yes")
 
 
-@needs_tools
-def test_in_docker_desktop_the_ports_are_asked_of_the_computer_itself(tmp_path):
-    place, checked = make_place(tmp_path), []
-    code, said = run_setup(place, "--desktop", "--this-computer", answers=["", "yes"], taken={8000}, checked=checked)
-    assert code == 0, said
-    assert checked[0] == ("127.0.0.1", 8000, True) and all(desktop for _, _, desktop in checked)
-    assert "is taken on this computer" in said and effective(place).bind_port == 8001
-
-
 def test_a_port_that_cannot_be_checked_is_said_and_setup_goes_on(tmp_path):
     place = make_place(tmp_path)
     setup, out = make_setup(place)
@@ -1213,6 +1208,10 @@ def test_a_restore_s_last_words_say_a_port_given_was_given_not_taken(tmp_path):
 # --- nervus in Docker Desktop, reachable on the home network (ADR-0036) ----------------------------------------
 
 HOME_ADDRESS = "192.0.2.50"  # as the release page's line finds it, the computer's address on its home network
+OTHER_ADDRESS = "198.51.100.7"  # another address of the computer's: a second network's, or its new one
+# Why "this computer alone" goes in Docker Desktop (ADR-0036 "Decided again").
+NOT_ALONE = ("in Docker Desktop nervus cannot be on this computer alone: no machine could reach nervus there to be "
+             "added, and this computer is not one nervus reaches, so nervus would have nothing to do")
 # Starts nervus again, whether it was not started or still runs unreachable (found by the third review).
 AGAIN_LINE = "docker compose up -d --force-recreate --wait"
 
@@ -1229,87 +1228,114 @@ def cert_ips(place: Place) -> list[str]:
 
 
 @needs_tools
-def test_in_docker_desktop_setup_lists_the_home_network_address_first_enter_taking_it(tmp_path):
-    # Question 2 a: the home network first, Enter taking it; "this computer alone" second.
+def test_in_docker_desktop_setup_asks_no_address_and_its_plan_names_the_one_the_line_found(tmp_path):
+    # Question 2, decided again: c, no question. The plan names the address the line found and who reaches nervus
+    # there, and says what to do if it is the wrong one, before yes.
     place, prompts = make_place(tmp_path), []
-    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, answers=["", "yes"], prompts=prompts)
+    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, answers=["yes"], prompts=prompts)
     assert code == 0, said
-    told = words(said)
-    assert "Where will your clients and machines reach nervus?" in told
-    assert (f"1 {HOME_ADDRESS}, this computer's address on its home network: other computers there reach nervus, "
-            "and the machines nervus reaches there can be added") in told
-    assert "2 127.0.0.1, this computer alone: no other machine can reach nervus, so none can be added" in told
-    assert prompts[0] == f"Address and names (Enter alone takes 1, {HOME_ADDRESS}): "
-    assert told.index("Where will your clients") < told.index("It will set nervus")
-    # The plan's words for it.
+    told, lines = words(said), [line.strip() for line in said.splitlines()]
+    assert prompts == ["Type yes to go ahead: "]
+    assert "Where will your clients" not in told and "this computer alone" not in told
     assert (f"opened by Docker on {HOME_ADDRESS} alone; sign-in links at https://{HOME_ADDRESS}:8443 That is this "
-            "computer's address on its home network: other computers there reach nervus, and the machines nervus "
-            "reaches there can be added. nervus stays on it: away from home it cannot be reached; back home with the "
-            "same address nothing needs moving, and if clients cannot reach it, docker compose up -d --force-recreate "
-            "--wait starts it again; only if the home network gives this computer a new address does setup "
-            "--new-address move it") in told
+            "computer's address on its home network, as the line that ran setup found it. Clients on this computer "
+            "and on others on your network reach nervus there, and so do the machines you add. If it is not the "
+            "address of this computer's that your machines can reach, as on a computer on two networks or on a VPN, "
+            "type no, and run setup with the right one, then start nervus:") in told
+    assert "docker compose run --rm setup --desktop --address <this computer's address>" in lines
+    assert lines.count("docker compose up -d --wait") >= 1
+    # Before yes: that nervus stays there, what moves it, a wrong address among it (found by the review: typed
+    # yes on the wrong one, nothing said the move was the cure), and the computer nervus is better on.
+    assert ("nervus stays on that address: away from home it cannot be reached; back home with the same address "
+            "nothing needs moving, and if clients cannot reach it, docker compose up -d --force-recreate --wait "
+            "starts it again; only if the home network gives this computer a new address, or if this turns out to "
+            "be the wrong one of its addresses, does setup --new-address move it. So nervus is better on a computer "
+            "that stays on one network than on a laptop carried between them") in told
+    assert told.index("That is this computer's address") < told.index("Then the line's next command starts nervus")
+    # No command setup gives in its prose is broken across two lines (found by the review: nothing held it).
+    for command in (AGAIN_LINE, "setup --new-address"):
+        assert told.count(command) == said.count(command) >= 2, command
     args = effective(place)
     assert (args.published_on, args.ui_url) == (HOME_ADDRESS, f"https://{HOME_ADDRESS}:8443")
     env = env_of(place)
     assert (env["NERVUS_ADDRESS"], env["NERVUS_MACHINE_ID"]) == (HOME_ADDRESS, "./machine-id")
     assert HOME_ADDRESS in cert_ips(place)
-    # Its last words: what to do when the computer's address changes, saying only what is known (found by the
-    # reviews): away from home, unreachable; back home with the same address, nothing to move, and one command,
-    # right whether nervus was not started meanwhile or still runs unreachable, if clients cannot reach it; Docker's
-    # words at `docker compose up` are a Mac's, Windows' unseen; after a restart nervus is simply not started; and a
-    # move only when the home network gives the computer a new address (question 4: never to a cafe's network).
-    tail = said[said.index(f"nervus is on {HOME_ADDRESS}, and stays there"):]
-    assert tail.isascii()  # read in a Windows PowerShell 5.1 console too, whose code page may not be UTF-8
-    assert ("Away from home, clients and machines cannot reach it. Back home with the same address, nothing needs "
-            "moving; if clients cannot reach nervus, start it again, as written in any shell, in the folder its "
-            "compose file is in:") in told
+    # Its last words. A Mac's own question about Docker and the network, on the way to the first machine: what it
+    # asks, what to answer, what fails meanwhile and why a new line is needed, and where the Mac keeps the answer
+    # (procedure 077 section 23).
+    after = said[said.index("nervus is set up."):]
+    assert after.isascii()  # read in a Windows PowerShell 5.1 console too, whose code page may not be UTF-8
+    assert ("On a Mac, the first time nervus reaches a machine, macOS may ask: Allow \"Docker\" to find devices on "
+            "local networks? Allow it. Until you do, the Mac refuses Docker, nervus cannot reach the machine, and "
+            "adding it fails, nervus saying that nothing answers SSH there, or that the machine has no SSH. Then add "
+            "the machine again; a line run on the machine works once, so make a new one. The Mac keeps your answer "
+            "in System Settings, Privacy & Security, Local Network.") in told
+    assert "a client's command there fails" not in told
+    assert told.index("add each machine nervus will reach") < told.index("On a Mac, the first time nervus reaches")
+    # What to do when the computer's address changes, saying only what is known (found by the reviews): away from
+    # home, unreachable; back home with the same address, nothing to move, and one command, right whether nervus
+    # was not started meanwhile or still runs unreachable, if clients cannot reach it; Docker's words at `docker
+    # compose up` are a Mac's, Windows' unseen; after a restart nervus is simply not started; and a move only when
+    # the home network gives the computer a new address (question 4: never to a cafe's network).
+    assert (f"nervus is on {HOME_ADDRESS}, and stays there. Away from home, clients and machines cannot reach it. "
+            "Back home with the same address, nothing needs moving; if clients cannot reach nervus, start it again, "
+            "as written in any shell, in the folder its compose file is in:") in told
     assert f"  {AGAIN_LINE}" in said.splitlines()
     assert ("Started while this computer lacks that address, nervus does not start: at docker compose up, Docker "
             "Desktop says why, on a Mac in these words, \"ports are not available: ... can't assign requested "
             "address\" (Windows' are not yet seen); started by Docker Desktop or this computer restarting, it is "
             "simply not started, and clients cannot reach it until it is started again.") in told
     assert "works again" not in told and "café" not in said
-    assert "Move it only when the home network gives this computer a new address" in told
+    assert ("Move it only when the home network gives this computer a new address, or if it was set up on the "
+            "wrong one of this computer's addresses, and then start it there:") in told
     assert "does not start nervus" not in told and "refuses, saying" not in told
-    assert "docker compose run --rm setup --new-address <this computer's new address>" in told
-    assert "router keep this computer's address" in told
+    assert "docker compose run --rm setup --new-address <this computer's new address>" in lines
+    # The cost of a move, and the computer nervus is better on, said plainly (the operator's condition).
+    assert ("Each client that reaches nervus by its address must then be given the new one, as the move says. Have "
+            "your router keep this computer's address, and nervus need never be moved (docs/install.md, The "
+            "container image). nervus is better on a computer that stays on one network than on a laptop carried "
+            "between them: away from home it cannot be reached.") in told
     assert "gives no machine full access" in told and "tier 3" in told
-    assert "add each machine nervus will reach" in told
     assert "&&" not in said
 
 
-@needs_tools
-def test_in_docker_desktop_this_computer_alone_chosen_says_no_machine_can_be_added(tmp_path):
-    # "Settled already": chosen, it says no other machine can reach nervus, so none can be added (verification 2).
+@pytest.mark.parametrize("given, says", [
+    (["--this-computer"], f"--this-computer will not do with --desktop: {NOT_ALONE}. Give --address with this "
+                          "computer's address on its home network"),
+    (["--address", "127.0.0.1"], f"--address 127.0.0.1 will not do: {NOT_ALONE}. Give this computer's address on its "
+                                 "home network"),
+    (["--address", "127.0.0.2"], f"--address 127.0.0.2 will not do: {NOT_ALONE}"),
+    (["--address", "::1"], f"--address ::1 will not do: {NOT_ALONE}"),
+])
+def test_in_docker_desktop_this_computer_alone_is_refused_saying_why_and_what_to_give(tmp_path, given, says):
+    # Decided again: "this computer alone" goes in Docker Desktop, where a machine being added reaches nervus where
+    # clients do and the computer itself is no machine for nervus (verification 2). Every loopback address, then.
     place = make_place(tmp_path)
-    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, answers=["2", "yes"])
-    assert code == 0, said
-    told = words(said)
-    assert ("opened by Docker on 127.0.0.1 alone (this computer alone); sign-in links at https://127.0.0.1:8443 No "
-            "other machine can reach nervus there, so none can be added: nervus can be looked at, but not used with a "
-            "machine, until it is moved to this computer's address on its home network (setup --new-address)") in told
-    assert "No machine can be added while nervus is on this computer alone" in told
-    assert "add each machine nervus will reach" not in told
-    assert "docker compose run --rm setup --new-address <that address>" in told
-    assert effective(place).published_on == "127.0.0.1" and env_of(place)["NERVUS_ADDRESS"] == "127.0.0.1"
-    assert "can't assign requested address" not in told and "&&" not in said
+    for more in ([], ["--yes"], ["--offer", HOME_ADDRESS]):
+        with pytest.raises(Refused) as refused:
+            run_setup(place, "--desktop", *given, *more)
+        assert says in str(refused.value)
+    assert [p.name for p in place.state.iterdir()] == ["backups"] and not (place.here / ".env").exists()
 
 
 @needs_tools
-def test_in_docker_desktop_an_address_and_names_typed_are_taken_as_on_linux(tmp_path):
-    place = make_place(tmp_path)
-    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS,
-                           answers=[f"1 198.51.100.7", "localhost", "198.51.100.7 nervus.example", "yes"])
+def test_in_docker_desktop_another_address_and_names_are_given_with_their_options(tmp_path):
+    # Where the line found the wrong address, as on a computer on two networks, the plan's own command gives the
+    # right one; it asks nothing, and its plan does not call it the one the line found.
+    place, prompts = make_place(tmp_path), []
+    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, "--address", OTHER_ADDRESS, "--name",
+                           "nervus.example", answers=["yes"], prompts=prompts)
     assert code == 0, said
     told = words(said)
-    assert "more than one address" in told and "localhost is every computer to itself" in told
+    assert prompts == ["Type yes to go ahead: "]
     args = effective(place)
-    assert (args.published_on, args.ui_url) == ("198.51.100.7", "https://nervus.example:8443")
-    assert "Docker Desktop opens them there only if it is one of this computer's own addresses" in told
-    assert "That is this computer's address on its home network" not in told
+    assert (args.published_on, args.ui_url) == (OTHER_ADDRESS, "https://nervus.example:8443")
+    assert ("Docker Desktop opens them there only if it is one of this computer's own addresses. Clients on this "
+            "computer and on others on your network reach nervus there, and so do the machines you add. nervus "
+            "stays on that address:") in told
+    assert "as the line that ran setup found it" not in told and "type no" not in told
 
 
-@needs_tools
 @pytest.mark.parametrize("offer, why", [
     # Where it looks, said so that it holds on a Mac and on Windows, a VPN's connection with no network adapter
     # included, and whichever line ran setup (found by the second review).
@@ -1317,40 +1343,61 @@ def test_in_docker_desktop_an_address_and_names_typed_are_taken_as_on_linux(tmp_
                       "adapter that this computer's default route uses"),
     ([], "setup cannot see this computer's addresses from inside Docker Desktop, and was given none"),
     (["--offer", "169.254.10.20"], "the line that ran setup found 169.254.10.20, which will not do: it is link-local"),
+    (["--offer", "127.0.0.1"], "the line that ran setup found 127.0.0.1, which will not do: it is loopback"),
 ])
-def test_in_docker_desktop_with_no_address_found_only_this_computer_alone_is_offered_saying_why(tmp_path, offer, why):
+@pytest.mark.parametrize("yes", [[], ["--yes"]])
+def test_in_docker_desktop_with_no_address_found_setup_stops_saying_why_and_what_to_do(tmp_path, offer, why, yes):
+    # Decided again (verification 7): with no address there is nowhere a machine could reach nervus, so setup makes
+    # nothing, and says to connect the computer and run the line again, or to give the address, each command alone
+    # on its line.
     place, prompts = make_place(tmp_path), []
-    code, said = run_setup(place, "--desktop", *offer, answers=["", "yes"], prompts=prompts)
-    assert code == 0, said
-    told = words(said)
-    assert f"No address of this computer's on its home network is offered: {why}" in told
-    assert "1 127.0.0.1, this computer alone" in told and " 2 " not in told.split("Type a number")[0]
-    assert "a Mac's Wi-Fi settings show it" in told
-    assert prompts[0] == "Address and names (Enter alone takes 1, 127.0.0.1): "
-    assert effective(place).published_on == "127.0.0.1"
+    with pytest.raises(Refused) as refused:
+        run_setup(place, "--desktop", *offer, *yes, prompts=prompts)
+    said = str(refused.value)
+    told, lines = words(said), [line.strip() for line in said.splitlines()]
+    assert told.startswith(why), told
+    assert ("Nothing was made. In Docker Desktop nervus is set up on this computer's address on its home network, "
+            "where its clients and the machines you add reach it, so this computer must be on that network when "
+            "nervus is set up: connect it, then run the line again. If it is connected, give its address yourself (a "
+            "Mac's Wi-Fi settings show it, under Details; on Windows, ipconfig does), in this folder, then start "
+            "nervus: docker compose run") in told
+    assert lines[-2:] == ["docker compose run --rm setup --desktop --address <this computer's address>",
+                          "docker compose up -d --wait"]
+    assert said.isascii() and "&&" not in said and prompts == []
+    assert [p.name for p in place.state.iterdir()] == ["backups"] and not (place.here / ".env").exists()
 
 
 def test_in_docker_desktop_yes_with_no_address_given_stops_naming_the_one_found(tmp_path):
-    # With --yes no one is there to answer: as on Linux, setup takes no address it was not given.
+    # With --yes no one reads the plan: as on Linux, setup takes no address it was not given.
     place = make_place(tmp_path)
     with pytest.raises(Refused, match=re.escape(f"give --address {HOME_ADDRESS}, this computer's address on its home "
-                                                "network, or --this-computer, this computer alone") +
-                       ".*no one is there to answer"):
+                                                "network as the line found it: without it setup takes that address "
+                                                "and shows it in its plan, and with --yes no one is there to read "
+                                                "it")):
         run_setup(place, "--desktop", "--offer", HOME_ADDRESS, "--yes")
-    with pytest.raises(Refused, match="give --address with this computer's address on its home network, or "
-                                      "--this-computer"):
-        run_setup(place, "--desktop", "--offer", "", "--yes")
     assert [p.name for p in place.state.iterdir()] == ["backups"] and not (place.here / ".env").exists()
 
 
 @needs_tools
-@pytest.mark.parametrize("given, address", [(["--this-computer"], "127.0.0.1"), (["--address", HOME_ADDRESS], HOME_ADDRESS)])
-def test_in_docker_desktop_an_address_given_asks_nothing(tmp_path, given, address):
+def test_in_docker_desktop_an_address_given_asks_nothing(tmp_path):
     place = make_place(tmp_path)
-    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, *given, "--yes")
+    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, "--address", HOME_ADDRESS, "--yes")
     assert code == 0, said
-    assert "Where will your clients" not in said
-    assert effective(place).published_on == address and env_of(place)["NERVUS_MACHINE_ID"] == "./machine-id"
+    assert effective(place).published_on == HOME_ADDRESS and env_of(place)["NERVUS_MACHINE_ID"] == "./machine-id"
+    # The address the line found, given: it is the person's own now, so the plan does not say to type no, which
+    # with --yes no one could (found by the review).
+    told = words(said)
+    assert "as the line that ran setup found it" not in told and "type no" not in told
+    assert "Docker Desktop opens them there only if it is one of this computer's own addresses" in told
+
+
+def test_a_name_alone_says_what_holds_where(tmp_path):
+    # In Docker Desktop setup asks for neither (found by the review: it said it would).
+    with pytest.raises(Refused) as refused:
+        run_setup(make_place(tmp_path / "desktop"), "--desktop", "--offer", HOME_ADDRESS, "--name", "nervus.example")
+    assert str(refused.value) == "--name needs --address: give both"
+    with pytest.raises(Refused, match="--name needs --address: give both, or neither and setup asks for them"):
+        run_setup(make_place(tmp_path / "linux"), "--name", "nervus.example")
 
 
 def test_offer_is_docker_desktop_s_alone(tmp_path):
@@ -1359,15 +1406,15 @@ def test_offer_is_docker_desktop_s_alone(tmp_path):
 
 
 @needs_tools
-def test_in_docker_desktop_the_ports_are_checked_at_the_address_chosen(tmp_path):
-    # "Settled already": checked there, and asked for where one is taken (ADR-0035).
-    place, checked = make_place(tmp_path), []
-    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, answers=["", "", "yes"], taken={8000},
-                           checked=checked)
+def test_in_docker_desktop_the_ports_are_checked_at_the_address_found(tmp_path):
+    # "Settled already": checked there, and asked for where one is taken (ADR-0035), seen at the third trial.
+    place, checked, prompts = make_place(tmp_path), [], []
+    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, answers=["", "yes"], taken={8000},
+                           checked=checked, prompts=prompts)
     assert code == 0, said
     assert checked[0] == (HOME_ADDRESS, 8000, True) and all(desktop for _, _, desktop in checked)
     assert f"Port 8000, nervus' port for clients and machines, is taken on {HOME_ADDRESS}" in said
-    assert effective(place).bind_port == 8001
+    assert effective(place).bind_port == 8001 and len(prompts) == 2 and prompts[0].startswith("Port for clients")
 
 
 def test_in_docker_desktop_a_port_is_asked_of_the_address_itself_and_of_the_computer_s_own_for_this_computer(tmp_path):
@@ -1385,52 +1432,83 @@ def test_in_docker_desktop_a_port_is_asked_of_the_address_itself_and_of_the_comp
 
 
 @needs_tools
-def test_in_docker_desktop_a_restore_asks_the_same_way(tmp_path):
+def test_in_docker_desktop_a_restore_asks_no_address_either(tmp_path):
     fresh, made, private = backed_up(tmp_path)
-    setup, out = make_setup(fresh, ["", "yes"])
+    prompts = []
+    setup, out = make_setup(fresh, ["yes"], prompts=prompts)
     setup.secret = lambda prompt: private
     assert setup.run(parser().parse_args(["--restore", made, "--desktop", "--offer", HOME_ADDRESS])) == 0, out.getvalue()
-    told = words(out.getvalue())
-    assert "Which address will your clients reach the restored nervus at" in told
-    assert f"1 {HOME_ADDRESS}, this computer's address on its home network" in told
-    assert "That is this computer's address on its home network" in told
+    said = out.getvalue()
+    told = words(said)
+    assert prompts == ["Type yes to go ahead: "] and "Which address will your clients" not in told
+    # A restore asked for the name the backup's nervus had, which sign-in links and passkeys use: with nothing
+    # asked, its plan says where the name is given, and its command carries it (found by the review).
+    assert ("That is this computer's address on its home network, as the line that ran setup found it. Clients on "
+            "this computer and on others on your network reach nervus there, and so do the machines you add. Sign-in "
+            "links will use that address. If it is not the address of this computer's that your machines can reach, "
+            "as on a computer on two networks or on a VPN, or if the backup's nervus had a name, which sign-in links "
+            "and passkeys use, type no, and run setup with the address and the name, then start nervus. Leave --name "
+            "and the name out if the backup's nervus had none:") in told
+    command = (f"docker compose run --rm setup --restore {made} --desktop --address <this computer's address> --name "
+               "<the backup's nervus' name>")
+    assert command in [line.strip() for line in said.splitlines()]
     assert effective(fresh).published_on == HOME_ADDRESS and env_of(fresh)["NERVUS_MACHINE_ID"] == "./machine-id"
+    assert effective(fresh).ui_url == f"https://{HOME_ADDRESS}:8443"
     assert "LOCKDOWN" in told and "can't assign requested address" in told
-    # With --yes and no address given, a restore stops as setup does, before the recovery key is asked for.
+    assert "If clients reach nervus at an address the backup's nervus did not have, add it" in told
+    # A restored nervus has its machines already: a Mac's question meets it at a client's command.
+    assert ("Until you do, the Mac refuses Docker, nervus cannot reach any machine, and a client's command there fails "
+            "with a connection error. The Mac keeps your answer in System Settings, Privacy & Security, Local "
+            "Network.") in told
+    assert "adding it fails" not in told
+    # With --yes and no address given, a restore stops as setup does, before the recovery key is asked for; and
+    # with none found, its command is a restore's too.
     again = make_place(tmp_path / "again")
     shutil.copy2(fresh.backups / made, again.backups / made)
-    with pytest.raises(Refused, match="no one is there to answer"):
-        make_setup(again)[0].run(parser().parse_args(["--restore", made, "--desktop", "--offer", HOME_ADDRESS, "--yes"]))
+    for offer, says in ((HOME_ADDRESS, "no one is there to read it"),
+                        ("", "then start nervus. Leave --name and the name out if the backup's nervus had none:\n  "
+                             + command)):
+        setup, _ = make_setup(again)
+        setup.secret = lambda prompt: pytest.fail("the recovery key was asked for")
+        with pytest.raises(Refused, match=re.escape(says)):
+            setup.run(parser().parse_args(["--restore", made, "--desktop", "--offer", offer, "--yes"]))
+    # The command the plan gives, with a name: sign-in links use it.
+    setup, out = make_setup(again)
+    setup.secret = lambda prompt: private
+    assert setup.run(parser().parse_args(["--restore", made, "--desktop", "--offer", HOME_ADDRESS, "--address",
+                                          HOME_ADDRESS, "--name", "nervus.example", "--yes"])) == 0, out.getvalue()
+    assert effective(again).ui_url == "https://nervus.example:8443" and "type no" not in words(out.getvalue())
 
 
 @needs_tools
-def test_in_docker_desktop_new_address_moves_nervus_between_the_two_and_says_what_each_means(tmp_path):
-    # "Settled already": setup --new-address moves it to the home network from this computer alone, and back.
+def test_in_docker_desktop_new_address_moves_nervus_to_the_computer_s_new_address_and_never_to_this_computer_alone(tmp_path):
+    # Decided again: setup --new-address moves it to the computer's new address, and "this computer alone" is no
+    # place to move it to (verification 3).
     place, checked = make_place(tmp_path), []
-    assert run_setup(place, "--desktop", "--this-computer", "--yes")[0] == 0
-    code, said = run_setup(place, "--new-address", HOME_ADDRESS, "--yes", checked=checked)
+    assert run_setup(place, "--desktop", "--address", HOME_ADDRESS, "--yes")[0] == 0
+    code, said = run_setup(place, "--new-address", OTHER_ADDRESS, "--yes", checked=checked)
     assert code == 0, said
     told = words(said)
-    assert f"It will move nervus from 127.0.0.1 to {HOME_ADDRESS}" in told
-    assert ("other computers on its network reach nervus there, and the machines nervus reaches there can be added; "
-            "Docker Desktop opens the ports there only if it is one of this computer's own addresses") in told
+    assert f"It will move nervus from {HOME_ADDRESS} to {OTHER_ADDRESS}" in told
+    assert ("clients on this computer and on others on your network reach nervus there, and so do the machines you "
+            "add; Docker Desktop opens the ports there only if it is one of this computer's own addresses") in told
+    assert "Clients that reach nervus by its address change it in their URL" in told
     assert "Machines added keep nothing that names nervus' address, but must reach it at the new one" in told
     args = effective(place)
-    assert (args.published_on, args.ui_url) == (HOME_ADDRESS, f"https://{HOME_ADDRESS}:8443")
+    assert (args.published_on, args.ui_url) == (OTHER_ADDRESS, f"https://{OTHER_ADDRESS}:8443")
     env = env_of(place)
-    assert (env["NERVUS_ADDRESS"], env["NERVUS_MACHINE_ID"]) == (HOME_ADDRESS, "./machine-id")
-    assert HOME_ADDRESS in cert_ips(place)
+    assert (env["NERVUS_ADDRESS"], env["NERVUS_MACHINE_ID"]) == (OTHER_ADDRESS, "./machine-id")
+    assert OTHER_ADDRESS in cert_ips(place)
     # nervus' own ports too, at the new address, where nervus, opened on its old one, does not answer (found by
     # the review; ADR-0036 "As built" item 7 amends ADR-0035's item 11 for Docker Desktop).
-    assert checked == [(HOME_ADDRESS, 8000, True), (HOME_ADDRESS, 8443, True)]
+    assert checked == [(OTHER_ADDRESS, 8000, True), (OTHER_ADDRESS, 8443, True)] and "&&" not in said
     checked.clear()
-    code, said = run_setup(place, "--new-address", "127.0.0.1", "--yes", checked=checked)
-    assert code == 0, said
-    assert ("this computer alone, then: no other machine can reach nervus, so none can be added, and the machines "
-            "added can no longer reach it") in words(said)
-    assert effective(place).published_on == "127.0.0.1" and env_of(place)["NERVUS_ADDRESS"] == "127.0.0.1"
-    assert checked == [("127.0.0.1", 8000, True), ("127.0.0.1", 8443, True)] and "&&" not in said
-    checked.clear()
+    for alone in ("127.0.0.1", "127.0.0.2", "::1"):
+        with pytest.raises(Refused, match=re.escape(f"--new-address {alone} will not do: {NOT_ALONE}. Give this "
+                                                    "computer's address on its home network")):
+            run_setup(place, "--new-address", alone, "--yes", checked=checked)
+    assert effective(place).published_on == OTHER_ADDRESS and env_of(place)["NERVUS_ADDRESS"] == OTHER_ADDRESS
+    assert checked == []
     # Another port given with it is checked at the new address, the Docker Desktop way.
     code, said = run_setup(place, "--new-address", HOME_ADDRESS, "--client-port", "9000", "--yes", checked=checked)
     assert code == 0, said
@@ -1444,7 +1522,10 @@ def test_on_linux_this_computer_says_nothing_of_docker_desktop(tmp_path):
     code, said = run_setup(place, "--this-computer", "--yes")
     assert code == 0, said
     told = words(said)
-    assert "none can be added" not in told and "home network" not in told
+    # None of Docker Desktop's words: a Mac's question, the laptop, the home network (found by the review: what
+    # this looked for, no code said any more).
+    for unsaid in ("On a Mac", "macOS", "Docker Desktop", "laptop", "home network", "type no"):
+        assert unsaid not in told, unsaid
     assert "add each machine nervus will reach" in told and "MACHINE_ID" not in (place.here / ".env").read_text()
 
 
@@ -1453,36 +1534,13 @@ def test_on_linux_this_computer_says_nothing_of_docker_desktop(tmp_path):
 @needs_tools
 def test_in_docker_desktop_new_address_asks_where_a_port_nervus_is_on_is_taken_there(tmp_path):
     place = make_place(tmp_path)
-    assert run_setup(place, "--desktop", "--this-computer", "--yes")[0] == 0
-    code, said = run_setup(place, "--new-address", HOME_ADDRESS, answers=["", "yes"], taken={8000})
+    assert run_setup(place, "--desktop", "--address", HOME_ADDRESS, "--yes")[0] == 0
+    code, said = run_setup(place, "--new-address", OTHER_ADDRESS, answers=["", "yes"], taken={8000})
     assert code == 0, said
-    assert f"Port 8000, nervus' port for clients and machines, is taken on {HOME_ADDRESS}" in said
-    assert (effective(place).bind_port, effective(place).published_on) == (8001, HOME_ADDRESS)
-    with pytest.raises(Refused, match=f"port 8443, nervus' port for the web UI, is taken on 127.0.0.1|"
-                                      f"port 8443, nervus' port for the web UI, is taken on this computer"):
-        run_setup(place, "--new-address", "127.0.0.1", "--yes", taken={8443})
-
-
-@needs_tools
-def test_in_docker_desktop_this_computer_alone_is_127_0_0_1_and_no_other_loopback(tmp_path):
-    # Docker Desktop opens ports only on an address the computer has; 127.0.0.1 is the loopback address every
-    # computer has, and a Mac, for one, has no other: 127.0.0.2 would be checked, then refused when nervus starts.
-    place, prompts = make_place(tmp_path), []
-    code, said = run_setup(place, "--desktop", "--offer", HOME_ADDRESS, answers=["127.0.0.2", "::1", "127.0.0.1", "yes"],
-                           prompts=prompts)
-    assert code == 0, said
-    told = words(said)
-    # The reason that holds on Windows too, which has every address of 127.0.0.0/8 (found by the second review).
-    why = ("in Docker Desktop this computer alone is 127.0.0.1: setup's check of nervus' ports there is built for "
-           "127.0.0.1 alone")
-    assert f"127.0.0.2 will not do: {why}" in told and f"::1 will not do: {why}" in told
-    assert effective(place).published_on == "127.0.0.1"
-    fresh = make_place(tmp_path / "fresh")
-    with pytest.raises(Refused, match=f"--address 127.0.0.2 will not do: {why}"):
-        run_setup(fresh, "--desktop", "--address", "127.0.0.2", "--yes")
-    with pytest.raises(Refused, match=f"--new-address 127.0.0.2 will not do: {why}"):
-        run_setup(place, "--new-address", "127.0.0.2", "--yes")
-    assert effective(place).published_on == "127.0.0.1"
+    assert f"Port 8000, nervus' port for clients and machines, is taken on {OTHER_ADDRESS}" in said
+    assert (effective(place).bind_port, effective(place).published_on) == (8001, OTHER_ADDRESS)
+    with pytest.raises(Refused, match=f"port 8443, nervus' port for the web UI, is taken on {HOME_ADDRESS}"):
+        run_setup(place, "--new-address", HOME_ADDRESS, "--yes", taken={8443})
 
 
 @needs_tools

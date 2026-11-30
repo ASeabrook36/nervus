@@ -5,6 +5,9 @@ the night the question arose. Question 1 was put first, alone; questions 2 to 4 
 together. Each was answered as recommended. **Every question is answered.** The record stays Proposed
 until its verification is observed. **Built 2026-11-30**, the order of work's steps 2 to 4, and tried by
 tests; what the build chose is under "As built".
+**Question 2 decided again, 2026-11-30,** by the operator, after the candidate's third trial (procedure
+077 sections 23 and 24): c, no question, in place of a. What was seen, what was weighed and what
+follows are under "Decided again, after the third trial"; the order of work's steps 6 to 9 build it.
 **Date:** 2026-11-30
 **Raised by:** the release candidate's second trial of 0.6.0 (procedure 077 section 19). In Docker
 Desktop on a Mac, setup and nervus worked: the line stepped around a taken port, nervus came up, and
@@ -77,7 +80,8 @@ Enter gets a nervus they cannot use, question 1's problem again.
 - b. This computer alone first, Enter taking it; the home network typed as the second.
 - c. The home network alone, no question; "this computer alone" goes, in Docker Desktop.
 
-*Recommended: a.* **Decided 2026-11-30: a** ("The home network").
+*Recommended: a.* **Decided 2026-11-30: a** ("The home network"). **Decided again the same day: c**, after
+the third trial; the recommendation of a was this record's error, as "Decided again" says.
 
 ### 3. Who finds the computer's address
 
@@ -109,10 +113,92 @@ anyone on the café's network reach it.
 
 *Recommended: a.* **Decided 2026-11-30: a** ("Stays put, guide says how").
 
+## Decided again, after the third trial (2026-11-30)
+
+**What the trial saw** (procedure 077 section 23). In Docker Desktop on a Mac the line listed the
+computer's address first, Enter took it, a machine was added and a client ran a command on it, end to
+end. Two things this record had not foreseen:
+
+- **On "this computer alone" the web UI still made a machine's line,** naming 127.0.0.1, which on the
+  machine it is run on is that machine itself. Nothing said so.
+- **A Mac asks, the first time Docker reaches another computer on the network, "Allow "Docker" to find
+  devices on local networks?",** and refuses Docker until someone answers. nervus' first login to a
+  machine was refused meanwhile, and nervus said the machine had no SSH. The line's code was spent, so
+  a new line was needed, and nothing nervus, setup or the guide said named the Mac's question.
+
+**Story.** Someone on a Mac pastes the line and is asked: this computer's address on its home network,
+or this computer alone? They are trying nervus on one computer, so they choose the second. nervus comes
+up and they sign in. Then nothing can be done with it: no machine can be added, a token needs a machine,
+and the page hands them a line that cannot work. That is a problem: setup offered a choice one of whose
+answers leads nowhere, and asked the person to know that beforehand.
+
+**Why it leads nowhere there, and not on Linux.** A machine being added reaches nervus where clients do:
+its line fetches its script from nervus' client port, and Docker opens that port on the one address
+setup chose. On Linux, on this computer alone, the machine nervus runs on can still be added to itself.
+In Docker Desktop the computer is no machine for nervus, so nothing can. "This computer alone" was meant
+to say where clients are, never to shut out the machines nervus is for; as nervus is built, in Docker
+Desktop it did both. Recommending answer a, which kept that choice, was this record's error.
+
+**The decision: c.** In Docker Desktop nervus is set up as it is on a server: on the computer's address
+on its network, the one the line found, with no question. "This computer alone" goes there, at setup
+and as a place to move nervus to. A token is what keeps a client on another computer from using nervus,
+there as on every installation.
+
+**Weighed and set aside:** a port of their own for machines being added, so that on a person's own
+computer clients could be kept to that computer while machines are still added. It would serve only
+nervus on a person's everyday computer, which the guide already calls the lesser way to run it, at the
+cost of a third port to choose, open and explain. Nothing decided here stands in its way later. Also
+seen on the way, and built on by nothing here: a machine nervus logs in to sees the computer's address,
+though nervus inside Docker Desktop does not (procedure 077 section 24).
+
+**The operator's condition: wherever a person could stumble, nervus, setup and the guide say what is
+happening and what to do.** Each of these is a place:
+
+1. **Where nervus will be.** Setup's plan names the address the line found and says who reaches nervus
+   there: clients on this computer and on others on its network, and the machines added. The person
+   reads it before typing yes.
+2. **The line found the wrong address,** as on a computer on two networks, or behind a VPN. The plan
+   shows it; answering no changes nothing; and the plan and the guide give the one command that takes
+   the right address, typed. Answered yes, nervus is on an address its machines cannot reach, and is
+   moved to the right one: the plan, setup's last words, the guide and the web UI say so.
+3. **The line found no address,** or one that will not do. Setup stops before anything is made, says
+   what was found, that the computer must be on its network when nervus is set up, and to paste the
+   line again once it is; and gives the command that takes an address typed.
+4. **The computer's address changes.** nervus stops answering until one command is run, and each client
+   that reaches nervus by its address is given the new one. Setup's plan says, before yes, that nervus
+   stays on its address, what moves it, and, of a laptop that moves between networks, plainly, that
+   nervus is better on a computer that stays put; its last words and the guide say that too, and what
+   a move costs its clients, as question 4 decided.
+5. **The Mac's question about Docker.** Setup's last words on the way to the first machine, and the
+   guide, say that a Mac will ask, and to allow it. Where nervus in Docker Desktop cannot reach a
+   machine's SSH while adding it, its refusal says what a Mac may have asked, where the Mac keeps that
+   setting, and what to do then: add the machine again, by a new line where a line already run is
+   spent. A restored nervus has its machines already and meets the question at a client's command,
+   whose failure carries no such words; setup's last words at a restore, and the guide, say what that
+   looks like.
+6. **Beside every line the web UI gives for a machine:** the address of nervus' it names, that it is
+   nervus' address now, and that a line made after nervus moves names the new one; where the line names
+   nervus by a name, that the machine must be able to look the name up. In the container image, that
+   nervus answers on that one address alone, and is moved where the machine cannot reach it there.
+   In the container image, where nervus is on this computer alone, as on Linux it still may be, that
+   the line works on the machine nervus runs on and no other, and how nervus is moved.
+7. **"This computer alone" asked for in Docker Desktop,** by `--this-computer`, by 127.0.0.1 given, or
+   as a place to move to: refused, saying why, and what to give.
+8. **A machine's line made with no address for the machine.** Elsewhere nervus takes the address the
+   line's report comes from. In Docker Desktop every caller reaches nervus from Docker's own address
+   (read in the trial's nervus' own audit log, procedure 077 section 25), so there is none to take: the
+   page asks for the machine's address there, and makes no line without it, saying why. Found while
+   the build was reviewed, and within the operator's condition.
+
+Linux is as it was: its question, `--this-computer`, and the machine itself added there.
+
 ## Settled already
 
+Three of these were changed by "Decided again", above, and each says so.
+
 - **One address**, as ADR-0034 question 3 decided: Docker Desktop's choice is between two single
-  addresses, the home network's and 127.0.0.1, not every address.
+  addresses, the home network's and 127.0.0.1, not every address. *Decided again:* one address still,
+  and in Docker Desktop no choice: the computer's on its network.
 - **The address is checked as on Linux:** a public one brings ADR-0015's banner on every page and its
   warning at every start, and a declared range quiets it. nervus' two ports are checked there and asked
   for where one is taken (ADR-0035).
@@ -121,8 +207,10 @@ anyone on the café's network reach it.
   nervus' own. It stays tier 3, the person's everyday computer.
 - **"This computer alone", chosen, says what it means:** that no other machine can reach nervus, so
   none can be added, and nervus can be looked at but not used with a machine until it is moved.
+  *Decided again:* it cannot be chosen in Docker Desktop.
 - **Moving between them is `setup --new-address`**, as it moves nervus on Linux: to the computer's new
-  address, to its home-network address from 127.0.0.1, or back. Clients change nervus' address in
+  address, to its home-network address from 127.0.0.1, or back. *Decided again:* in Docker Desktop, to
+  the computer's new address alone, never to 127.0.0.1. Clients change nervus' address in
   their settings; machines added need nothing they keep, but must reach nervus at its new address.
 - **Linux is unchanged:** its setup lists the machine's own addresses as before, and `--this-computer`
   stays 127.0.0.1, where the machine itself can be added.
@@ -141,6 +229,16 @@ anyone on the café's network reach it.
 5. 0.6.0's candidate again, by procedure: exported, the pre-release deleted and published again by the
    operator, GitHub's image built again; tried again (procedure 077).
 
+After the third trial, for "Decided again":
+
+6. This record's change.
+7. Setup in Docker Desktop: no address question, the found address in the plan; stopped where none was
+   found; "this computer alone" refused there, at setup and at a move; the plan's and the last words.
+   nervus: its refusal's words where it cannot reach a machine's SSH in Docker Desktop, and the words
+   beside a machine's line.
+8. The guide, the release page and `CHANGES.md`'s 0.6.0 section.
+9. 0.6.0's candidate a fourth time, as step 5; tried again.
+
 ## Verification
 
 1. **In Docker Desktop on a Mac,** the page's line lists the computer's home-network address first,
@@ -156,6 +254,23 @@ anyone on the café's network reach it.
    is added.
 6. **Nothing changes on Linux:** setup asks as before (in tests, and in procedure 077's Linux lines).
 
+Verifications 1 and 3 were seen at the third trial (procedure 077 section 23), as they then stood; 2 was
+seen by a move alone. "Decided again" changes 1, 2 and 3 and adds 7 to 10:
+
+1. *Changed:* the page's line asks no address question; its plan names the computer's address and who
+   reaches nervus there; the rest as before.
+2. *Replaced:* **"this computer alone" is refused in Docker Desktop**, by `--this-computer` and by
+   127.0.0.1 given, each saying why and what to give, nothing made.
+3. *Changed:* `setup --new-address 127.0.0.1` is refused in Docker Desktop, nothing changed; a move to
+   an address of the computer's is as seen.
+7. **With no address found,** setup in Docker Desktop stops before anything is made, and says to
+   connect the computer to its network and paste the line again.
+8. **With a Mac refusing Docker its network,** a machine's line fails with words that name the Mac's
+   question and where its setting is, and say a new line is needed; allowed, a new line adds it.
+9. **Beside a machine's line,** the web UI names nervus' address and says it is nervus' address now.
+10. **In Docker Desktop a machine's line is not made without the machine's address,** the page saying
+    why; with it, the machine is added.
+
 ## As built (2026-11-30)
 
 Built by the order of work's steps 2 to 4, test first, each test seen to fail before the change; step 5,
@@ -166,6 +281,19 @@ fixed the same day, test first, and read into them below, with item 10; a second
 found faults within items 3, 4, 8, 9 and 10 and in nervus' own words, fixed and read in the same way. A
 third review, of the second's fixes, found faults within items 3, 8 and 10 and in nervus' and setup's
 own words, fixed and read in the same way.
+
+Items 4 and 5, and what items 1, 2, 6 and 8 say of the question, of an address typed in its place and
+of "this computer alone" in Docker Desktop, were built for question 2's first answer; "Decided again"
+replaced them, and items 11 to 19 say what was built in their place (2026-11-30, the order of work's
+steps 7 and 8). An independent review of that second build found nothing that breaks setup, a restore,
+a move or the ports, and nothing changed on Linux, which it compared word for word; it found one place
+still without guidance, a wrong address accepted with yes, words that were untrue or misleading in
+five places, setup's plan and a restore among them, and tests that did not hold what they claimed.
+Fixed the same day, test first, and read into items 11 to 18 below, with item 19, found on the way. A
+second review, of those fixes, found a connection that could not be made left out where the machine's
+name has more than one address, two places still without the words they needed, the release page out
+of step with the rest, and a test that did not reach the form a running nervus shows; fixed and read
+in the same way.
 
 1. **The line hands setup the address as `--offer <address>`, beside `--desktop`.** Setup lists it
    first, Enter taking it; `--address` would take it without a question. The lines write it
@@ -314,3 +442,104 @@ own words, fixed and read in the same way.
     left: built, that look's status hid a block whose last statement failed (the third review). And they
     stop PowerShell's way back part way, by a docker that throws, to see the setting still go; Ctrl+C
     itself, on Windows, is untried.
+11. **Setup in Docker Desktop asks no address.** `--desktop --offer=<address>` takes the address the
+    line found. The plan, read before yes, says that it is this computer's address on its home network
+    as the line found it; who reaches nervus there, in the operator's words, "Clients on this computer
+    and on others on your network reach nervus there, and so do the machines you add"; that if it is
+    not the address the machines can reach, as on a computer on two networks or on a VPN, the person
+    types no and runs setup with the right one, the two commands each alone on its line; and that
+    nervus stays on it, as item 8 said, moved only when the home network gives the computer a new
+    address or when this turns out to be the wrong one of its addresses, and that nervus is better on a
+    computer that stays on one network. The lines are as they were: `--offer` still hands the address
+    over, and no line changed. Names are given with `--name`, beside `--address`; none is asked for.
+    An address given with `--address` is the person's own, the one the line found or another: the plan
+    does not then say to type no (built, it did, where the two were the same and `--yes` left no one to
+    type: the review). The two commands setup gives inside its prose, the one that starts nervus again
+    and `setup --new-address`, are kept whole on one line, which a test holds; every other command it
+    gives is alone on its line.
+12. **Every loopback address is refused in Docker Desktop**, 127.0.0.1 among them: `--this-computer`
+    with `--desktop`, `--address` and `--new-address`, each with the one reason, that no machine could
+    reach nervus there to be added and the computer is not one nervus reaches, and with what to give.
+    Item 4's reason for refusing the other loopback addresses, the port check built for 127.0.0.1
+    alone, carries nothing now. That check's way for 127.0.0.1 in Docker Desktop, at
+    `host.docker.internal` (item 7; ADR-0035 "As built" item 2), is left in place, reached only by
+    `setup --ports` on a nervus a candidate set up there; no release did.
+13. **With no address offered, setup stops before anything is made**, and at a restore before the
+    recovery key is asked for: where the line found none, where it found one that will not do, a
+    loopback address among them, and where setup was run by hand with `--desktop` alone. It says why
+    none, that nothing was made, that the computer must be on its home network when nervus is set up,
+    to connect it and run the line again, and, if it is connected, the two commands that give its
+    address, each alone on its line. With `--yes` it says the same. With `--yes` and an address
+    offered it still stops, as item 6 built it: without `--yes` the plan shows the address and yes is
+    the person's word for it; with `--yes` no one reads the plan.
+14. **A restore asks no address either,** and the command its plan and its refusal give is a restore's,
+    naming the backup. Where the computer's address is not one the backup's nervus had, its last words
+    already give the command that adds it to the certificate. A restore asked for the name the backup's
+    nervus had, which sign-in links and passkeys use, and nothing changes that name after setup; with
+    nothing asked, its plan says that sign-in links will use the address and that a name is given with
+    the address, the command carrying `--name`, to be left out where the backup's nervus had none
+    (built, a name was not offered at all: the review). Setup does not read the name from the backup.
+15. **A Mac's question about Docker.** Setup's last words in Docker Desktop say, after the step that
+    adds machines: that on a Mac, the first time nervus reaches a machine, macOS may ask "Allow
+    "Docker" to find devices on local networks?"; to allow it; what fails meanwhile and what nervus
+    says then, by Connect or by a line; to add the machine again, by a new line where one was run,
+    since a line works once; and where the Mac keeps the answer. Setup cannot tell a Mac from Windows
+    there, so the words say "On a Mac", and are written in ASCII. At a restore the words are a restored
+    nervus': it has its machines, and meets the question at a client's command, which fails with the
+    connection's own error; that failure is not yet seen, and nervus adds nothing to it.
+    **nervus' own refusal** adds its words where it runs in Docker Desktop and could make no
+    connection to a machine's SSH at all, refused, unanswered or unroutable, told by the error's type
+    or its number; not where something answered that was not SSH, where a name did not resolve, or
+    where nervus could not read a file of its own (built, every such error brought them, and by a
+    line a name that did not resolve sent the person to the Mac: the review). A name with more than
+    one address counts, each tried and failed, which asyncio gives as one error with no number (left
+    out by that fix: the second review). Of all these only a refused connection has been seen from a
+    Mac that refuses Docker; an unanswered or unroutable one is taken for the same, so a server that
+    stalls, or a machine given by an IPv6 address from a container that has none, brings the words
+    too, which say only that the Mac "may" be refusing. The check of a read-only account for a machine
+    described by hand carries the words as well (the second review). In Docker Desktop is told
+    as `setup --desktop` leaves it: Docker opens
+    nervus' ports (`--published-on`) and there is no machine id to read. By a machine's line the words
+    end "make a new line on nervus' Machines page: this one is used"; by an admin login, "add the
+    machine again". Tried by tests; on a Mac that refuses Docker its network, not yet (verification 8).
+16. **Beside a machine's line the web UI says** that the line reaches nervus at the address named,
+    nervus' address now, and that a line made after nervus moves names the new one and this one would
+    no longer find nervus; where nervus has a name, its lines name it, and the page says in its place
+    that the machine must be able to look the name up and that it must lead to nervus (built, it said
+    of a name what holds of an address alone: the review). In the container image, where Docker opens
+    nervus' ports on one address, the page says so, and that nervus must be moved where the machine
+    cannot reach it there, in place of the older words that another address could be put in the line,
+    untrue there. Where that one address is a loopback one, it says that nervus is on this computer
+    alone, that the line works on the machine nervus runs on and on no other, and the two commands
+    that move nervus. This is told by the address Docker opens the ports on, never by the address the
+    browser used (built, a nervus looked at through a tunnel at `localhost` was told to move: the
+    review). The line is still made there: on Linux the machine nervus runs on can be added to itself,
+    as "Settled already" keeps. By Connect, where the machine could not reach nervus, the outcome adds
+    the same in the container image: that Docker opens nervus' ports on one address alone and nervus
+    is moved where the machine cannot reach it (the second review: the way offered first said nothing
+    of it).
+17. **What a move costs, said plainly:** setup's last words and the guide say that each client that
+    reaches nervus by its address must then be given the new one, and that nervus is better on a
+    computer that stays on one network than on a laptop carried between them.
+18. **The guide** gives the command that takes an address typed, for a Mac and for Windows PowerShell,
+    each run by the tests in zsh, bash and PowerShell as the guide's other commands are (item 10);
+    what setup does with none found; that this computer alone is refused; the Mac's question, where
+    setup is described and again where machines are added; and that a restore takes the address the
+    line found. The release page's words for its Docker Desktop lines and `CHANGES.md` say the same.
+    After the review: what follows a wrong address accepted, and that a move is its cure; the name at
+    a restore; and that on Linux the same move takes nervus from this computer alone, which the
+    second build's guide had stopped saying.
+19. **In Docker Desktop a machine's line needs the machine's address.** nervus there sees every caller
+    at Docker's own address, so a report says nothing of where its machine is: the web UI asks for the
+    address in its form's words, and refuses to make a line without one; and should a code without an
+    address reach nervus there all the same, nervus enrolls nothing and logs in nowhere, saying why.
+    Elsewhere the address may be left blank, as before. That refusal comes at the report, after the
+    script has changed the machine, which the script then puts back; no release makes such a code,
+    the page refusing first. A Linux machine with no machine id for the compose file to mount would be
+    taken for Docker Desktop, here as in item 15; none that Docker's own packages support lacks one.
+
+**Stated, not seen,** for the trial and the Windows visit: a Mac that refuses Docker its network, and
+nervus' words then (verification 8); what a client's command says there after a restore; whether
+Docker Desktop on Windows shows every caller at Docker's own address, which the code takes to be so,
+safe either way; and, as before this change, setup's own "ok" lines for nervus' keys end in an
+ellipsis that is not ASCII, in a Windows PowerShell 5.1 console too.

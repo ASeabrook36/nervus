@@ -1481,6 +1481,37 @@ def test_a_public_address_is_warned_about_and_nervus_still_starts(tmp_path, monk
     assert "nervus: WARNING: nervus listens on 1.2.3.4, public in form" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("published_on, machine_id, desktop", [
+    ("192.0.2.50", None, True),                                 # Docker Desktop, as setup --desktop leaves it
+    ("192.0.2.50", "0123456789abcdef0123456789abcdef", False),  # the container image on Linux
+    ("", None, False),                                          # the installer's nervus, no machine id readable
+])
+def test_nervus_is_started_knowing_whether_it_is_in_docker_desktop(tmp_path, monkeypatch, published_on, machine_id,
+                                                                   desktop):
+    # ADR-0036 "Decided again": what a Mac may be doing, by a machine's line and by an admin login each in its own
+    # words, and that a machine's address cannot be read off its report; found by the review, which took the
+    # arguments out of main() and saw every test pass.
+    from nervus.host_enrollment import ADD_AGAIN, NEW_LINE
+    made = {}
+    for name in ("HostEnrollment", "LoginEnrollment", "Machines"):
+        real = getattr(main_module, name)
+        monkeypatch.setattr(main_module, name,
+                            lambda *a, _real=real, _name=name, **kw: made.setdefault(_name, _real(*a, **kw)))
+    monkeypatch.setattr(main_module, "own_machine_id", lambda: machine_id)
+    monkeypatch.setattr(main_module, "serve", lambda listeners, background=(): None)
+    assert main(["--hosts", str(_write_hosts(tmp_path)), "--tokens", str(_write_tokens(tmp_path)),
+                 "--ssh-key", str(_write_key(tmp_path)), "--bind-host", "127.0.0.1", "--bind-port", "8123",
+                 *(["--published-on", published_on] if published_on else [])]) == 0
+    enrollment, login, machines = made["HostEnrollment"], made["LoginEnrollment"], made["Machines"]
+    assert machines.login is login and machines.published_on == login.published_on == published_on
+    assert enrollment.callers_seen is machines.callers_seen is (not desktop)
+    if desktop:
+        assert enrollment.unreachable.endswith(NEW_LINE) and login.unreachable.endswith(ADD_AGAIN)
+        assert enrollment.unreachable.startswith("If nervus runs in Docker Desktop on a Mac")
+    else:
+        assert enrollment.unreachable == login.unreachable == ""
+
+
 def test_in_the_container_image_the_check_reads_the_address_docker_opens_the_ports_on(tmp_path, monkeypatch, capsys):
     # ADR-0034 question 3: inside a container nervus listens on Docker's private network alone, and Docker
     # opens its ports on the address chosen at setup, so that address is the one checked, public or not.

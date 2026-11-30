@@ -125,14 +125,14 @@ LAST_WITHOUT_IMAGE = "0.5.0"
 # A registry path as the compose file takes it, before its tag: lower case, with an optional port.
 IMAGE = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*")
 # In Docker Desktop setup cannot see the computer's own addresses, so its lines find the computer's address on its
-# home network, on the computer itself, and hand it to setup, which lists it first (ADR-0036 question 3): the IPv4
+# home network, on the computer itself, and hand it to setup, which takes it (ADR-0036 question 3): the IPv4
 # address of the interface the computer's default route uses. On a Mac, `route -n get default` names it, in zsh, a
 # Mac's own shell, or bash. On Windows, the IPv4 default route with the lowest metric, its route's and its
 # interface's together, as Windows chooses among them, on an adapter that is connected: the route's metric is its
 # RouteMetric, and its interface's the InterfaceMetric of the interface's IPv4 settings, Get-NetIPInterface's, not
 # read off the route, which may not carry one (ADR-0036 "As built" item 3). Where none is found the line
 # goes on and hands setup nothing, `--offer=`, written so that an empty value is still an argument in Windows
-# PowerShell 5's hands too, which drops an empty one; setup then offers this computer alone, saying why.
+# PowerShell 5's hands too, which drops an empty one; setup then stops, saying why and what to do.
 # docs/install.md's Docker Desktop commands that run setup find it the same way (tests/test_install_doc.py).
 FIND_MAC = ("nervus_address=$(ipconfig getifaddr \"$(route -n get default 2>/dev/null | awk '/interface:/ "
             "{print $2; exit}')\" 2>/dev/null || true) && ")
@@ -542,10 +542,14 @@ Where `docker` needs `sudo`:
 {block(with_sudo)}
 
 On a Mac, in Docker Desktop, on your everyday computer (tier 3), the line finds this computer's address on its
-home network and hands it to setup, which lists it first, Enter taking it, so that the machines nervus reaches
-there can be added; second, this computer alone, where no other machine can reach nervus, so none can be added:
+home network and hands it to setup, which takes it, asking no address, and names it in its plan: clients on this
+computer and on others on your network reach nervus there, and so do the machines you add. So the computer must be
+on its home network when you paste the line:
 
 {block(on_mac)}
+
+The first time nervus reaches a machine, macOS may ask "Allow "Docker" to find devices on local networks?": allow it,
+then add the machine again, with a new line where it was being added by one.
 
 On Windows, in Docker Desktop (tier 3), in PowerShell, the line finds this computer's address on its home network
 the same way. The first time, Windows' own firewall may ask whether Docker Desktop may be reached from the
@@ -554,10 +558,11 @@ has just joined, set it to Private in Windows' network settings. This is yet to 
 
 {block(on_windows, "powershell")}
 
-nervus stays on the address chosen. Away from the home network nervus cannot be reached; back there with the same
+nervus stays on that address. Away from the home network nervus cannot be reached; back there with the same
 address nothing needs moving, and if clients cannot reach it, `docker compose up -d --force-recreate --wait`, in its
-folder, starts it again. Move it only when the home network gives the computer a new address (`docs/install.md`,
-The container image).
+folder, starts it again. Move it only when the home network gives the computer a new address, or where it was set up
+on the wrong one of the computer's addresses (`docs/install.md`, The container image). nervus there is better on a
+computer that stays on one network than on a laptop carried between them.
 
 ### Upgrade, in Docker
 

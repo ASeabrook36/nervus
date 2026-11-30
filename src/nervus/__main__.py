@@ -30,7 +30,8 @@ from nervus.enrollments import EnrollmentStore
 from nervus.accounts import MachineAccounts, accounts_at, described
 from nervus.enrolled_hosts import EnrolledHostStore, merged
 from nervus.enrollment_codes import EnrollmentCodes
-from nervus.host_enrollment import HostEnrollment, own_machine_id
+from nervus.host_enrollment import (ADD_AGAIN, NEW_LINE, HostEnrollment, in_docker_desktop, mac_refuses,
+                                    own_machine_id)
 from nervus.laptop import LaptopRoute
 from nervus.passkeys import Passkeys, site_of
 from nervus.host_login import LoginEnrollment
@@ -957,10 +958,15 @@ def main(argv: list[str] | None = None) -> int:
     ssh_key = Path(settings.ssh_key_path)
     codes = EnrollmentCodes(database)
     pin = lambda: key_pin(certificate.certificate.public_key()) if certificate else None  # noqa: E731
+    machine_id = own_machine_id()
+    # In Docker Desktop (ADR-0036 "Decided again"): a Mac may refuse Docker the network, and every caller reaches
+    # nervus from Docker's own address, so a machine's own is known only where it was given.
+    desktop = in_docker_desktop(args.published_on, machine_id)
     enrollment = HostEnrollment(
         codes, enrolled, audit,
         key=ssh_ca.public_key, connect=ssh_connector(ssh_key, settings.ssh_port, authority=ssh_ca),
-        pin=pin, own_machine_id=own_machine_id(), reserved=lambda: hosts.keys(),
+        pin=pin, own_machine_id=machine_id, reserved=lambda: hosts.keys(),
+        unreachable=mac_refuses(desktop, NEW_LINE), callers_seen=not desktop,
         locked=lambda: locked(settings.switches_path),
         # ADR-0031: what each machine's accounts are, and the machines described by hand that can be
         # given a read-only account from the Machines page (question 4).
@@ -1023,7 +1029,12 @@ def main(argv: list[str] | None = None) -> int:
                                         urllib.parse.urlsplit(args.ui_url).hostname or "" if args.ui_url else "",
                                         # Added by an admin login given once, the machine's key shown first (ADR-0026).
                                         login=LoginEnrollment(codes, audit, port=settings.ssh_port,
-                                                              locked=lambda: locked(settings.switches_path)),
+                                                              locked=lambda: locked(settings.switches_path),
+                                                              unreachable=mac_refuses(desktop, ADD_AGAIN),
+                                                              published_on=args.published_on or ""),
+                                        # Where Docker opens nervus' ports, in its container image, for the words
+                                        # beside a machine's line; and whether a machine's address must be given.
+                                        published_on=args.published_on or "", callers_seen=not desktop,
                                         # ADR-0031: each machine's accounts, and question 4's machines.
                                         accounts=machine_accounts, described=described(hosts),
                                         taken={n: accounts_at(hosts, n) for n in described(hosts)},

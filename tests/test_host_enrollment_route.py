@@ -13,9 +13,11 @@ answered its login; a report whose own host keys do not include it is refused
 before any SSH."""
 
 import base64
+import errno
 import json
 import shlex
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
@@ -36,7 +38,8 @@ from nervus import certs
 from nervus.certs import CertificateAuthority
 from nervus.enroller import ssh_connector
 from nervus.enrollment_codes import EnrollmentCodes
-from nervus.host_enrollment import (CHECK_READONLY, HTTPS_ONLY, NOT_ITS_OWN, UNKNOWN, HostEnrollment, check_failed,
+from nervus.host_enrollment import (ADD_AGAIN, CHECK_READONLY, HTTPS_ONLY, NEW_LINE, NOT_ITS_OWN, UNKNOWN,
+                                    HostEnrollment, check_failed, in_docker_desktop, mac_refuses, unreached,
                                     enroll_endpoint)
 from nervus.tls import generate_self_signed, key_fingerprint, key_pin
 
@@ -389,6 +392,117 @@ async def test_a_report_without_the_key_that_answered_the_login_is_refused_befor
     assert world.codes.get(code.id).outcome == f"refused: {message}"
     result = world.records[-1]
     assert result["phase"] == "result" and result["failure_message"] == message and "enrolled" not in result
+
+
+MAC = ("If nervus runs in Docker Desktop on a Mac, macOS may be refusing Docker the network: the first time, it asks "
+       "\"Allow \"Docker\" to find devices on local networks?\", and refuses until you answer. Allow it (System "
+       "Settings, Privacy & Security, Local Network), then ")
+
+
+def test_in_docker_desktop_nervus_names_a_mac_s_question_and_nowhere_else():
+    # ADR-0036 "Decided again", place 5. In Docker Desktop: nervus' ports opened by Docker, and no machine id to
+    # read, as setup --desktop leaves it.
+    assert in_docker_desktop("192.0.2.50", None)
+    assert not in_docker_desktop("192.0.2.50", OWN)   # the container image on Linux
+    assert not in_docker_desktop("", None)            # the installer's nervus, no machine id readable
+    assert not in_docker_desktop(None, None)
+    assert mac_refuses(True, NEW_LINE) == MAC + "make a new line on nervus' Machines page: this one is used."
+    assert mac_refuses(True, ADD_AGAIN) == MAC + "add the machine again."
+    assert mac_refuses(False, NEW_LINE) == mac_refuses(False, ADD_AGAIN) == ""
+    assert MAC.isascii()
+
+
+@pytest.mark.parametrize("error, is_it", [
+    (ConnectionRefusedError(111, "Connect call failed"), True), (TimeoutError(), True),
+    (OSError(errno.EHOSTUNREACH, "No route to host"), True),
+    (OSError(errno.ENETUNREACH, "Network is unreachable"), True),
+    # A name with more than one address, every one of them tried and failed: asyncio gives the failures in one
+    # error with no number (found by the second review, which saw it for localhost with nothing listening).
+    (OSError("Multiple exceptions: [Errno 61] Connect call failed ('::1', 22, 0, 0), [Errno 61] Connect call "
+             "failed ('127.0.0.1', 22)"), True),
+    # Not the network's doing (found by the review): a name that does not resolve, a file nervus could not read,
+    # another error with no number, a server that is not SSH.
+    (socket.gaierror(-2, "Name or service not known"), False), (FileNotFoundError(2, "No such file"), False),
+    (PermissionError(13, "Permission denied"), False), (OSError("something else"), False),
+    (asyncssh.ProtocolError("not SSH"), False), (ValueError("x"), False),
+])
+def test_a_connection_that_could_not_be_made_is_told_from_other_failures(error, is_it):
+    assert unreached(error) is is_it
+
+
+@pytest.mark.parametrize("error", [ConnectionRefusedError(111, "Connect call failed ('192.0.2.9', 22)"), TimeoutError()])
+async def test_a_machine_nervus_cannot_reach_is_not_added_and_in_docker_desktop_the_answer_says_what_a_mac_asks(world, error):
+    # Procedure 077's third trial: the Mac refused Docker the network until its question was answered, nervus'
+    # login was refused meanwhile, and nervus said only that the machine had no SSH.
+    async def refused(address, keys, machine=None):
+        raise error
+    world.enrollment.connect = refused
+    value, _ = world.make("read-only")
+    answer = await world.post(value)
+    assert answer.status_code == 422
+    assert f"nervus checked 127.0.0.1 and did not add it: no SSH at 127.0.0.1 ({type(error).__name__}" in answer.text
+    assert "Docker Desktop" not in answer.text
+    world.enrollment.unreachable = mac_refuses(True, NEW_LINE)
+    value, _ = world.make("standard")
+    answer = await world.post(value)
+    assert answer.status_code == 422
+    assert f"did not add it: no SSH at 127.0.0.1 ({type(error).__name__}" in answer.text
+    assert answer.text.rstrip().endswith("). " + MAC + "make a new line on nervus' Machines page: this one is used.")
+
+
+@pytest.mark.parametrize("error", [socket.gaierror(-2, "Name or service not known"), FileNotFoundError(2, "No such file")])
+async def test_a_name_that_does_not_resolve_brings_no_word_of_a_mac(world, error):
+    # Found by the review: a .local name not known inside the container sent the person to a Mac's question.
+    async def failed(address, keys, machine=None):
+        raise error
+    world.enrollment.connect = failed
+    world.enrollment.unreachable = mac_refuses(True, NEW_LINE)
+    value, _ = world.make("read-only")
+    answer = await world.post(value)
+    assert answer.status_code == 422 and f"no SSH at 127.0.0.1 ({type(error).__name__}" in answer.text
+    assert "Docker Desktop" not in answer.text
+
+
+async def test_a_name_with_two_addresses_and_nothing_listening_is_a_connection_that_could_not_be_made():
+    # As asyncio itself gives it, not as this file writes it: localhost is ::1 and 127.0.0.1 on most machines.
+    import asyncio
+    import socket as sockets
+    with sockets.socket() as spare:
+        spare.bind(("127.0.0.1", 0))
+        port = spare.getsockname()[1]
+    if len({info[4][0] for info in sockets.getaddrinfo("localhost", port, type=sockets.SOCK_STREAM)}) < 2:
+        pytest.skip("localhost has one address here")
+    with pytest.raises(OSError) as failed:
+        await asyncio.get_running_loop().create_connection(asyncio.Protocol, "localhost", port)
+    assert unreached(failed.value), repr(failed.value)
+
+
+async def test_in_docker_desktop_a_report_says_nothing_of_where_its_machine_is(world):
+    # Seen in the trial's nervus' own audit log (procedure 077): in Docker Desktop every caller reaches nervus from
+    # Docker's own address. A code made with no address then enrolls nothing, and nervus logs in nowhere; one made
+    # with an address enrolls there.
+    world.enrollment.callers_seen = False
+    value, _ = world.make("read-only", address="")
+    answer = await world.post(value)
+    assert answer.status_code == 400
+    assert answer.text.strip() == ("nervus: in Docker Desktop nervus cannot see which address a machine reaches it "
+                                   "from; make a new line on nervus' Machines page, giving the machine's address")
+    assert world.connects == [] and world.store.get("web") is None
+    value, _ = world.make("read-only")
+    answer = await world.post(value)
+    assert answer.status_code == 200 and world.store.get("web").address == "127.0.0.1"
+
+
+async def test_a_server_that_is_not_ssh_brings_no_word_of_a_mac(world):
+    # Only where the connection itself could not be made: what answered was not SSH, so the network let nervus through.
+    async def not_ssh(address, keys, machine=None):
+        raise asyncssh.ProtocolError("not SSH")
+    world.enrollment.connect = not_ssh
+    world.enrollment.unreachable = mac_refuses(True, NEW_LINE)
+    value, _ = world.make("read-only")
+    answer = await world.post(value)
+    assert answer.status_code == 422 and "no SSH at 127.0.0.1 (ProtocolError" in answer.text
+    assert "Docker Desktop" not in answer.text
 
 
 async def test_a_refused_report_spends_the_code(world):

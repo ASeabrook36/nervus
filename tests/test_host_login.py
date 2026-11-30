@@ -367,6 +367,14 @@ async def test_a_port_nothing_answers_on_says_so(world):
     with pytest.raises(LoginRefused) as exc:
         await world.enrollment.host_key("127.0.0.1")
     assert f"nothing answers SSH at 127.0.0.1, port {world.enrollment.port}" in exc.value.message
+    assert "Docker Desktop" not in exc.value.message
+    # In Docker Desktop on a Mac it may be macOS refusing Docker the network (ADR-0036 "Decided again", place 5).
+    world.enrollment.unreachable = "If nervus runs in Docker Desktop on a Mac, allow it, then add the machine again."
+    with pytest.raises(LoginRefused) as exc:
+        await world.enrollment.host_key("127.0.0.1")
+    assert exc.value.message == (f"nothing answers SSH at 127.0.0.1, port {world.enrollment.port}: is its SSH server "
+                                 "running? If nervus runs in Docker Desktop on a Mac, allow it, then add the machine "
+                                 "again.")
 
 
 @contextlib.asynccontextmanager
@@ -386,6 +394,28 @@ async def _plain_server(banner):
         server.close()
 
 
+@pytest.mark.parametrize("error, hinted", [
+    (OSError(__import__("errno").EHOSTUNREACH, "No route to host"), True),
+    # A name with several addresses, each tried and failed (found by the second review).
+    (OSError("Multiple exceptions: [Errno 61] Connect call failed ('::1', 22, 0, 0), [Errno 61] Connect call"), True),
+    # Not the network's doing: no word of a Mac (found by the review of ADR-0036's second build).
+    (PermissionError(13, "Permission denied"), False), (OSError("something else"), False),
+])
+async def test_a_machine_that_cannot_be_reached_says_so_and_in_docker_desktop_what_a_mac_may_be_doing(
+        world, monkeypatch, error, hinted):
+    async def fails(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(host_login.asyncssh, "get_server_host_key", fails)
+    with pytest.raises(LoginRefused) as exc:
+        await world.enrollment.host_key("192.0.2.9")
+    plain = f"cannot reach 192.0.2.9: {error}"[:120]
+    assert exc.value.message == plain
+    world.enrollment.unreachable = "If nervus runs in Docker Desktop on a Mac, allow it."
+    with pytest.raises(LoginRefused) as exc:
+        await world.enrollment.host_key("192.0.2.9")
+    assert exc.value.message == (f"{plain}. If nervus runs in Docker Desktop on a Mac, allow it." if hinted else plain)
+
+
 async def test_a_server_that_is_not_ssh_says_so(world):
     async with _plain_server(b"HTTP/1.0 200 OK\r\n\r\nhello") as port:
         world.enrollment.port = port
@@ -400,7 +430,12 @@ async def test_a_server_that_does_not_answer_in_time_says_so(world):
         world.enrollment.port = port
         with pytest.raises(LoginRefused) as exc:
             await world.enrollment.host_key("127.0.0.1")
-    assert "127.0.0.1 did not answer within 0.5 seconds" in exc.value.message
+        world.enrollment.unreachable = "If nervus runs in Docker Desktop on a Mac, allow it."
+        with pytest.raises(LoginRefused) as hinted:
+            await world.enrollment.host_key("127.0.0.1")
+    assert exc.value.message == "127.0.0.1 did not answer within 0.5 seconds"
+    assert hinted.value.message == ("127.0.0.1 did not answer within 0.5 seconds. If nervus runs in Docker Desktop on "
+                                    "a Mac, allow it.")
 
 
 # --- the password goes only to the key shown, and nervus lends nothing ----------------------
@@ -770,6 +805,15 @@ async def test_a_machine_that_cannot_reach_nervus_says_so_naming_the_url_without
     world.stand.curl(reachable=False)
     run, value, _ = await world.enroll()
     assert run.outcome == "this machine could not reach nervus at https://nervus.example:8000/enroll/<code>, so nothing here was changed"
+    assert value not in run.outcome and not run.enrolled
+    # In nervus' container image Docker opens nervus' ports on one address alone, so the cure is a move: said by
+    # Connect too, the way offered first (found by the second review; ADR-0036 "Decided again", place 2).
+    world.enrollment.published_on = "192.0.2.50"
+    run, value, _ = await world.enroll()
+    assert run.outcome == ("this machine could not reach nervus at https://nervus.example:8000/enroll/<code>, so "
+                           "nothing here was changed. Docker opens nervus' ports on one address alone, 192.0.2.50: "
+                           "if the machine cannot reach nervus there, nervus must first be moved to an address of "
+                           "its computer's that the machine can reach (docs/install.md, The container image)")
     assert value not in run.outcome and not run.enrolled
 
 

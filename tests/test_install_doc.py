@@ -717,15 +717,45 @@ def test_the_guide_says_a_restore_starts_from_the_backup_s_ports_and_a_new_addre
 
 
 def test_the_guide_says_where_docker_desktop_s_nervus_is_reached_and_what_to_do_when_the_address_changes():
-    # ADR-0036: the home network first, Enter taking it; this computer alone second; nervus stays on the address
-    # chosen, and the guide gives Docker's words when it changes, the one command that moves it, and the router.
-    guide = " ".join(INSTALL.read_text().split())
-    for said in ("finds this computer's address on its home network", "Enter taking it", "this computer alone",
-                 "no other machine can reach nervus, so none can be added", "--offer",
+    # ADR-0036, question 2 decided again: no address asked, the plan naming the one the line found, and never this
+    # computer alone; nervus stays on the address, and the guide gives Docker's words when it changes, the one
+    # command that moves it, and the router. And each place a person could stumble says what to do. Read without
+    # the guide's bold marks, which fall inside some of these sentences.
+    guide = " ".join(INSTALL.read_text().replace("**", "").split())
+    for said in ("finds this computer's address on its home network", "--offer",
+                 "So it asks no address: it takes the one the line found, this computer's address on its home network, "
+                 "and its plan names it and says who reaches nervus there, before you type `yes`",
+                 "where clients on that computer and on others on the network reach nervus, and so do the machines "
+                 "you add. Never on that computer alone, 127.0.0.1: no machine could then reach nervus to be added",
+                 "What keeps a client on another computer from using nervus is its token",
+                 "If the plan names the wrong address", "type `no`, which changes nothing",
+                 "If the line found no address where it looks, an IPv4 address on a connected network adapter that "
+                 "the computer's default route uses, setup makes nothing, and says so: connect the computer to its "
+                 "home network and paste the line again",
+                 "`setup --desktop --this-computer`, and 127.0.0.1 given as its address, are refused",
+                 "macOS may ask, the first time nervus reaches a machine: \"Allow \"Docker\" to find devices on local "
+                 "networks?\" Allow it.", "make a new line then: a line works once",
+                 "System Settings, Privacy & Security, Local Network",
+                 "In Docker Desktop on a Mac, the first machine may fail to be added",
+                 "Each client that reaches nervus by its address must then be given the new one",
+                 "better on a computer that stays on one network than on a laptop carried between them",
+                 "in Docker Desktop it takes the address the line found, as at setup",
+                 # Found by the review of that build: the cure for a wrong address accepted, the name at a restore,
+                 # a machine's address in Docker Desktop, where a line reaches nervus, and Linux' own move.
+                 "If you typed `yes` to the wrong address",
+                 "Move it only when the home network gives the computer a new address, or where it was set up on "
+                 "the wrong one of the computer's addresses",
+                 "type `no` at the plan and run the command the plan gives, which carries `--address <this "
+                 "computer's address> --name <its name>`; the recovery key is then asked for once more",
+                 "Not in Docker Desktop, where nervus sees every caller at Docker's own address: there the page asks "
+                 "for the machine's address",
+                 "at nervus' address as it is at that moment, or by nervus' name",
+                 "On Linux, the same lines move nervus from this computer alone, 127.0.0.1",
+                 "A restored nervus meets it at a client's first command",
                  "ports are not available: exposing port TCP <address>:<port> -> 127.0.0.1:0: listen tcp4 "
                  "<address>:<port>: bind: can't assign requested address",
                  "docker compose run --rm setup --new-address", "have your router keep this computer's address",
-                 "Windows' own firewall may ask", FIREWALL, "setup --desktop --this-computer",
+                 "Windows' own firewall may ask", FIREWALL,
                  "setup --desktop --address <this computer's address>",
                  # Found by the reviews: only what is known of a changed address, never a move to a cafe's network
                  # (question 4), and where the line looks for the address.
@@ -736,22 +766,27 @@ def test_the_guide_says_where_docker_desktop_s_nervus_is_reached_and_what_to_do_
                  "Windows' words are not yet seen. Started by Docker Desktop or the computer restarting, it is simply "
                  "not started, and clients cannot reach it until it is started again, as above.",
                  "Move it only when the home network gives the computer a new address",
-                 "the IPv4 Address of the adapter on the home network, Wi-Fi or Ethernet, not a VPN's",
-                 "Where the line found no address where it looks, an IPv4 address on a connected network adapter that "
-                 "the computer's default route uses, setup offers this computer alone alone"):
+                 "the IPv4 Address of the adapter on the home network, Wi-Fi or Ethernet, not a VPN's"):
         assert said in guide, said
     for unsaid in ("nervus' ports are opened on 127.0.0.1, so clients on that computer reach it",
+                   "listed first", "offers this computer alone", "Choose this computer alone", "or, given `127.0.0.1`",
+                   "this computer alone, 127.0.0.1, second", "none can be added",
                    "does not start nervus", "on no network", "private networks alone", "Docker Desktop refuses",
                    "adapter with a Default Gateway", "reaches the internet through", "works again"):
         assert unsaid not in guide, unsaid
     changes = " ".join((REPO / "CHANGES.md").read_text().split("\n## 0.6.0\n", 1)[1].split("\n## ", 1)[0].split())
-    for said in ("ADR-0036", "home network", "this computer alone", "setup --new-address"):
+    for said in ("ADR-0036", "home network", "setup --new-address", "which asks no address",
+                 "Never on this computer alone, 127.0.0.1", "setup makes nothing",
+                 "whether Docker may find devices on local networks", "beside a machine's line",
+                 "or where it was set up on the wrong one of the computer's addresses",
+                 "In Docker Desktop a machine's line needs the machine's address given", "On Linux, **setup** asks"):
         assert said in changes, said
     assert ("away from the home network it cannot be reached; back there with the same address nothing needs moving, "
             "and if clients cannot reach it, `docker compose up -d --force-recreate --wait` starts it again. Only "
             "when the home network gives the computer a new address does `setup --new-address` move it") in changes
     for unsaid in ("its ports are opened on 127.0.0.1", "does not start it", "private networks alone",
-                   "Docker Desktop refuses", "works again", "Docker's words for it"):
+                   "Docker Desktop refuses", "works again", "Docker's words for it", "lists it first",
+                   "moves it between the two", "none can be added", "the address chosen"):
         assert unsaid not in changes, unsaid
     # Its lines are wrapped as the file's others are (found by the third review: one was 141 characters).
     assert max(len(line) for line in (REPO / "CHANGES.md").read_text().splitlines()) <= 105
@@ -766,7 +801,7 @@ FIREWALL = ("allow it on private networks, and if Windows has your home network 
 # --- the guide's Docker Desktop and Windows commands, run where they are run (found by the review) -----------------
 
 PLACEHOLDERS = {"<command>": "signin", "<its name>": "b.age", "<the backup>": "b.age", "<its number>": "0.5.9",
-                "<nervus' new address>": "192.0.2.77", "<port>": "9000"}
+                "<nervus' new address>": "192.0.2.77", "<port>": "9000", "<this computer's address>": "192.0.2.78"}
 SHELLS = [("zsh", None), ("bash", None), ("pwsh", "Legacy"), ("pwsh", "Standard")]
 
 
@@ -870,7 +905,8 @@ def test_each_command_for_windows_is_one_windows_powershell_5_runs():
     # found by the second review).
     blocks = _image_blocks("powershell")
     assert {"docker-windows", "docker-upgrade-windows", "docker-back-windows", "docker-restore-windows",
-            "docker-new-address-windows", "docker-ports-windows"} <= set(blocks), sorted(blocks)
+            "docker-new-address-windows", "docker-ports-windows", "docker-desktop-address-windows"} <= set(blocks), \
+        sorted(blocks)
     for name, block in blocks.items():
         assert _powershell_7_only(block) == [], name
 
@@ -897,6 +933,9 @@ def test_the_powershell_5_look_finds_each_fault_planted_anywhere_in_each_windows
                         ["compose", "up", "-d", "--wait"]]),
     ("docker-new-address", [["compose", "run", "--rm", "setup", "--new-address", "192.0.2.77"],
                             ["compose", "up", "-d", "--wait"]]),
+    # Where the line found the wrong address, or none though the computer is connected (ADR-0036 "Decided again").
+    ("docker-desktop-address", [["compose", "run", "--rm", "setup", "--desktop", "--address", "192.0.2.78"],
+                                ["compose", "up", "-d", "--wait"]]),
     ("docker-ports", [["compose", "run", "--rm", "setup", "--ports"], ["compose", "up", "-d", "--wait"]]),
     ("docker-back", [["compose", "up", "-d", "--wait"]]),
     ("docker-start-again", [["compose", "up", "-d", "--force-recreate", "--wait"]]),

@@ -37,7 +37,7 @@ FILE_TOKENS = {"file-value": Token(id="codex-anywhere", client="codex", project=
 
 
 class World:
-    def __init__(self, tmp_path, pin=PIN, nervus_host="", enrollment=None):
+    def __init__(self, tmp_path, pin=PIN, nervus_host="", enrollment=None, **where):
         self.db = Database(tmp_path / "nervus.db")
         self.db.open()
         self.audit = AuditLog(path=tmp_path / "audit.jsonl")
@@ -48,7 +48,8 @@ class World:
         self.tokens = Tokens(FILE_TOKENS, self.db.token)
         # With `enrollment`, a HostEnrollment made from this world, the page shows the script each line runs.
         shown = {} if enrollment is None else {"shown": enrollment(self).shown}
-        self.machines = Machines(self.codes, self.store, lambda: self.pin, 8000, BY_HAND, nervus_host, **shown)
+        self.machines = Machines(self.codes, self.store, lambda: self.pin, 8000, BY_HAND, nervus_host, **shown,
+                                 **where)
         self.browser = TestClient(build_ui(
             self.db, self.audit, secure=True,
             management=Management(self.tokens, switches, BY_HAND, codes=TokenCodes(self.db), pin=lambda: self.pin),
@@ -225,6 +226,117 @@ def test_the_lines_name_nervus_as_its_ui_url_does(tmp_path):
     world = World(tmp_path, nervus_host="2001:db8::5")
     lines = _lines(world.act(action="add", name="nas", confirm="nas", level="standard").text)
     assert "https://[2001:db8::5]:8000/enroll/" in lines
+
+
+def _said(page: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", page)).split())
+
+
+ELSEWHERE = "If nas reaches nervus by an address other than {host}, put that one in the line instead."
+
+
+def test_beside_the_line_the_page_says_it_names_nervus_address_as_it_is_now(tmp_path):
+    # ADR-0036 "Decided again", place 6: a line names nervus' address at the moment it is made, and no more.
+    world = World(tmp_path, nervus_host="192.0.2.50")
+    said = _said(world.act(action="add", name="nas", confirm="nas", level="standard").text)
+    assert ("The line reaches nervus at 192.0.2.50, nervus' address now. A line made after nervus moves to another "
+            "address names the new one, and this one would no longer find nervus. "
+            + ELSEWHERE.format(host="192.0.2.50")) in said
+    assert "this computer alone" not in said and "Docker" not in said
+
+
+@pytest.mark.parametrize("host", ["bastion.example", ""])
+def test_where_the_line_names_a_name_the_page_does_not_say_the_name_changes(tmp_path, host):
+    # Found by the review: where nervus has a name, its lines name it, and a move keeps the name.
+    world = World(tmp_path, nervus_host=host)
+    name = host or "nervus.example"  # with none of its own, the one the browser used
+    said = _said(world.act(action="add", name="nas", confirm="nas", level="standard").text)
+    assert (f"The line reaches nervus by its name, {name}: nas must be able to look that name up, and it must lead to "
+            "nervus. " + ELSEWHERE.format(host=name)) in said
+    assert "address now" not in said and "names the new one" not in said
+
+
+@pytest.mark.parametrize("host", ["192.0.2.50", "bastion.example"])
+def test_in_the_container_image_the_page_says_nervus_answers_on_one_address_alone(tmp_path, host):
+    # Found by the review: Docker opens nervus' ports on one address, so no other can be put in the line; and a
+    # nervus set up on the wrong one of its computer's addresses is moved, which nothing said.
+    world = World(tmp_path, nervus_host=host, published_on="192.0.2.50")
+    said = _said(world.act(action="add", name="nas", confirm="nas", level="standard", address="192.0.2.20").text)
+    assert ("Docker opens nervus' ports on one address alone, 192.0.2.50. If nas cannot reach nervus there, the line "
+            "fails, and nervus must first be moved to an address of its computer's that nas can reach "
+            "(docs/install.md, The container image).") in said
+    assert "put that one in the line instead" not in said and "this computer alone" not in said
+    assert ("nervus' address now" in said) is (host == "192.0.2.50")
+
+
+@pytest.mark.parametrize("alone", ["127.0.0.1", "::1"])
+def test_where_nervus_is_on_this_computer_alone_the_page_says_the_line_works_on_that_machine_alone(tmp_path, alone):
+    # Procedure 077's third trial: on this computer alone the page made a line no other machine could use, and
+    # said nothing. On Linux the machine nervus runs on can still be added there, so the line is made, and the page
+    # says so, and how nervus is moved.
+    world = World(tmp_path, nervus_host=alone, published_on=alone)
+    said = _said(world.act(action="add", name="nas", confirm="nas", level="standard").text)
+    assert (f"nervus is on this computer alone: Docker opens its ports on {alone}, which only the machine nervus runs "
+            "on can reach. This line works on that machine and on no other. To add another machine, first move "
+            "nervus to an address of this computer's that the machine can reach, in the folder its compose file is "
+            "in, with docker compose run --rm setup --new-address <that address> and then docker compose up -d "
+            "--wait, each after sudo where docker needs it (docs/install.md, The container image).") in said
+    assert "nervus' address now" not in said and "put that one in the line instead" not in said
+    assert "one address alone" not in said
+
+
+def test_a_browser_at_localhost_does_not_make_nervus_this_computer_alone(tmp_path):
+    # Found by the review: with no address of its own to name, nervus names the one the browser used, which
+    # through a tunnel is localhost; that says nothing of where nervus is.
+    for host in ("localhost", "127.0.0.1"):
+        (tmp_path / host).mkdir()
+        world = World(tmp_path / host, nervus_host=host)
+        said = _said(world.act(action="add", name="nas", confirm="nas", level="standard").text)
+        assert "this computer alone" not in said and "Docker" not in said
+
+
+def test_in_docker_desktop_a_machine_s_line_needs_the_machine_s_address(tmp_path):
+    # In Docker Desktop nervus sees every caller at Docker's own address (procedure 077), so the address cannot
+    # be left blank: said where it is asked for, and refused before a line is made.
+    world = World(tmp_path, nervus_host="192.0.2.50", published_on="192.0.2.50", callers_seen=False)
+    asks = _said(world.browser.get("/machines").text)
+    assert ("Give the address too: in Docker Desktop nervus cannot see which address a machine reaches it from."
+            in asks) and "blank" not in asks
+    page = world.act(action="add", name="nas", confirm="nas", level="standard")
+    assert ("No commands made: give nas's address. In Docker Desktop nervus cannot see which address a machine reaches "
+            "it from, so it cannot be left blank.") in _said(page.text)
+    assert world.codes.recent() == []
+    page = world.act(action="add", name="nas", confirm="nas", level="standard", address="192.0.2.20")
+    assert "Add nas, standard" in page.text and len(world.codes.recent()) == 1
+
+
+@pytest.mark.parametrize("can_login", [True, False])
+def test_the_form_s_words_for_the_address_hold_with_connect_and_without(can_login):
+    # A real nervus always offers Connect, and the words then are another sentence's (found by the second review:
+    # the older words put back there, every test passed).
+    from nervus.pages import page_machines
+    def said(callers_seen):
+        return _said(str(page_machines(machines=[], codes=[], by_hand=[], can_enroll=True, now=0.0, until=0.0,
+                                       form_token="t", can_login=can_login, callers_seen=callers_seen)))
+    desktop, elsewhere = said(False), said(True)
+    lead = "In Advanced, give" if can_login else "Give"
+    assert (f"{lead} the address too: in Docker Desktop nervus cannot see which address a machine reaches it from."
+            in desktop) and "blank" not in desktop
+    lead = "In Advanced, leave" if can_login else "Leave"
+    assert f"{lead} the address blank to use the one the machine reaches nervus from" in elsewhere
+    assert "Docker Desktop" not in elsewhere
+    # The field's own hint: needed by both ways in Docker Desktop, by Connect alone elsewhere.
+    hint = lambda callers_seen: re.search(r'name="address" placeholder="([^"]*)"', str(page_machines(  # noqa: E731
+        machines=[], codes=[], by_hand=[], can_enroll=True, now=0.0, until=0.0, form_token="t", can_login=can_login,
+        callers_seen=callers_seen))).group(1)
+    assert (hint(False), hint(True)) == ("required", "required for Connect")
+
+
+def test_elsewhere_the_address_may_be_left_blank(tmp_path):
+    world = World(tmp_path)
+    asks = _said(world.browser.get("/machines").text)
+    assert "Leave the address blank to use the one the machine reaches nervus from" in asks
+    assert "Docker Desktop" not in asks
 
 
 @pytest.mark.parametrize("fields, says", [

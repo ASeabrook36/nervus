@@ -953,7 +953,7 @@ def test_the_mac_line_finds_the_computer_s_address_and_hands_it_to_setup(preview
     line = _docker_line(page, checks="shasum -a 256 -c -")
     record, home = tmp_path / "docker-was-asked", tmp_path / "home"
     bin_dir = _standin_network(_standin_programs(tmp_path / "bin", record))
-    # Where none is found the line goes on, and hands setup an empty --offer, which then offers this computer alone.
+    # Where none is found the line goes on, and hands setup an empty --offer; setup then stops, saying why.
     for network, offer in ((f"en7 {FOUND}", FOUND), ("", "")):
         done = _paste_in(shell, line, home, bin_dir, network)
         assert done.returncode == 0, done.stdout + done.stderr
@@ -1073,7 +1073,20 @@ def test_the_windows_line_finds_the_default_route_s_address_and_hands_it_to_setu
 def test_the_page_says_docker_desktop_s_lines_find_the_address_and_what_windows_firewall_asks():
     page = " ".join(_module().page("https://example.test/download", "ab" * 32, "9.8.7", []).split())
     assert page.count("finds this computer's address on its home network") == 2  # the Mac's line and Windows'
-    assert "Enter taking it" in page and "this computer alone" in page and "none can be added" in page
+    # Question 2 decided again: no address asked, and each place a person could stumble said.
+    assert ("hands it to setup, which takes it, asking no address, and names it in its plan: clients on this computer "
+            "and on others on your network reach nervus there, and so do the machines you add") in page
+    assert "So the computer must be on its home network when you paste the line" in page
+    assert ("macOS may ask \"Allow \"Docker\" to find devices on local networks?\": allow it, then add the machine "
+            "again, with a new line where it was being added by one.") in page
+    # Not as the words that lead into the line's own block, which would read as if that block were the new line
+    # (found by the second review).
+    assert "where it was being added by one: ```" not in page and "when you paste the line: ```bash" in page
+    assert ("Move it only when the home network gives the computer a new address, or where it was set up on the wrong "
+            "one of the computer's addresses") in page
+    assert "better on a computer that stays on one network than on a laptop carried between them" in page
+    for unsaid in ("lists it first", "this computer alone", "none can be added"):
+        assert unsaid not in page.split("## In Docker", 1)[1].split("### Upgrade, in Docker", 1)[0], unsaid
     assert "Windows' own firewall may ask" in page
     # Windows marks a network it has just joined Public (found by the review).
     assert ("allow it on private networks, and if Windows has your home network as Public, as it marks a network it "

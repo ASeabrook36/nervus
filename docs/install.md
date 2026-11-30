@@ -212,12 +212,16 @@ download, another way onto it. Where it may run is as the table above says:
   ports opened on one address alone; the Linux lines ask Docker its version first, and stop below 28.
   Whoever can run `docker` there is root there, as the installer's root is.
 - **On your everyday computer, tier 3**: Docker Desktop on a Mac or a Windows computer. nervus' ports
-  are opened on one address of that computer's, chosen at setup (ADR-0036): its address on its home
-  network, where other computers there reach nervus and the machines nervus reaches there can be
-  added; or 127.0.0.1, this computer alone, where no other machine can reach nervus, so none can be
-  added, and nervus can be looked at but not used with a machine. Docker Desktop has no machine id to
-  give nervus, so nervus there cannot tell which computer it runs on, and gives no machine full access
-  (ADR-0024 question 6); read-only works. For full access, run nervus on a separate computer.
+  are opened on one address of that computer's (ADR-0036): its address on its home network, where
+  clients on that computer and on others on the network reach nervus, and so do the machines you add.
+  Never on that computer alone, 127.0.0.1: no machine could then reach nervus to be added, and the
+  computer itself is not one nervus reaches. What keeps a client on another computer from using nervus
+  is its token, there as everywhere. nervus there is better on a computer that stays on one network
+  than on a laptop carried between them: away from home it cannot be reached, and when the computer's
+  address changes it does not answer until it is moved ("If the machine's address changes", below).
+  Docker Desktop has no machine id to give nervus, so nervus there cannot tell which computer it runs
+  on, and gives no machine full access (ADR-0024 question 6); read-only works. For full access, run
+  nervus on a separate computer.
 - Podman, Docker's main alternative, is not tried. A nervus that makes VMs on a Proxmox host is the
   installer's ("A Proxmox host").
 
@@ -268,18 +272,47 @@ New-Item -ItemType Directory -Force "$HOME\nervus" | Out-Null; Set-Location "$HO
 ```
 
 **In Docker Desktop**, setup runs in Docker Desktop's own virtual machine, and cannot see the
-computer's addresses. So it asks where your clients and machines will reach nervus with the address
-the line found listed first, as this computer's address on its home network, Enter taking it, and
-this computer alone, 127.0.0.1, second, where no other machine can reach nervus, so none can be
-added. Most want the first: each machine is added by a line run on it that reaches nervus, so nervus
-is of use only where its machines can reach it, and a client's token needs a machine. Choose this
-computer alone only to look at the web UI; `setup --new-address` moves nervus later (below). You can
-also type an address and names, as on Linux; of the loopback addresses, only 127.0.0.1 will do, the
-one setup's check is built for. Where the line found no address where it looks, an IPv4 address on a
-connected network adapter that the computer's default route uses, setup offers this computer alone
-alone, and says why.
-`setup --desktop --this-computer`, or `setup --desktop --address <this computer's address>`, asks
-nothing. nervus' ports are checked at the address chosen. **Windows' own firewall may ask**, the first
+computer's addresses. So it asks no address: it takes the one the line found, this computer's address
+on its home network, and its plan names it and says who reaches nervus there, before you type `yes`.
+Each machine is added by a line that reaches nervus at that address, and a client's token needs a
+machine, so the computer must be on its home network when nervus is set up.
+
+**If the plan names the wrong address**, as it may on a computer on two networks, or on a VPN, whose
+address the line can find in place of the home network's: type `no`, which changes nothing, and run
+setup with the right one, `setup --desktop --address <this computer's address>`, then start nervus.
+A Mac's Wi-Fi settings show the address, under Details; on Windows, `ipconfig` does. If you typed `yes`
+to the wrong address, nervus is set up there, where your machines cannot reach it: a machine's line
+fails at `curl`, and Connect says the machine could not reach nervus. Setup is not run again then;
+move nervus to the right address ("If the machine's address changes", below). To give the address at
+setup, on a Mac:
+
+<!-- install:docker-desktop-address -->
+```bash
+cd ~/nervus && docker compose run --rm setup --desktop --address <this computer's address> && docker compose up -d --wait
+```
+
+On Windows, in PowerShell:
+
+<!-- install:docker-desktop-address-windows -->
+```powershell
+Set-Location "$HOME\nervus"; docker compose run --rm setup --desktop --address <this computer's address>; if (-not $LASTEXITCODE) { docker compose up -d --wait }
+```
+
+- **If the line found no address** where it looks, an IPv4 address on a connected network adapter
+  that the computer's default route uses, setup makes nothing, and says so: connect the computer to
+  its home network and paste the line again, or, if it is connected, give its address with the
+  command above.
+- **`setup --desktop --this-computer`, and 127.0.0.1 given as its address, are refused**, each saying
+  why: this computer alone is not offered in Docker Desktop.
+- **On a Mac, macOS may ask, the first time nervus reaches a machine:** "Allow "Docker" to find
+  devices on local networks?" Allow it. Until you do, the Mac refuses Docker, nervus cannot reach the
+  machine, and adding it fails, nervus saying that nothing answers SSH there, or that the machine has
+  no SSH. Then add it again; if you were adding it by a line run on it, make a new line then: a line
+  works once. The Mac keeps your answer in System Settings, Privacy & Security, Local Network, where
+  Docker can be turned on later. A restored nervus meets it at a client's first command, which fails
+  with a connection error until you allow it.
+
+nervus' ports are checked at that address. **Windows' own firewall may ask**, the first
 time nervus starts there, whether Docker Desktop may be reached from the network: allow it on private
 networks, and if Windows has your home network as Public, as it marks a network it has just joined, set
 it to Private in Windows' network settings; never allow it on public ones. This is yet to be seen on a
@@ -351,7 +384,7 @@ stays, whatever fails after, until nervus is seen up on a later upgrade, as the 
 the newer one again.
 
 **Restoring** a backup onto a fresh machine: copy the backup into `nervus/backups` in your home
-folder (on Windows, `$HOME\nervus\backups`), then paste the Docker line; answer setup's questions, and
+folder (on Windows, `$HOME\nervus\backups`), then paste the Docker line; answer what setup asks, and
 at its plan type `no`. Then, with the backup's name, on Linux:
 
 <!-- install:docker-restore -->
@@ -374,7 +407,12 @@ On Windows, in PowerShell:
 Set-Location "$HOME\nervus"; $nervusAddress = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).InterfaceMetric } | ForEach-Object { Get-NetIPConfiguration -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | Where-Object { $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1; docker compose run --rm setup --restore <the backup> --desktop "--offer=$nervusAddress"; if (-not $LASTEXITCODE) { docker compose up -d --wait }
 ```
 
-It asks for the address, as at setup, then for the recovery key, once, before its plan, and opens the backup with it
+On Linux it asks for the address, as at setup, and for the name the backup's nervus had, if it had one;
+in Docker Desktop it takes the address the line found, as at setup, and asks for no name: sign-in links
+then use the address. If the backup's nervus had a name, which sign-in links and passkeys use, type `no`
+at the plan and run the command the plan gives, which carries `--address <this computer's address> --name
+<its name>`; the recovery key is then asked for once more.
+Then it asks for the recovery key, once, before its plan, and opens the backup with it
 to read the ports the backup's nervus was on, which its clients use: setup starts from those, and asks for
 another only where one is taken. It puts back the backup's keys, database and audit log, and nervus starts
 in lockdown, as "Backups" says of a restore.
@@ -419,13 +457,18 @@ Desktop says why, on a Mac in these words: `ports are not available: exposing po
 address`; Windows' words are not yet seen. Started by Docker Desktop or the computer restarting, it is
 simply not started, and clients cannot reach it until it is started again, as above.
 
-**Move it only when the home network gives the computer a new address**: with the new-address lines
+**Move it only when the home network gives the computer a new address**, or where it was set up on
+the wrong one of the computer's addresses: with the new-address lines
 above, the first on a Mac, the second on Windows. A Mac's Wi-Fi settings show the address, under Details; on Windows,
 `ipconfig` does: the IPv4 Address of the adapter on the home network, Wi-Fi or Ethernet, not a VPN's.
-The same lines move nervus from this computer alone to its address on the home network, or, given
-`127.0.0.1`, back. Clients change nervus' address in their settings; machines added keep nothing that
-names it, but must reach nervus at its new address. So that it never needs moving, have your router
-keep this computer's address: most routers call that a DHCP reservation, in their settings.
+In Docker Desktop nervus is never moved to 127.0.0.1, this computer alone, which setup refuses there.
+On Linux, the same lines move nervus from this computer alone, 127.0.0.1, to an address of the
+machine's, as when another machine is to be added, or back.
+Each client that reaches nervus by its address must then be given the new one, in its own settings
+(`docs/clients.md`); machines added keep nothing that names it, but must reach nervus at its new
+address. So that it never needs moving, have your router keep this computer's address: most routers
+call that a DHCP reservation, in their settings. nervus is better on a computer that stays on one
+network than on a laptop carried between them.
 
 **To move nervus to other ports**, as when another program needs one of them (ADR-0035), setup asks
 for each, Enter keeping the one nervus is on, or takes `--client-port <port>` and `--ui-port <port>`,
@@ -539,6 +582,11 @@ Then, for each machine, on the UI's **Machines** page (ADR-0024, ADR-0026):
    nervus refuses it, the script puts back everything it changed, and the page tells you to change
    that password.
 
+**In Docker Desktop on a Mac, the first machine may fail to be added**, by Connect or by its line,
+nervus saying that nothing answers SSH at the machine, or that it has no SSH: macOS first asks whether
+Docker may find devices on local networks, and refuses Docker until you allow it ("In Docker", above).
+Allow it, then Connect again, or make a new line. nervus' own words say so there.
+
 ### Advanced: one line run on the machine yourself
 
 Use it instead of Connect where the machine takes only SSH keys, no password; where only `su`
@@ -546,7 +594,11 @@ reaches root there; where you do not trust the network between nervus and the ma
 trusts the first key it is shown, and the password passes through nervus); or where you want to
 read the script before it runs. On the Machines page, give the name and level, and choose
 **Advanced: a line to run on the machine yourself**. The address may be left blank here, to use
-the one the machine reaches nervus from. The page shows one line, once. **On the machine**, run it:
+the one the machine reaches nervus from. Not in Docker Desktop, where nervus sees every caller at
+Docker's own address: there the page asks for the machine's address. The page shows one line, once,
+and says where the line reaches nervus: at nervus' address as it is at that moment, or by nervus'
+name. A line made after nervus moves to another address names the new one. **On the machine**, run
+it:
 
 <!-- install:enroll -->
 ```bash

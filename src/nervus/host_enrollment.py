@@ -102,9 +102,11 @@ What the route holds to:
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import re
 import shlex
+import socket
 import urllib.parse
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -851,6 +853,49 @@ NOT_ITS_OWN = ("the key that answered nervus' login at {address} is not one of t
                "the machine with the line run on it yourself.")
 
 
+# In Docker Desktop on a Mac, macOS refuses Docker the network until the person answers its own question, asked
+# the first time Docker reaches another computer there. nervus' login to a machine is refused meanwhile, and what
+# it says of the machine's SSH is then not the machine's doing (ADR-0036 "Decided again", place 5). What to do
+# after allowing it differs by how the machine was being added.
+MAC_REFUSES = ("If nervus runs in Docker Desktop on a Mac, macOS may be refusing Docker the network: the first time, "
+               "it asks \"Allow \"Docker\" to find devices on local networks?\", and refuses until you answer. Allow "
+               "it (System Settings, Privacy & Security, Local Network), then {then}")
+NEW_LINE = "make a new line on nervus' Machines page: this one is used."
+ADD_AGAIN = "add the machine again."
+
+
+def in_docker_desktop(published_on: str | None, machine_id: str | None) -> bool:
+    """Whether nervus runs in Docker Desktop, as `setup --desktop` leaves it: Docker opens nervus' ports
+    (--published-on) and there is no machine id to read. nervus cannot tell a Mac from Windows there."""
+    return bool(published_on) and machine_id is None
+
+
+def mac_refuses(desktop: bool, then: str) -> str:
+    """What nervus adds, in Docker Desktop, where it could make no connection to a machine's SSH at all; empty
+    anywhere else. The words say "on a Mac", since nervus cannot tell which it is on."""
+    return MAC_REFUSES.format(then=then) if desktop else ""
+
+
+# A connection that could not be made at all, by its errno where the error has no type of its own.
+_UNREACHED = frozenset({errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN, errno.ENETDOWN,
+                        errno.ETIMEDOUT})
+
+
+def unreached(exc: BaseException) -> bool:
+    """Whether `exc` is a connection that could not be made at all, as a network that refuses nervus leaves it:
+    refused, unanswered or unroutable. Not a name that does not resolve, nor a file nervus could not read, which
+    are OSErrors too, and not the Mac's doing (found by the review of ADR-0036's second build). To a name with
+    more than one address asyncio tries each, and gives their failures in one OSError with no number, its words
+    beginning "Multiple exceptions": that is a connection that could not be made (found by the second review).
+    Of these, only a refused connection has been seen from a Mac that refuses Docker (procedure 077)."""
+    if isinstance(exc, socket.gaierror):
+        return False
+    if isinstance(exc, (ConnectionRefusedError, TimeoutError)):
+        return True
+    return isinstance(exc, OSError) and (exc.errno in _UNREACHED or (
+        exc.errno is None and str(exc).startswith("Multiple exceptions: ")))
+
+
 class Refused(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -906,19 +951,31 @@ class HostEnrollment:
                  reserved: Callable[[], Iterable[str]], locked: Callable[[], bool] = lambda: False,
                  machine_accounts=None, described: Callable[[], dict] = lambda: {}, connect_described=None,
                  nervus_key: Callable[[], str | None] = lambda: None,
-                 taken: Callable[[str], Iterable[str]] = lambda name: ()):
+                 taken: Callable[[str], Iterable[str]] = lambda name: (), unreachable: str = "",
+                 callers_seen: bool = True):
         """ADR-0031: `machine_accounts` keeps what nervus found of each machine's
         accounts; `described` gives the machines described by hand by name, and
         `connect_described` opens SSH to one of them as nervus does, with the
         known_hosts file, as the account chosen for the call. `nervus_key` gives
         nervus' own public key, for the script to find a line holding it.
         `taken` gives, for a machine described by hand, the accounts every
-        hosts.yaml entry at its address is described with."""
+        hosts.yaml entry at its address is described with. `unreachable` is
+        added where no connection to a machine's SSH could be made (mac_refuses).
+        `callers_seen` is false in Docker Desktop, where every caller reaches
+        nervus from Docker's own address: a report then says nothing of where
+        its machine is, and a code made with no address enrolls nothing."""
         self.codes, self.store, self.audit = codes, store, audit
         self.key, self.connect, self.pin = key, connect, pin
         self.own_machine_id, self.reserved, self.locked = own_machine_id, reserved, locked
         self.machine_accounts, self.described, self.connect_described = machine_accounts, described, connect_described
-        self.nervus_key, self.taken = nervus_key, taken
+        self.nervus_key, self.taken, self.unreachable = nervus_key, taken, unreachable
+        self.callers_seen = callers_seen
+
+    def _no_ssh(self, address: str, exc: BaseException) -> str:
+        """Why nervus' login found no SSH at `address`. Where the connection itself could not be made, refused,
+        unanswered or unroutable, and nervus runs in Docker Desktop, what a Mac may be doing."""
+        why = f"no SSH at {address} ({type(exc).__name__}: {str(exc)[:120]})"
+        return f"{why}. {self.unreachable}" if self.unreachable and unreached(exc) else why
 
     def _open(self, value: str, action: str, client: str):
         """The code and the run id of its intent record, or Refused."""
@@ -1012,8 +1069,11 @@ class HostEnrollment:
                 self.audit.record_result(run_id, TOOL, {"readonly_account": made.readonly, "machine_id": machine_id,
                                                         **certs.ssh_ports()})
                 return said
-            enrolled, replaced, groups = await self._enroll(code, code.address or client, machine_id, lines, made,
-                                                            why_none, made_here)
+            # Where the machine is: the address its code was made with, or else the one its report came from,
+            # which in Docker Desktop is Docker's own for every caller (seen at procedure 077's third trial).
+            enrolled, replaced, groups = await self._enroll(
+                code, code.address or (client if self.callers_seen else ""), machine_id, lines, made, why_none,
+                made_here)
         except Refused as exc:
             self.codes.finish(code.id, f"refused: {exc.message}")
             self.audit.record_result(run_id, TOOL, {"failure_message": exc.message, "machine_id": machine_id,
@@ -1056,6 +1116,9 @@ class HostEnrollment:
         if login is not None and login.host_key not in keys:
             raise Refused(409, NOT_ITS_OWN.format(address=code.address, login=login.login))
         if not address:
+            if not self.callers_seen:
+                raise Refused(400, "in Docker Desktop nervus cannot see which address a machine reaches it from; "
+                                   "make a new line on nervus' Machines page, giving the machine's address")
             raise Refused(400, "nervus cannot tell which address this report came from; make a new code "
                                "and give the machine's address")
         readwrite = made.readwrite if code.level != "read-only" else None
@@ -1103,7 +1166,7 @@ class HostEnrollment:
         except asyncssh.PermissionDenied:
             return None, f"the SSH server at {address} refused nervus' key for {route.username}"
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
-            return None, f"no SSH at {address} ({type(exc).__name__}: {str(exc)[:120]})"
+            return None, self._no_ssh(address, exc)
         try:
             result = await conn.run(command, check=False, timeout=CHECK_SECONDS)
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
@@ -1142,8 +1205,11 @@ class HostEnrollment:
             raise Refused(422, f"nervus checked {code.name} and did not record it: it refused nervus' key for "
                                f"{made.readonly}") from None
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
+            # In Docker Desktop this too may be a Mac refusing Docker the network: on a restored nervus it can
+            # be the first time nervus reaches a machine (found by the second review).
+            mac = f". {self.unreachable}" if self.unreachable and unreached(exc) else ""
             raise Refused(422, f"nervus checked {code.name} and did not record it: no SSH there "
-                               f"({type(exc).__name__})") from None
+                               f"({type(exc).__name__}){mac}") from None
         try:
             result = await conn.run(CHECK_READONLY, check=False, timeout=CHECK_SECONDS)
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
@@ -1179,7 +1245,7 @@ class HostEnrollment:
         except asyncssh.PermissionDenied:
             return f"the SSH server at {address} refused nervus' key"
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
-            return f"no SSH at {address} ({type(exc).__name__}: {str(exc)[:120]})"
+            return self._no_ssh(address, exc)
         try:
             result = await conn.run(CHECK, check=False, timeout=CHECK_SECONDS)
         except (OSError, asyncio.TimeoutError, asyncssh.Error) as exc:
