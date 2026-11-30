@@ -9,7 +9,7 @@ machine. An ADR named beside a change is the decision record behind it, in `deci
 
 ## 0.6.0
 
-Exported 2026-11-29.
+Exported 2026-11-30.
 
 **What you will see:**
 
@@ -39,6 +39,16 @@ Exported 2026-11-29.
   new release, nervus makes a backup by itself, and does not start without one; Docker's health check
   says whether the new release came up, and the page gives the line that runs the release before
   again. A backup kept before a release stays until nervus is seen up on a later upgrade.
+- **nervus' two ports, 8000 and 8443, can be others** (ADR-0035), in the image and from the installer.
+  Setup and the installer check both before their plan, and ask nothing where they are free. Where
+  another program holds one, they say which and offer the first free port after it, Enter taking it,
+  before anything is made; a restore starts from the ports the backup's nervus was on, which its
+  clients use, asking for the recovery key once, before its plan, to read them; `setup --new-address`
+  checks them on the new address. `--client-port` and `--ui-port` give them in the
+  command. Every line and link nervus gives names the ports chosen, and upgrades keep them. Later,
+  `setup --ports` in Docker, or `sudo ./install.sh --ports` for the installer, moves nervus to other
+  ports, checking they are free; each client then changes the port in nervus' address, and nervus'
+  certificate stays as it is.
 
 **What each client must do:** nothing.
 

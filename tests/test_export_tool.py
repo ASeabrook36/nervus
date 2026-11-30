@@ -354,3 +354,12 @@ async def test_a_host_export_records_the_account_and_the_level_it_ran_at(world):
     assert not result.is_error, result.content[0].text
     intent = next(r for r in _records(world) if r["tool"] == "export" and r["phase"] == "intent")
     assert (intent["user"], intent["level"]) == (world.settings.hosts["testhost"].agent_user, "read-write")
+
+
+async def test_the_export_tool_says_to_download_where_the_client_reaches_nervus_whatever_its_port(world):
+    # Found by the review of ADR-0035: it named plain HTTP and port 8000, which an installation on another port,
+    # or any serving HTTPS, does not have. The download is beside /mcp, on the address the client's MCP uses.
+    from test_server import _tool_descriptions
+    said = (await _tool_descriptions(world.server, WIDE))["export"]
+    assert ":8000" not in said and "http://<nervus>" not in said
+    assert "from the address and port your MCP connection uses, with `download_path` in place of `/mcp`" in said

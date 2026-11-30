@@ -843,9 +843,10 @@ def build_server(
             `state` is `measuring` or `staging` (call again), `ready` (download
             it), or `failed` (see `failure`). A ready export has `size`, `sha256`,
             `download_path` and `expires_at`, 24 hours on. Download it with your
-            own token in the Authorization header, never in the URL, from
-            http://<nervus>:8000<download_path>; `curl -C -` resumes a download
-            that was cut off. Check the file's SHA-256 against `sha256` before
+            own token in the Authorization header, never in the URL, from the
+            address and port your MCP connection uses, with `download_path` in
+            place of `/mcp` (such as https://<nervus>:<port><download_path>);
+            `curl -C -` resumes a download that was cut off. Check the file's SHA-256 against `sha256` before
             using it. One file is at most 256 MiB; archive a directory first.
             `action: "delete"` with `export_id` deletes one of yours early."""
             token = require_token(ctx.headers, tokens)

@@ -1,7 +1,7 @@
 """nervus-container: nervus in its container image (ADR-0034).
 
     nervus-container setup [--this-computer | --desktop | --address <address> [--name <name>]...]
-                           [--restore <backup>] [--yes]
+                           [--client-port <port>] [--ui-port <port>] [--restore <backup>] [--yes]
     nervus-container start
     nervus-container daily-backup
     nervus-container health
@@ -17,9 +17,10 @@ Before that, in order, stopping at the first that fails, it:
 
   1. refuses until setup has finished, saying to run it. Docker starts the container again and
      again meanwhile; it starts nervus only once setup's last step is done;
-  2. writes the drop-in's command line again from the image's own, keeping the installation's two
+  2. writes the drop-in's command line again from the image's own, keeping the installation's own
      flags, so a release whose command line differs runs its own, as install.sh --upgrade writes
-     the drop-in again (ADR-0029 question 5a);
+     the drop-in again (ADR-0029 question 5a): its two ports, where sign-in links point, and the
+     address Docker opens the ports on. So an upgrade keeps the ports chosen (ADR-0035);
   3. where the release differs from the one that last started on this storage, makes a backup
      first, before anything else uses nervus' database, and keeps it as the backup made before an
      upgrade is kept (ADR-0029 step 7), whichever way the release came: `docker compose pull`,
@@ -31,9 +32,11 @@ Before that, in order, stopping at the first that fails, it:
      failed releases in a row leave the one made before the first. Then it records the change in
      the audit log, as an upgrade's start is recorded, and the release.
 
-The drop-in is read for the installation's two flags alone. The rest of its command line is the
+The drop-in is read for the installation's own flags alone. The rest of its command line is the
 release's that last wrote it, whose flags another release's parser may not know, so it is never
 parsed whole: a release that adds a flag, or one that removes one, starts from the other's drop-in.
+Its ports are read as nervus reads them, the last given: a drop-in written before ADR-0035 names
+none of its own, and keeps the unit's, 8000 and 8443.
 
 `health` judges nervus up as ADR-0029 question 7 does, in Docker's terms: its MCP endpoint and its
 web UI answer over HTTPS, checked against its own root (tools/check-up), and its off switch can be
@@ -78,9 +81,14 @@ from nervus.tls import root_cert_path
 
 # The first line of the drop-in setup writes, and every start writes again.
 MARKER = "# Written by nervus-container (ADR-0034): its command line is the image's, then this installation's flags."
-# The installation's own flags, which the drop-in keeps from one release to the next: where sign-in links
-# point, and the address Docker opens nervus' ports on.
-FLAGS = ("--ui-url", "--published-on")
+# The installation's own flags, which the drop-in keeps from one release to the next: nervus' two ports, the
+# one for clients and machines and the web UI's (ADR-0035), where sign-in links point, and the address Docker
+# opens nervus' ports on. The ports first, so that the drop-in's last lines read as before.
+FLAGS = ("--bind-port", "--ui-port", "--ui-url", "--published-on")
+# nervus' two ports unless setup chose others (ADR-0035): the unit's, and the compose file's.
+CLIENT_PORT, UI_PORT = 8000, 8443
+# Each one a program not run as root may open, as nervus is never run as root (ADR-0035, "Settled already").
+LOWEST_PORT, HIGHEST_PORT = 1024, 65535
 NOT_SET_UP = ("nervus is not set up here yet, so it does not start. Run its setup once, in a terminal, in the "
               "folder its compose file is in: docker compose run --rm setup. Docker starts nervus again by "
               "itself, and it starts once setup has finished (docs/install.md, The container image)")
@@ -184,15 +192,22 @@ def instance_flags(drop_in: Path) -> dict[str, str]:
                 found[flag] = words[at + 1]
             elif word.startswith(f"{flag}="):
                 found[flag] = word.split("=", 1)[1]
-    checks = {"--ui-url": _ui_url, "--published-on": _published_on}
+    checks = {"--bind-port": port_value, "--ui-port": port_value, "--ui-url": _ui_url, "--published-on": _published_on}
     try:
         return {flag: checks[flag](value) for flag, value in found.items()}
     except argparse.ArgumentTypeError as exc:
         raise ConfigError(f"{drop_in}: {exc}") from None
 
 
+def port_value(text: str) -> str:
+    """A port, as the drop-in gives one: from LOWEST_PORT to HIGHEST_PORT."""
+    if not text.isdigit() or not LOWEST_PORT <= int(text) <= HIGHEST_PORT:
+        raise argparse.ArgumentTypeError(f"{text} is not a port from {LOWEST_PORT} to {HIGHEST_PORT}")
+    return str(int(text))
+
+
 # One of the installation's flags, as drop_in_text writes it: the drop-in's last lines.
-FLAG_LINE = re.compile(r"    --(?:ui-url|published-on) \S+(?: \\)?")
+FLAG_LINE = re.compile(r"    (--bind-port|--ui-port|--ui-url|--published-on) \S+(?: \\)?")
 
 
 def with_flags(text: str, flags: dict[str, str]) -> str | None:
@@ -202,8 +217,15 @@ def with_flags(text: str, flags: dict[str, str]) -> str | None:
     lines = text.splitlines()
     if not lines or lines[0] != MARKER:
         return None
-    while lines and FLAG_LINE.fullmatch(lines[-1]):
-        lines.pop()
+    # The installation's flags as setup writes them, after the release's command line: all four, in FLAGS'
+    # order; or, as it wrote them before ADR-0035, the last two alone. Only one of those is taken from the end,
+    # the longest that matches, so the release's own last line, its --ui-port, is never taken for one of them
+    # (found by the review, 2026-11-29).
+    for form in (FLAGS, FLAGS[2:]):
+        found = [FLAG_LINE.fullmatch(line) for line in lines[-len(form):]]
+        if len(lines) > len(form) and all(found) and tuple(m.group(1) for m in found) == form:
+            del lines[-len(form):]
+            break
     given = [(flag, flags[flag]) for flag in FLAGS if flags.get(flag)]
     if len(lines) < 4 or not lines[-1].endswith("\\") or not given:
         return None
@@ -557,19 +579,21 @@ def main(argv: list[str] | None = None) -> int:
     if command == "first-start" and len(rest) <= 1:
         # Setup names the settings it wrote, as nervus-ctl's --unit does.
         return first_start(Place(unit=Path(rest[0])) if rest else place)
-    if command == "write-drop-in" and (len(rest) == 3 or rest[3:] == ["--keep-command-line"]):
+    if command == "write-drop-in" and (len(rest) == 5 or rest[5:] == ["--keep-command-line"]):
         # Setup has nervus' own account write its drop-in, in nervus' own folder: as root it would write
         # through whatever that account had put there.
         try:
-            write_drop_in(Place(unit=Path(rest[0])), {"--ui-url": rest[1], "--published-on": rest[2]},
-                          keep_command_line=len(rest) == 4)
+            write_drop_in(Place(unit=Path(rest[0])), {"--ui-url": rest[1], "--published-on": rest[2],
+                                                      "--bind-port": rest[3], "--ui-port": rest[4]},
+                          keep_command_line=len(rest) == 6)
         except (ConfigError, OSError) as exc:
             print(f"nervus-container: {exc}", file=sys.stderr)
             return 1
         return 0
     if rest or command in ("first-start", "write-drop-in"):
         parser.error({"first-start": "first-start takes at most the settings file",
-                      "write-drop-in": "write-drop-in takes <unit> <ui-url> <address> [--keep-command-line]"}
+                      "write-drop-in": "write-drop-in takes <unit> <ui-url> <address> <client port> <web UI port> "
+                                       "[--keep-command-line]"}
                      .get(command, f"{command} takes no arguments"))
     if command == "start":
         return start(place)

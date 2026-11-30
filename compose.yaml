@@ -19,7 +19,8 @@
 # docker compose run --rm ctl <command>. Neither's output is in Docker's log.
 #
 # .env, beside this file, is setup's: the image's registry path, the address Docker opens nervus' ports
-# on, and, in Docker Desktop, where nervus' machine id comes from. Nothing in either file is edited by hand.
+# on, nervus' two ports, and, in Docker Desktop, where nervus' machine id comes from. Nothing in either file
+# is edited by hand.
 #
 # - nervus' storage is the volume nervus-data, named here, so every release, unpacked anywhere, finds the
 #   same one; and made outside compose, so that no compose command removes it: `docker compose down -v`
@@ -27,7 +28,10 @@
 #   it, and nervus with it.
 # - Backups go into the folder backups, beside this file, out of the volume (question 4).
 # - nervus' two ports are opened on the address chosen at setup alone (question 3), never on every
-#   address of the machine, where Docker's rules would come before the machine's own firewall.
+#   address of the machine, where Docker's rules would come before the machine's own firewall. They are
+#   8000, for clients and machines, and 8443, for the web UI, unless setup found one taken and another was
+#   chosen (ADR-0035): nervus listens on the same ports inside its container, as its drop-in names them.
+#   To move them: docker compose run --rm setup --ports.
 # - It never has Docker's socket. It runs as its own account, with the image's files read-only, every
 #   Linux capability dropped, and no way to gain privileges; only its storage, its backups and /tmp are
 #   writable.
@@ -62,12 +66,12 @@ services:
     restart: unless-stopped
     stop_grace_period: 20s
     ports:
-      - target: 8000
-        published: "8000"
+      - target: ${NERVUS_CLIENT_PORT:-8000}
+        published: "${NERVUS_CLIENT_PORT:-8000}"
         host_ip: ${NERVUS_ADDRESS:-127.0.0.1}
         protocol: tcp
-      - target: 8443
-        published: "8443"
+      - target: ${NERVUS_UI_PORT:-8443}
+        published: "${NERVUS_UI_PORT:-8443}"
         host_ip: ${NERVUS_ADDRESS:-127.0.0.1}
         protocol: tcp
     volumes:

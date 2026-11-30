@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""port-free -- whether a port nervus would listen on is free on this machine, before anything is
+made (ADR-0035).
+
+Run by install.sh with the machine's own Python, before its plan, and by the container image's setup,
+so it needs nothing beyond Python's standard library:
+
+    python3 -I tools/port-free [--connect <host>] [--skip <port>]... <address> <port>
+
+It asks as the program that will open the port does: it opens the port on that address itself, as
+nervus does (install.sh, on 0.0.0.0) and as Docker does (setup, on the one address it opens nervus'
+ports on), and closes it at once. Another program listening there makes that fail, which is what
+would stop nervus.
+
+- `--connect <host>` asks another way, for Docker Desktop: there setup runs in Docker Desktop's own
+  virtual machine, where opening a port says nothing of the computer's, and Docker Desktop opens
+  nervus' ports on the computer itself. A program listening on the computer answers at
+  `host.docker.internal`, Docker Desktop's name for it, so the port is taken where a connection
+  there is answered, and free where it is refused.
+- `--skip <port>`, given once or more: ports not to offer in its place, such as nervus' other port.
+
+It says one line, and its exit says the same:
+
+    free             exit 0
+    taken <next>     exit 1, <next> the first free port after it, up to 65535, not one skipped;
+                     `taken` alone if none is found: the search stops at the first port it cannot
+                     tell, a thousand ports on, or after ten seconds, whichever comes first, so a
+                     port it found taken is always said taken, at once
+    unknown <why>    exit 3: it could not tell, such as an address this machine does not have, or
+                     anything it did not foresee
+
+Exit 2: it could not run (its arguments).
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import ipaddress
+import socket
+import sys
+import time
+
+# How long a connection is given to be answered or refused, for --connect.
+TIMEOUT = 2
+# How far past a taken port another is looked for, and for how long at most: where connections are dropped
+# rather than refused, each try waits TIMEOUT (found by the review, 2026-11-29).
+SEARCH = 1000
+SEARCH_SECONDS = 10
+LOWEST, HIGHEST = 1024, 65535
+
+
+class Unknown(Exception):
+    """It could not tell; the message says why."""
+
+
+def taken_by_opening(address: str, port: int) -> bool:
+    """Whether another program holds `port` on `address`: opened as a program that listens there opens
+    it, with SO_REUSEADDR, as nervus' server and Docker both do, so that a connection lately closed,
+    which neither waits for, is not taken for a program listening."""
+    family = socket.AF_INET6 if ipaddress.ip_address(address).version == 6 else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((address, port))
+            probe.listen(1)
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                return True
+            if exc.errno == errno.EADDRNOTAVAIL:
+                raise Unknown(f"{address} is not one of this machine's addresses") from None
+            raise Unknown(f"port {port} could not be opened on {address}: {exc.strerror or exc}") from None
+    return False
+
+
+def taken_by_connecting(host: str, port: int) -> bool:
+    """Whether a program answers at `host` on `port`: taken if it does, free if refused."""
+    try:
+        with socket.create_connection((host, port), timeout=TIMEOUT):
+            return True
+    except ConnectionRefusedError:
+        return False
+    except socket.gaierror as exc:
+        raise Unknown(f"{host} is not a name known here ({exc.strerror or exc})") from None
+    except OSError as exc:
+        raise Unknown(f"{host} did not answer or refuse on port {port}: {exc.strerror or exc}") from None
+
+
+def state(address: str, port: int, connect: str | None) -> bool:
+    return taken_by_connecting(connect, port) if connect else taken_by_opening(address, port)
+
+
+def next_free(address: str, port: int, connect: str | None, skip: set[int]) -> int | None:
+    """The first port after `port` that is free and not skipped, within SEARCH of it and SEARCH_SECONDS; None
+    once it cannot tell of one, or either runs out."""
+    deadline = time.monotonic() + SEARCH_SECONDS
+    for candidate in range(port + 1, min(HIGHEST, port + SEARCH) + 1):
+        if candidate in skip:
+            continue
+        if time.monotonic() >= deadline:
+            return None
+        try:
+            if not state(address, candidate, connect):
+                return candidate
+        except Unknown:
+            return None
+    return None
+
+
+def port_number(text: str) -> int:
+    if not text.isdigit() or not LOWEST <= int(text) <= HIGHEST:
+        raise argparse.ArgumentTypeError(f"{text} is not a port from {LOWEST} to {HIGHEST}")
+    return int(text)
+
+
+def address_of(text: str) -> str:
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text} is not an IP address") from None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="port-free", description=__doc__.splitlines()[0])
+    parser.add_argument("address", type=address_of, help="the address the port will be opened on")
+    parser.add_argument("port", type=port_number)
+    parser.add_argument("--connect", metavar="HOST", help="ask by connecting to HOST, for Docker Desktop")
+    parser.add_argument("--skip", type=port_number, action="append", default=[], metavar="PORT",
+                        help="a port not to offer in its place; given once or more")
+    args = parser.parse_args(argv)
+    try:
+        if not state(args.address, args.port, args.connect):
+            print("free")
+            return 0
+    except Unknown as exc:
+        print(f"unknown {exc}")
+        return 3
+    except Exception as exc:  # noqa: BLE001 -- never Python's own exit 1, which says "taken"
+        print(f"unknown port-free failed: {exc!r}")
+        return 3
+    try:
+        offered = next_free(args.address, args.port, args.connect, set(args.skip) | {args.port})
+    except Exception:  # noqa: BLE001 -- the port is taken whatever went wrong looking past it
+        offered = None
+    print("taken" + (f" {offered}" if offered else ""))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

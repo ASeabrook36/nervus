@@ -479,7 +479,8 @@ def page(url: str, digest: str, number: str, changes: list[str], image: str = "<
 
 On the machine nervus will run on, Linux with systemd, paste this line. It downloads this
 release, checks it is the file this page names, unpacks it into a folder of its own,
-`{top}`, and runs the installer from there, which shows its plan and waits for `yes`:
+`{top}`, and runs the installer from there, which asks for another port where one of nervus' two is
+taken, shows its plan and waits for `yes`:
 
 {block(fetch + "sudo ./install.sh")}
 
@@ -508,8 +509,8 @@ nervus also runs as a container image, `{image}:{number}`, made by GitHub at thi
 64-bit ARM (`docs/install.md`, The container image). On a separate Linux computer with Docker, from your home
 folder, paste this line. It stops unless Docker is 28 or later; then it makes the folder `nervus`, downloads
 this release and checks it as the install line does, takes its `compose.yaml` alone out of it, makes nervus'
-storage, and runs nervus' setup, which asks which address your clients use, shows its plan and waits for `yes`;
-then it starts nervus:
+storage, and runs nervus' setup, which asks which address your clients use, asks for another port where one of
+nervus' two is taken, shows its plan and waits for `yes`; then it starts nervus:
 
 {block(on_linux)}
 

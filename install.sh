@@ -7,6 +7,9 @@
 #   sudo ./install.sh --proxmox --address <nervus' address> [--yes]
 #   sudo ./install.sh --upgrade [--yes]
 #   sudo ./install.sh --back [--yes]
+#   sudo ./install.sh --ports [--client-port <port>] [--ui-port <port>] [--yes]
+#
+# An install and a restore take --client-port <port> and --ui-port <port> too.
 #
 # Run as root, from this repository's top folder, on nervus' own machine: Linux
 # with systemd. It installs exactly the committed tree it sits in, and does what
@@ -25,9 +28,12 @@
 # secrets, the transfer folder, the inventory and its log (question 12).
 #
 # --restore <backup> installs the same way, but makes no keys: it puts back the
-# backup's, with its database and audit log (`nervus-ctl restore`, which asks
-# for the recovery key), and nervus starts in lockdown. Install at the same
-# name the backup's nervus had: its clients trust that name.
+# backup's, with its database and audit log (`nervus-ctl restore`), and nervus
+# starts in lockdown. Install at the same name the backup's nervus had: its
+# clients trust that name. It asks for the recovery key once, before its plan,
+# opens the backup with it (tools/backup-ports, given age first where the
+# machine has none) to read the ports the backup's nervus was on, and hands it
+# on to the restore through a pipe.
 #
 # It leaves to you: tokens, issued in nervus' web UI; the machines nervus
 # reaches (docs/install.md step 3, by hand until enrollment exists); and,
@@ -43,6 +49,23 @@
 # or a name of your own. A restore asks for one, the name or address its sign-in
 # links use, since its certificate is the backup's. With --yes no one is there to
 # answer, so it needs --address.
+#
+# nervus' two ports are 8000, for clients and machines, and 8443, for its web
+# UI (ADR-0035). Before its plan, an install or a restore checks that each is
+# free on this machine (tools/port-free), and asks nothing where both are.
+# Where one is taken, it says so and offers the first free port after it, Enter
+# taking it. --client-port and --ui-port give them instead: a port given that is
+# taken stops it, naming it, as does one taken with --yes and none given, since
+# no one is there to answer. The two differ, each from 1024 to 65535. A restore
+# starts from the backup's nervus' ports, which its clients use, and checks and
+# asks the same way. Ports chosen go into the drop-in, and every line and link
+# nervus gives names them; --upgrade and --back keep them.
+#
+# --ports moves an installed nervus to other ports, checking they are free:
+# those given, or asked for, Enter keeping each. Its certificate does not
+# change, since it names addresses and names, not ports. It restarts nervus and
+# checks that it answers there, putting the ports before back if it does not,
+# and says what each client must change.
 #
 # --upgrade, run from a newer tree (a clone brought up to date with git pull,
 # or a newer archive unpacked in a folder of its own), upgrades the nervus this
@@ -92,7 +115,7 @@ die() { complain "$*${STAYS:+ ($STAYS)}"; exit 1; }
 
 # --- arguments --------------------------------------------------------------------
 
-ADDRESS= YES= PROXMOX= RESTORE= UPGRADE= BACK= ASK=
+ADDRESS= YES= PROXMOX= RESTORE= UPGRADE= BACK= ASK= PORTS= GIVEN_CLIENT= GIVEN_UI=
 NAMES=() MORE_ADDRESSES=()
 while [ $# -gt 0 ]; do
   case $1 in
@@ -103,25 +126,57 @@ while [ $# -gt 0 ]; do
     --restore) RESTORE=${2:-}; shift 2 ;;
     --upgrade) UPGRADE=1; shift ;;
     --back) BACK=1; shift ;;
-    -h|--help) sed -n '2,69p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --ports) PORTS=1; shift ;;
+    --client-port) GIVEN_CLIENT=${2:-}; shift 2 ;;
+    --ui-port) GIVEN_UI=${2:-}; shift 2 ;;
+    -h|--help) sed -n '2,92p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
 [ -z "$RESTORE" ] || [ -z "$PROXMOX" ] || die "--restore and --proxmox are separate steps: restore first, then --proxmox"
+if [ -n "$PORTS" ]; then
+  # The installation keeps all else: its address and names, in its certificate and its drop-in.
+  [ -z "$ADDRESS$RESTORE$PROXMOX$UPGRADE$BACK" ] && [ ${#NAMES[@]} -eq 0 ] \
+    || die "--ports takes only --client-port, --ui-port and --yes: the installation keeps all else"
+fi
 if [ -n "$UPGRADE" ]; then
-  # The installation keeps its address and names, in its certificate and its drop-in.
-  [ -z "$ADDRESS$RESTORE$PROXMOX" ] && [ ${#NAMES[@]} -eq 0 ] \
-    || die "--upgrade takes no --address, --name, --restore or --proxmox: the installation keeps its own"
+  # The installation keeps its address and names, in its certificate and its drop-in, and its ports.
+  [ -z "$ADDRESS$RESTORE$PROXMOX$GIVEN_CLIENT$GIVEN_UI" ] && [ ${#NAMES[@]} -eq 0 ] \
+    || die "--upgrade takes no --address, --name, --restore, --proxmox, --client-port or --ui-port: the installation keeps its own"
 fi
 if [ -n "$BACK" ]; then
-  [ -z "$ADDRESS$RESTORE$PROXMOX$UPGRADE" ] && [ ${#NAMES[@]} -eq 0 ] \
-    || die "--back takes no --address, --name, --restore, --proxmox or --upgrade: the installation keeps its own"
+  [ -z "$ADDRESS$RESTORE$PROXMOX$UPGRADE$GIVEN_CLIENT$GIVEN_UI" ] && [ ${#NAMES[@]} -eq 0 ] \
+    || die "--back takes no --address, --name, --restore, --proxmox, --upgrade, --client-port or --ui-port: the installation keeps its own"
+fi
+[ -z "$PROXMOX" ] || [ -z "$GIVEN_CLIENT$GIVEN_UI" ] \
+  || die "--proxmox takes no --client-port or --ui-port: it keeps the installation's ports; to move them, --ports"
+# is_port <text>: whether it may be one of nervus' ports: one a program not run as root may open, as nervus
+# is never run as root (ADR-0035, "Settled already").
+is_port() {
+  [[ $1 =~ ^[1-9][0-9]{3,4}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
+}
+[ -z "$GIVEN_CLIENT" ] || is_port "$GIVEN_CLIENT" \
+  || die "--client-port $GIVEN_CLIENT is not a port from 1024 to 65535: each of nervus' two ports is one a program not run as root may open"
+[ -z "$GIVEN_UI" ] || is_port "$GIVEN_UI" \
+  || die "--ui-port $GIVEN_UI is not a port from 1024 to 65535: each of nervus' two ports is one a program not run as root may open"
+[ -z "$GIVEN_CLIENT" ] || [ "$GIVEN_CLIENT" != "$GIVEN_UI" ] \
+  || die "--client-port and --ui-port are both $GIVEN_CLIENT: nervus' two ports differ"
+# OWN_CLIENT and OWN_UI: nervus' ports unless the installation chose others, its unit's, as this tree has it.
+# The drop-in names a port only where it is not the unit's, so that with both free it is as before.
+OWN_CLIENT=$(sed -n 's/^.*--bind-port \([0-9][0-9]*\).*$/\1/p' "$TREE/deploy/nervus.service" 2>/dev/null | tail -n 1 || true)
+OWN_UI=$(sed -n 's/^.*--ui-port \([0-9][0-9]*\).*$/\1/p' "$TREE/deploy/nervus.service" 2>/dev/null | tail -n 1 || true)
+# A restore's start from the backup's ports, which are read only before its plan; choose_ports checks it then.
+if [ -z "$UPGRADE$BACK$PORTS$PROXMOX$RESTORE" ]; then
+  [ "$GIVEN_CLIENT" != "$OWN_UI" ] || [ -n "$GIVEN_UI" ] \
+    || die "--client-port $GIVEN_CLIENT is the web UI's port, $OWN_UI: the two differ, so give --ui-port too"
+  [ "$GIVEN_UI" != "$OWN_CLIENT" ] || [ -n "$GIVEN_CLIENT" ] \
+    || die "--ui-port $GIVEN_UI is the port for clients and machines, $OWN_CLIENT: the two differ, so give --client-port too"
 fi
 if [ -n "$RESTORE" ]; then
   [ -f "$RESTORE" ] || die "--restore $RESTORE: no such file"
   RESTORE="$(cd "$(dirname "$RESTORE")" && pwd)/$(basename "$RESTORE")"
 fi
-if [ -z "$UPGRADE$BACK" ] && [ -z "$ADDRESS" ]; then
+if [ -z "$UPGRADE$BACK$PORTS" ] && [ -z "$ADDRESS" ]; then
   # --proxmox changes an installed nervus, and is told its address as before.
   [ -z "$PROXMOX" ] || die "give --address, the address your clients and VMs reach nervus at (see --help)"
   # An install or a restore asks, before its plan (ADR-0032 question 3a). With --yes no one is there
@@ -355,6 +410,152 @@ confirm() {
   [ "$answer" = yes ] || die "nothing changed"
 }
 
+# --- nervus' two ports (ADR-0035) ----------------------------------------------------
+
+# port_state <port> <other>: PORT_STATE, free, taken or unknown, for that port on this machine, where nervus
+# listens on every address (tools/port-free, on 0.0.0.0, as nervus opens it); where taken, NEXT_PORT, the
+# first free port after it that is not <other>; where unknown, PORT_WHY.
+port_state() {
+  local said status=0
+  NEXT_PORT= PORT_WHY=
+  said=$(python3 -I "$TREE/tools/port-free" --skip "$2" 0.0.0.0 "$1" 2>&1) || status=$?
+  case $status in
+    0) PORT_STATE=free ;;
+    1) PORT_STATE=taken; NEXT_PORT=${said#taken}; NEXT_PORT=${NEXT_PORT# } ;;
+    *) PORT_STATE=unknown; PORT_WHY=${said#unknown }; PORT_WHY=${PORT_WHY:-exit $status} ;;
+  esac
+}
+
+# cannot_check <port>: that port_state could not tell, said, with the way out should nervus find it taken.
+cannot_check() {
+  say "  note  install.sh could not check that port $1 is free ($PORT_WHY). If nervus finds it taken, move"
+  say "        it to another: sudo ./install.sh --ports"
+}
+
+# for_words <client|ui>: what that port is for, in WORDS, and the option that gives it, in OPTION.
+for_words() {
+  if [ "$1" = client ]; then WORDS="for clients and machines" OPTION=--client-port; else WORDS="for the web UI" OPTION=--ui-port; fi
+}
+
+# ask_port <client|ui> <Enter's port> <the other port> <takes|keeps> [<a port nervus holds now>]...: CHOSEN,
+# asked for until one will do: a port, not nervus' other, and free, unless nervus holds it now (on --ports).
+# Enter alone takes the first free port after a taken one, or, on --ports, keeps nervus' own. At the end of
+# input, nothing changed.
+ask_port() {
+  local which=$1 enter=$2 other=$3 how=$4 line held other_words too=" too"
+  shift 4
+  for_words "$( [ "$which" = client ] && echo ui || echo client )"; other_words=$WORDS
+  for_words "$which"
+  [ "$how" = takes ] || too=
+  # As ask_address does: a key pressed while the release downloaded would answer unseen.
+  if [ -t 0 ]; then python3 -I -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)' 2>/dev/null || true; fi
+  while :; do
+    printf 'Port %s' "$WORDS"
+    if [ -n "$enter" ]; then printf ' (Enter alone %s %s): ' "$how" "$enter"; else printf ': '; fi
+    read -r line || { say ""; die "no answer to which port nervus uses $WORDS; nothing changed"; }
+    [ -n "$line" ] || line=$enter
+    if ! is_port "$line"; then say "  ${line:-nothing} is not a port from 1024 to 65535. Try again."; continue; fi
+    if [ "$line" = "$other" ]; then say "  $line is nervus' port $other_words: the two differ. Try again."; continue; fi
+    for held in "$@"; do
+      if [ "$line" = "$held" ]; then CHOSEN=$line; return 0; fi
+    done
+    port_state "$line" "$other"
+    if [ "$PORT_STATE" = taken ]; then
+      say "  $line is taken$too on this machine${NEXT_PORT:+; $NEXT_PORT is free}. Try again."
+      continue
+    fi
+    [ "$PORT_STATE" = free ] || cannot_check "$line"
+    CHOSEN=$line
+    return 0
+  done
+}
+
+# choose_port <client|ui> <the port given, or nothing> <nervus' own> <the other port>: CHOSEN, the port given,
+# or else nervus' own, checked free; where that is taken, another asked for (question 2 a), before anything is
+# made. A port given and taken stops the install, naming it, and so does one taken with --yes.
+choose_port() {
+  local port=${2:-$3}
+  for_words "$1"
+  port_state "$port" "$4"
+  CHOSEN=$port
+  case $PORT_STATE in
+    free) return 0 ;;
+    unknown) cannot_check "$port"; return 0 ;;
+  esac
+  [ -z "$2" ] || die "$OPTION $port: port $port is taken on this machine: another program listens on it. Give another, or stop that program; nothing changed"
+  [ -z "$YES" ] || die "port $port, nervus' port $WORDS, is taken on this machine: another program listens on it. Give another with $OPTION${NEXT_PORT:+, such as $NEXT_PORT, the first free one after it}: with --yes no one is there to answer; nothing changed"
+  say ""
+  say "Port $port, nervus' port $WORDS, is taken on this machine: another program listens on it."
+  say "nervus can use another: every line and link it gives then names it."
+  ask_port "$1" "$NEXT_PORT" "$4" takes
+}
+
+# choose_ports: CLIENT_AT and UI_AT, nervus' two ports for this install, each the one given or else the one it
+# starts from: START_CLIENT and START_UI, nervus' own, or at a restore the backup's nervus' (backup_ports).
+choose_ports() {
+  [ "$GIVEN_CLIENT" != "$START_UI" ] || [ -n "$GIVEN_UI" ] \
+    || die "--client-port $GIVEN_CLIENT is the web UI's port, $START_UI: the two differ, so give --ui-port too"
+  [ "$GIVEN_UI" != "$START_CLIENT" ] || [ -n "$GIVEN_CLIENT" ] \
+    || die "--ui-port $GIVEN_UI is the port for clients and machines, $START_CLIENT: the two differ, so give --client-port too"
+  choose_port client "$GIVEN_CLIENT" "$START_CLIENT" "${GIVEN_UI:-$START_UI}"
+  CLIENT_AT=$CHOSEN
+  choose_port ui "$GIVEN_UI" "$START_UI" "$CLIENT_AT"
+  UI_AT=$CHOSEN
+}
+
+# read_recovery_identity: RECOVERY_IDENTITY, the recovery key's private half, for a restore, asked for once,
+# before the plan, as nervus-ctl asks for it (ctl.read_secret), by the machine's own Python: from the terminal
+# whenever there is one, not shown, even with something piped in, by getpass, which throws away whatever else
+# was typed or pasted there as it puts the terminal back, so that nothing of it is left for the next program,
+# the person's own shell, to read, show, run and keep (found by the second review: bash's `read -s` kept it);
+# else from standard input, one line, or all of it where it ends without one, read a byte at a time so the
+# answers after it stay for this run. It reaches this run through a pipe, and is held by it alone, never
+# written to a file or given as an argument, and handed on through a pipe: to tools/backup-ports, and to
+# nervus-ctl restore (--identity-fd), so that it is not asked for again (ADR-0035, As built item 10).
+read_recovery_identity() {
+  RECOVERY_IDENTITY=$(python3 -I -c '
+import getpass, os, sys
+prompt = sys.argv[1]
+try:
+    os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+except OSError:
+    print(prompt, end="", file=sys.stderr, flush=True)
+    line = b""
+    while not line.endswith(b"\n"):
+        byte = os.read(0, 1)
+        if not byte:
+            break
+        line += byte
+    print(file=sys.stderr, flush=True)
+    key = line.decode(errors="replace").removesuffix("\n")
+else:
+    try:
+        key = getpass.getpass(prompt)
+    except (EOFError, KeyboardInterrupt):
+        key = ""
+if not key:
+    sys.exit(1)
+print(key)
+' "The recovery key's private half (AGE-SECRET-KEY-1…), pasted; it is not shown or saved: ") || RECOVERY_IDENTITY=
+  [ -n "$RECOVERY_IDENTITY" ] || die "no recovery key was given, so the backup cannot be opened; nothing changed"
+}
+
+# backup_ports: START_CLIENT and START_UI, the ports the backup's nervus was on, which its clients use, read from
+# the backup's drop-in (tools/backup-ports, the backup opened with the recovery key, nothing written); a backup
+# from before ADR-0035 names none of its own, so nervus' own, 8000 and 8443.
+backup_ports() {
+  local said status=0
+  say ""
+  say "install.sh opens the backup now, to read the ports its nervus was on, which its clients use. It asks"
+  say "for the recovery key once, for this and the restore."
+  read_recovery_identity
+  said=$(python3 -I "$TREE/tools/backup-ports" --identity-fd 3 "$RESTORE" 3< <(printf '%s\n' "$RECOVERY_IDENTITY") 2>&1) \
+    || status=$?
+  [ "$status" = 0 ] || die "${said#backup-ports: }; nothing changed"
+  read -r START_CLIENT START_UI <<<"$said"
+  is_port "$START_CLIENT" && is_port "$START_UI" || die "tools/backup-ports said $said, not two ports; nothing changed"
+}
+
 wait_active() {
   local i
   for i in $(seq 1 15); do
@@ -510,12 +711,15 @@ find_installed() {
   fi
 }
 
-# dropin_for <unit file>: the installer's drop-in for that unit, on standard output: its command
-# line, then the installation's own flags, which are whatever follows the installed unit's command
-# line in the drop-in now (ADR-0029 question 5a). A drop-in that is not as the installer writes it
-# fails, saying where it differs.
+# dropin_for <unit file> [<client port> <web UI port> <client port now> <web UI port now> <the unit's
+# client port> <the unit's web UI port>]: the installer's drop-in for that unit, on standard output: its
+# command line, then the installation's own flags, which are whatever follows the installed unit's
+# command line in the drop-in now (ADR-0029 question 5a). A drop-in that is not as the installer writes
+# it fails, saying where it differs. Given ports (--ports, ADR-0035), the drop-in moves nervus to them:
+# --bind-port and --ui-port first, each only where it is not the unit's own, and the sign-in links' and
+# VMs' addresses at the new port where they named the one before.
 dropin_for() {
-  python3 -I - "$DROPIN" "$UNIT" "$1" "$MARKER" <<'PY'
+  python3 -I - "$DROPIN" "$UNIT" "$1" "$MARKER" "${@:2}" <<'PY'
 import re, sys
 dropin, old_unit, new_unit, marker = sys.argv[1:5]
 
@@ -543,6 +747,26 @@ if not flags or flags[-1].endswith("\\") or not all(re.fullmatch(r"    --[a-z][a
         or not re.fullmatch(r"    --[a-z][a-z-]* \S+", flags[-1]):
     sys.exit(f"after the old unit's command line, its lines are not the installation's own flags as install.sh "
              f"writes them, one '    --flag value' to a line: {flags!r}")
+if len(sys.argv) == 11:
+    client, ui, client_now, ui_now, own_client, own_ui = sys.argv[5:11]
+
+    def moved(url, before, after):
+        """The address with its port moved, where it named the one before; else as it was."""
+        scheme, sep, rest = url.partition("://")
+        netloc, slash, path = rest.partition("/")
+        host, colon, port = netloc.rpartition(":")
+        if not sep or not host or port != before:
+            return url
+        return f"{scheme}://{host}:{after}{slash}{path}"
+
+    pairs = [line.strip().removesuffix(" \\").split(" ", 1) for line in flags]
+    kept = [(flag, moved(value, ui_now, ui) if flag == "--ui-url" else
+             moved(value, client_now, client) if flag == "--upload-pull-url" else value)
+            for flag, value in pairs if flag not in ("--bind-port", "--ui-port")]
+    pairs = ([("--bind-port", client)] if client != own_client else []) \
+        + ([("--ui-port", ui)] if ui != own_ui else []) + kept
+    flags = [f"    {flag} {value} \\" for flag, value in pairs]
+    flags[-1] = flags[-1].removesuffix(" \\")
 print("\n".join(head + command_line(new_unit) + flags))
 PY
 }
@@ -723,12 +947,14 @@ import sys, yaml
 hosts = (yaml.safe_load(open(sys.argv[1])) or {}).get("hosts") or []
 sys.exit(0 if any(isinstance(h, dict) and h.get("hypervisor") == "proxmox" for h in hosts) else 1)
 PY
+  # VMs fetch an upload from nervus' port for clients and machines, the one the installation is on (ADR-0035).
+  ports_of "$(cat "$DROPIN")" || die "$DROPIN gives no --bind-port or no --ui-port, so the port VMs fetch uploads from is not known; nothing changed"
   say "install.sh will add to $DROPIN:"
   say "    --proxmox /opt/nervus/secrets/proxmox.yaml"
-  say "    --upload-pull-url https://$URL_HOST:8000/upload-pull"
+  say "    --upload-pull-url https://$URL_HOST:$MCP_PORT/upload-pull"
   say "and restart nervus."
   confirm
-  "$VENV/bin/python" - "$DROPIN" "https://$URL_HOST:8000/upload-pull" <<'PY'
+  "$VENV/bin/python" - "$DROPIN" "https://$URL_HOST:$MCP_PORT/upload-pull" <<'PY'
 import sys
 path, pull = sys.argv[1], sys.argv[2]
 text = open(path).read().rstrip("\n")
@@ -742,6 +968,111 @@ PY
     die "nervus started but has no Proxmox host; see its journal"
   fi
   ok "nervus restarted with its Proxmox settings"
+  exit 0
+fi
+
+# --- --ports: an installed nervus moved to other ports (ADR-0035 question 5) --------
+
+# Like --proxmox, a change to an installed nervus that installs nothing from this tree: it needs this
+# script and its tools alone, and the machine's own python3.
+if [ -n "$PORTS" ]; then
+  say "install.sh: reading this machine; nothing changes until you say yes."
+  [ "$(id -u)" = 0 ] || [ -n "$R" ] || die "run it as root"
+  [ -d "$R/run/systemd/system" ] || die "systemd is not running here; this preview runs nervus under systemd (docs/install.md, Where nervus may run)"
+  grep -qxF "$MARKER" "$DROPIN" 2>/dev/null \
+    || die "nervus was not installed by install.sh here, so its ports are moved by hand: its drop-in's --bind-port, --ui-port and --ui-url (docs/install.md, By hand); nothing changed"
+  command -v python3 >/dev/null 2>&1 || die "there is no python3 here, which install.sh needs to check the ports and write the drop-in; nothing changed"
+  OLD_DROPIN=$(cat "$DROPIN")
+  ports_of "$OLD_DROPIN" || die "$DROPIN gives no --bind-port or no --ui-port; nothing changed"
+  OLD_CLIENT=$MCP_PORT OLD_UI=$UI_PORT
+  # The installed unit's own, which the drop-in leaves unnamed (choose_ports, above).
+  ports_of "$(cat "$UNIT")" || die "$UNIT gives no --bind-port or no --ui-port; nothing changed"
+  UNIT_CLIENT=$MCP_PORT UNIT_UI=$UI_PORT
+  [ -f "$OPT/secrets/tls-root.crt" ] \
+    || die "no $OPT/secrets/tls-root.crt, nervus' root, which nervus is checked against once it moves; nothing changed"
+  NEW_CLIENT=$GIVEN_CLIENT NEW_UI=$GIVEN_UI ASKED=
+  if [ -z "$NEW_CLIENT$NEW_UI" ]; then
+    [ -z "$YES" ] || die "give --client-port, --ui-port or both: without them install.sh asks, and with --yes no one is there to answer; nothing changed"
+    say ""
+    say "nervus is on port $OLD_CLIENT for clients and machines and $OLD_UI for the web UI."
+    say "Type another for either, or Enter alone to keep it."
+    ask_port client "$OLD_CLIENT" "$OLD_UI" keeps "$OLD_CLIENT" "$OLD_UI"
+    NEW_CLIENT=$CHOSEN
+    ask_port ui "$OLD_UI" "$NEW_CLIENT" keeps "$OLD_CLIENT" "$OLD_UI"
+    NEW_UI=$CHOSEN ASKED=1
+  fi
+  NEW_CLIENT=${NEW_CLIENT:-$OLD_CLIENT} NEW_UI=${NEW_UI:-$OLD_UI}
+  [ "$NEW_CLIENT" != "$NEW_UI" ] || die "that would put both of nervus' ports on $NEW_CLIENT: the two differ; nothing changed"
+  [ "$NEW_CLIENT $NEW_UI" != "$OLD_CLIENT $OLD_UI" ] || die "nervus is on ports $OLD_CLIENT and $OLD_UI already; nothing changed"
+  if [ -z "$ASKED" ]; then
+    for which in client ui; do
+      for_words "$which"
+      if [ "$which" = client ]; then port=$NEW_CLIENT other=$NEW_UI; else port=$NEW_UI other=$NEW_CLIENT; fi
+      # One nervus holds now, which it gives up as it moves, is not asked about.
+      [ "$port" != "$OLD_CLIENT" ] && [ "$port" != "$OLD_UI" ] || continue
+      port_state "$port" "$other"
+      case $PORT_STATE in
+        taken) die "$OPTION $port: port $port is taken on this machine: another program listens on it. Give another, or stop that program; nothing changed" ;;
+        unknown) cannot_check "$port" ;;
+      esac
+    done
+  fi
+  NEW_DROPIN=$(dropin_for "$UNIT" "$NEW_CLIENT" "$NEW_UI" "$OLD_CLIENT" "$OLD_UI" "$UNIT_CLIENT" "$UNIT_UI") \
+    || die "$DROPIN is not as install.sh writes it, so its ports cannot be moved: put it right; nothing changed"
+  UI_URL=$(sed -n 's/^ *--ui-url \([^ ]*\).*$/\1/p' <<<"$NEW_DROPIN" | tail -n 1)
+  # The name or address sign-in links use, which clients most likely reach nervus by too.
+  HOST_NOW=${UI_URL#*://}; HOST_NOW=${HOST_NOW%%/*}
+  # Its port left off, if it gives one: an IPv6 address in brackets that gives none is whole as it is.
+  case $HOST_NOW in *\]) ;; *) HOST_NOW=${HOST_NOW%:*} ;; esac
+  moves() { if [ "$1" = "$2" ]; then printf 'stays on %s' "$1"; else printf 'from %s to %s' "$1" "$2"; fi; }
+  say ""
+  say "It will move nervus' ports, on this machine:"
+  say "  - the port for clients and machines: $(moves "$OLD_CLIENT" "$NEW_CLIENT")"
+  say "  - the port for the web UI: $(moves "$OLD_UI" "$NEW_UI")${UI_URL:+; sign-in links at $UI_URL}"
+  say "  - its drop-in written again with them. Now:"
+  printf '%s\n' "$OLD_DROPIN" | sed 's/^/      /'
+  say "    then:"
+  printf '%s\n' "$NEW_DROPIN" | sed 's/^/      /'
+  say "  - Its certificate does not change: it names addresses and names, not ports, so every client keeps"
+  say "    the root it saved"
+  say "  - nervus restarted on them, which takes a few seconds: each client's session ends and it connects"
+  say "    again, and a call in flight then is cut. Then nervus checked; if it does not answer there, the"
+  say "    ports before put back"
+  say ""
+  confirm
+  # put_dropin <text>: the drop-in replaced in one step, as switch_to writes it.
+  put_dropin() {
+    { cat > "$DROPIN.new" <<<"$1" && chmod 0644 "$DROPIN.new" && mv -f "$DROPIN.new" "$DROPIN"; } && systemctl daemon-reload
+  }
+  put_dropin "$NEW_DROPIN" || die "the drop-in could not be written, as it says above; nervus runs on, on $OLD_CLIENT and $OLD_UI"
+  ok "the drop-in, with nervus' new ports"
+  STARTED=$(date '+%Y-%m-%d %H:%M:%S')
+  systemctl restart nervus || true
+  ports_of "$NEW_DROPIN"
+  if ! judge_up "$STARTED"; then
+    NOT_UP=$WHY
+    say "nervus is not up on its new ports: $NOT_UP"
+    last_words
+    say "Putting its ports before back."
+    put_dropin "$OLD_DROPIN" || true
+    STARTED=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl restart nervus || true
+    ports_of "$OLD_DROPIN"
+    if judge_up "$STARTED"; then
+      die "nervus did not answer on its new ports ($NOT_UP), so it went back to its ports before, $OLD_CLIENT and $OLD_UI, and runs as before. nervus' journal (journalctl -u nervus) is left for reading"
+    fi
+    die "NERVUS IS DOWN: it did not answer on its new ports ($NOT_UP), nor, put back, on $OLD_CLIENT and $OLD_UI ($WHY). Read its journal: journalctl -u nervus -n 50"
+  fi
+  ok "nervus is up on $NEW_CLIENT and $NEW_UI: active and steady, answering MCP and its web UI as itself"
+  say ""
+  say "nervus is on its new ports: $NEW_CLIENT for clients and machines, $NEW_UI for the web UI."
+  if [ "$NEW_CLIENT" != "$OLD_CLIENT" ]; then
+    say "Each client must change the port in nervus' address, in its own settings, to $NEW_CLIENT"
+    say "(docs/clients.md): https://$HOST_NOW:$NEW_CLIENT/mcp"
+    say "A machine enrolled needs nothing: nothing it keeps names nervus' ports."
+  else
+    say "Clients need nothing: only the web UI moved${UI_URL:+, to $UI_URL}."
+  fi
   exit 0
 fi
 
@@ -1163,6 +1494,36 @@ fi
 # Asked last of all it reads, so that nothing which could still refuse the install is found only
 # after the person has answered.
 [ -z "$ASK" ] || ask_address
+# nervus' two ports, checked free before the plan, and others asked for where one is taken (ADR-0035).
+[ -n "$OWN_CLIENT" ] && [ -n "$OWN_UI" ] || die "this tree's deploy/nervus.service gives no --bind-port or no --ui-port; nothing changed"
+START_CLIENT=$OWN_CLIENT START_UI=$OWN_UI RECOVERY_IDENTITY=
+# A restore starts from the backup's, which its clients use (the operator's word on As built item 10).
+# A restore opens the backup before its plan, to read the ports its nervus was on (ADR-0035): age first, at a
+# yes of its own, as Python is, where the machine lacks it; once every other refusal has had its chance, just
+# before the backup is opened (found by the second review). The plan then no longer lists it.
+if [ -n "$RESTORE" ] && ! command -v age >/dev/null 2>&1; then
+  command -v apt-get >/dev/null 2>&1 \
+    || die "age is not installed, and there is no apt-get to install it with: install.sh needs it to open the backup before its plan. Install it, then run it again"
+  say ""
+  say "This machine has no age, which install.sh needs to open the backup and read the ports its nervus was"
+  say "on before it shows its plan. It will first run:"
+  say "  apt-get update, then apt-get install age"
+  say "Nothing else changes until it has shown its whole plan and you have said yes to that too."
+  confirm
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y age
+  command -v age >/dev/null 2>&1 || die "apt-get installed age, yet there is no age to run here"
+  ok "installed age"
+  STAYS="${STAYS:+$STAYS; }age, installed first, stays installed"
+  KEEP=()
+  for ITEM in ${MISSING[@]+"${MISSING[@]}"}; do [ "$ITEM" = age ] || KEEP+=("$ITEM"); done
+  MISSING=(${KEEP[@]+"${KEEP[@]}"})
+  KEEP=()
+  for ITEM in ${PACKAGES[@]+"${PACKAGES[@]}"}; do [ "$ITEM" = age ] || KEEP+=("$ITEM"); done
+  PACKAGES=(${KEEP[@]+"${KEEP[@]}"})
+fi
+[ -z "$RESTORE" ] || backup_ports
+choose_ports
 
 say ""
 say "It will install nervus $NUMBER from $SOURCE:"
@@ -1173,16 +1534,16 @@ say "  - folders $OPT/secrets (0700), $OPT/transfer and $LOGDIR (0750), owned by
 say "  - an empty inventory ($OPT/hosts.yaml) and token file ($OPT/secrets/tokens.yaml, 0600)"
 if [ -n "$RESTORE" ]; then
   say "  - no new keys: nervus' keys, certificates, database and audit log from the backup"
-  say "      $RESTORE (it asks for the recovery key), and nervus started in lockdown"
+  say "      $RESTORE (opened with the recovery key given above), and nervus started in lockdown"
 else
   say "  - nervus' SSH key, and its TLS authority and certificate for:"
   say "      $(printf '%s, ' ${NAMES[@]+"${NAMES[@]}"} "$ADDRESS" ${MORE_ADDRESSES[@]+"${MORE_ADDRESSES[@]}"})and this machine's own addresses and hostname"
   say "  - a recovery key, which every backup is locked to; its private half is shown once, at the end"
 fi
 say "  - a backup once a day, into $STATE/backups (nervus-backup.timer)"
-say "  - the service, $UNIT, and its drop-in, with sign-in links at https://$UI_HOST:8443"
+say "  - the service, $UNIT, and its drop-in, with sign-in links at https://$UI_HOST:$UI_AT"
 say "  - the off switch, $STATE/switches.yaml, nothing switched off"
-say "  - then start nervus, serving HTTPS on 8000 (clients) and 8443 (web UI)"
+say "  - then start nervus, serving HTTPS on $CLIENT_AT (clients and machines) and $UI_AT (web UI)"
 say ""
 confirm
 STAYS=
@@ -1242,7 +1603,10 @@ install -m 0644 "$REL/deploy/nervus.service" "$UNIT"
   printf '%s\n' "$MARKER"
   printf '[Service]\nExecStart=\n'
   awk '/^ExecStart=/{on=1} on{print; if ($0 !~ /\\$/) exit}' "$UNIT" | sed '$s/$/ \\/'
-  printf '    --ui-url https://%s:8443\n' "$UI_HOST"
+  # Its ports only where they are not the unit's own: with both free, the drop-in is as before (ADR-0035).
+  if [ "$CLIENT_AT" != "$OWN_CLIENT" ]; then printf '    --bind-port %s \\\n' "$CLIENT_AT"; fi
+  if [ "$UI_AT" != "$OWN_UI" ]; then printf '    --ui-port %s \\\n' "$UI_AT"; fi
+  printf '    --ui-url https://%s:%s\n' "$UI_HOST" "$UI_AT"
 } > "$DROPIN"
 chmod 0644 "$DROPIN"
 ok "the service and its drop-in"
@@ -1254,8 +1618,11 @@ systemctl daemon-reload
 if [ -n "$RESTORE" ]; then
   # Checks the backup before it changes anything, keeps what it replaces, and
   # starts nervus in lockdown (ADR-0027 question 5).
-  "$VENV/bin/nervus-ctl" --unit "$UNIT" restore "$RESTORE" ${YES:+--yes} \
-    || die "the restore did not finish; nervus is installed but not started. Its output is above"
+  # Handed the recovery key asked for before the plan, through a pipe, so that it is not asked for again.
+  "$VENV/bin/nervus-ctl" --unit "$UNIT" restore "$RESTORE" ${YES:+--yes} --identity-fd 3 \
+    3< <(printf '%s\n' "$RECOVERY_IDENTITY") \
+    || { RECOVERY_IDENTITY=; die "the restore did not finish; nervus is installed but not started. Its output is above"; }
+  RECOVERY_IDENTITY=
   systemctl enable nervus
   wait_active
   trap - EXIT
@@ -1341,6 +1708,22 @@ if [ -n "$RESTORE" ]; then
   say "  3. Lift lockdown: sudo $VENV/bin/nervus-ctl unlock --all, or on its Clients page."
   say "  4. On its Backups page, make a backup of the restored nervus, and check it with the recovery key:"
   say "       sudo $VENV/bin/nervus-ctl backup --check <its name>"
+  STEP=5
+  for which in client ui; do
+    if [ "$which" = client ]; then now=$CLIENT_AT was=$START_CLIENT given=$GIVEN_CLIENT; else now=$UI_AT was=$START_UI given=$GIVEN_UI; fi
+    [ "$now" != "$was" ] || continue
+    for_words "$which"
+    # Why it is another, truly: given on the command line, or the backup's found taken here.
+    if [ -n "$given" ]; then
+      say "  $STEP. Its port $WORDS is $now, as given, in place of the backup's $was, which its"
+      say "     clients use: change it in each, or move nervus back to it: sudo ./install.sh --ports"
+    else
+      say "  $STEP. Its port $WORDS is $now, in place of the backup's $was, which was taken here."
+      say "     Its clients use the backup's: change it in each, or once that port is free, move nervus"
+      say "     back to it: sudo ./install.sh --ports"
+    fi
+    STEP=$((STEP + 1))
+  done
 else
   say "nervus is installed and running."
   say ""
@@ -1363,7 +1746,7 @@ else
   say "  4. On each computer a client runs on, run the line the Clients page gives you when you issue"
   say "     the client's token, once you have checked that the key it shows above the line is the one"
   say "     printed above. On a computer with a copy of this repository, this saves nervus' root instead:"
-  say "       tools/nervus-trust https://$URL_HOST:8000/mcp --expect '$ROOT_FP'"
+  say "       tools/nervus-trust https://$URL_HOST:$CLIENT_AT/mcp --expect '$ROOT_FP'"
 fi
 say ""
 say "Never give nervus full access to this machine (it refuses): an agent could then read nervus'"

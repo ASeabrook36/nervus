@@ -862,3 +862,9 @@ def test_every_linux_docker_line_asks_docker_s_version_first_and_docker_desktop_
         assert line.startswith(asks), line
     assert not any("docker version" in line for line in mac)
     assert "docker version" not in "".join(line for line in page.splitlines() if "Set-Location" in line)
+
+
+def test_the_page_says_the_installer_and_setup_ask_for_another_port_where_one_is_taken():
+    # ADR-0035: the lines need no change, since both ask; the page says so before the lines are pasted.
+    page = " ".join(_module().page("https://example.test/download", "ab" * 32, "9.8.7", []).split())
+    assert page.count("asks for another port where one of nervus' two is taken") == 2

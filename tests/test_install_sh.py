@@ -47,6 +47,9 @@ REAL = ["bash", "sh", "git", "awk", "sed", "cut", "grep", "cat", "mkdir", "chmod
         "basename", "touch", "readlink", "date", "wc", "find", "xargs", "sort", "gzip", "mktemp", "ln",
         "age", "age-keygen"]
 
+# The recovery key's private half, as a restore is given it once, before its plan (ADR-0035).
+PASTED = "AGE-SECRET-KEY-1STANDIN\n"
+
 STANDINS = {
     "useradd": 'echo "useradd $*" >> "$LOG"; touch "$NERVUS_INSTALL_ROOT/.user-nervus"',
     "userdel": 'echo "userdel $*" >> "$LOG"; rm "$NERVUS_INSTALL_ROOT/.user-nervus"',
@@ -90,7 +93,10 @@ STANDINS = {
         'case " $* " in\n'
         '  *" recovery-key "*) printf "age1%058d\\n" 0 > "$s/recovery.pub"\n'
         '    echo "A new recovery key."; echo; echo "  AGE-SECRET-KEY-1STANDIN";;\n'
-        '  *" restore "*) [ -e "$NERVUS_INSTALL_ROOT/.restore-fails" ] && { echo "nervus-ctl: not the key. Nothing changed"; exit 1; }\n'
+        # restore: the key it was handed on --identity-fd, noted in the ports' log (ADR-0035).
+        '  *" restore "*) fd=; prev=; for a in "$@"; do [ "$prev" = --identity-fd ] && fd=$a; prev=$a; done\n'
+        '    key=; [ -n "$fd" ] && read -r key <&"$fd"; echo "restore was given ${key:-no key}" >> "$LOG-ports"\n'
+        '    [ -e "$NERVUS_INSTALL_ROOT/.restore-fails" ] && { echo "nervus-ctl: not the key. Nothing changed"; exit 1; }\n'
         '    ssh-keygen -q -t ed25519 -N "" -C nervus -f "$s/nervus_ed25519"\n'
         '    ssh-keygen -q -t ed25519 -N "" -C nervus-ca -f "$s/nervus_ca_ed25519"\n'
         f'    (cd "$s/.." && {Path(sys.executable).parent}/nervus tls-init --bind-host 0.0.0.0 --name restored.test >/dev/null)\n'
@@ -182,16 +188,41 @@ class Machine:
                     '  echo "check-up asked on ${@: -2:1} ${@: -1}" >> "$LOG"\n'  # the two ports it was given
                     '  cur=$(readlink "$NERVUS_INSTALL_ROOT/opt/nervus/.venv")\n'
                     '  cur=${cur#releases/}; cur=${cur%/.venv}\n'
-                    '  if [ -e "$NERVUS_INSTALL_ROOT/.down" ] || [ -e "$NERVUS_INSTALL_ROOT/.down-$cur" ]; then '
+                    # .down-on-<port>: nervus does not answer with that port for its clients (ADR-0035).
+                    '  if [ -e "$NERVUS_INSTALL_ROOT/.down" ] || [ -e "$NERVUS_INSTALL_ROOT/.down-$cur" ] '
+                    '|| [ -e "$NERVUS_INSTALL_ROOT/.down-on-${@: -2:1}" ]; then '
                     'echo "check-up: the MCP endpoint did not answer" >&2; exit 1; fi\n'
                     '  echo "nervus answers"; exit 0;; esac\n')
-        _script(self.bin / "python3", too_old + no_venv + make_venv + check_up + f'exec {VENV_BIN}/python "$@"')
+        # tools/port-free (ADR-0035): the ports in .taken-ports are taken, every other free, or, with
+        # .ports-unknown, it cannot tell; each asking logged, with the address and the port, in a log of its
+        # own beside the machine's, which tests read whole.
+        port_free = ('case "$*" in *tools/port-free*) echo "port-free asked on ${@: -2:1} ${@: -1}" >> "$LOG-ports"\n'
+                     '  [ -e "$NERVUS_INSTALL_ROOT/.ports-unknown" ] && { echo "unknown it could not tell"; exit 3; }\n'
+                     '  taken=" $(cat "$NERVUS_INSTALL_ROOT/.taken-ports" 2>/dev/null) "; skip=" "; prev=\n'
+                     '  for a in "$@"; do [ "$prev" = --skip ] && skip="$skip$a "; prev=$a; done\n'
+                     '  p=${@: -1}\n'
+                     '  case $taken in *" $p "*) ;; *) echo free; exit 0;; esac\n'
+                     '  n=$((p + 1)); while case "$taken $skip" in *" $n "*) true;; *) false;; esac; do n=$((n + 1)); done\n'
+                     '  echo "taken $n"; exit 1;; esac\n')
+        # tools/backup-ports (ADR-0035): the ports in .backup-ports, or 8000 and 8443; .backup-key-wrong, another
+        # key. The key it was handed on --identity-fd noted in the ports' log.
+        backup_ports = ('case "$*" in *tools/backup-ports*) fd=; prev=\n'
+                        '  for a in "$@"; do [ "$prev" = --identity-fd ] && fd=$a; prev=$a; done\n'
+                        '  key=; [ -n "$fd" ] && read -r key <&"$fd"; echo "backup-ports was given ${key:-no key}" >> "$LOG-ports"\n'
+                        '  [ -n "$key" ] || { echo "backup-ports: no recovery key came" >&2; exit 1; }\n'
+                        '  [ -e "$NERVUS_INSTALL_ROOT/.backup-key-wrong" ] && { echo "backup-ports: cannot open the backup: '
+                        'the recovery key given is not the one this backup was locked to" >&2; exit 1; }\n'
+                        '  cat "$NERVUS_INSTALL_ROOT/.backup-ports" 2>/dev/null || echo "8000 8443"; exit 0;; esac\n')
+        _script(self.bin / "python3", too_old + no_venv + make_venv + check_up + port_free + backup_ports
+                + f'exec {VENV_BIN}/python "$@"')
 
     def run(self, tree: Path, *args, answer=None, umask=None):
         """install.sh, run from a shell with that umask, which sudo passes on, or as the tests run."""
         start = ["bash", "-c", f'umask {umask}; exec bash "$0" "$@"'] if umask else ["bash"]
+        # In a session of its own, with no terminal: what install.sh would read from one, the recovery key at a
+        # restore, it reads from its standard input, the answers given.
         return subprocess.run([*start, str(tree / "install.sh"), *args], capture_output=True, text=True,
-                              env=self.env(), input=answer, timeout=120)
+                              env=self.env(), input=answer, timeout=120, start_new_session=True)
 
     def env(self):
         return {"PATH": str(self.bin), "HOME": str(self.root), "LOG": str(self.log),
@@ -666,7 +697,7 @@ def test_the_units_and_the_commands_printed_name_the_link_never_a_release(machin
     """Switching releases is pointing the link (ADR-0029 question 3a): a unit, or a command given
     to the person, that named a release's own folder would stay on that release. A restore of a
     backup without a recovery key prints the most commands."""
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 0, done.stdout + done.stderr
     systemd = machine.unit.parent
     for unit in (machine.unit, machine.dropin, systemd / "nervus-backup.service", systemd / "nervus-backup.timer"):
@@ -1128,7 +1159,7 @@ def test_a_name_is_taken_by_the_rule_of_nervus_s_certificate(machine, clone, nam
 
 def test_a_restore_asks_too(machine, clone, backup):
     _network(machine)
-    done = machine.run(clone, "--restore", str(backup), answer="2\nyes\n")
+    done = machine.run(clone, "--restore", str(backup), answer="2\n" + PASTED + "yes\n")
     assert done.returncode == 0, done.stdout + done.stderr
     out = done.stdout
     assert out.index("Which name or address will your clients reach the restored nervus at?") \
@@ -1137,13 +1168,13 @@ def test_a_restore_asks_too(machine, clone, backup):
     assert "backup's, so give the one the backup's nervus had, which its clients trust" in out
     assert "They go into its" not in out and "At least one must be an IP address" not in out
     assert exec_start(machine.unit)[-2:] == ["--ui-url", "https://[2001:db8::5]:8443"]
-    assert f"nervus-ctl --unit {machine.unit} restore {backup}" in machine.logged()
+    assert f"nervus-ctl --unit {machine.unit} restore {backup} --identity-fd 3" in machine.logged()
 
 
 def test_a_restore_takes_the_backup_s_name_alone_and_one_answer_only(machine, clone, backup):
     # docs/install.md: restore at the same name, which clients trust. More than one would be dropped.
     _network(machine)
-    done = machine.run(clone, "--restore", str(backup), answer="1 nervus.test\nnervus.test\nyes\n")
+    done = machine.run(clone, "--restore", str(backup), answer="1 nervus.test\nnervus.test\n" + PASTED + "yes\n")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "  a restore takes one, the name or address the backup's nervus had" in done.stdout
     assert done.stdout.count("Name or address (Enter alone") == 2
@@ -1418,7 +1449,7 @@ def test_a_restore_that_stops_beside_an_earlier_installations_backups_offers_no_
     backup = folder / "nervus-backup-20261101T000000Z.tar.gz.age"
     backup.write_bytes(b"age-encryption.org/v1\n")
     (machine.root / ".restore-fails").touch()
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 1 and "the restore did not finish" in done.stderr
     assert "the install here did not finish" in done.stderr and "what it keeps is left as it is" in done.stderr
     assert "rm -rf" not in done.stderr and backup.exists()
@@ -1429,12 +1460,12 @@ def test_a_restore_that_stops_on_a_new_machine_says_what_to_remove_but_never_the
     backup.parent.mkdir(parents=True)
     backup.write_bytes(b"age-encryption.org/v1\n")
     (machine.root / ".restore-fails").touch()
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 1 and "the restore did not finish" in done.stderr
     _again_from_the_words(machine, done.stderr)
     assert backup.exists() and not machine.opt.exists()
     (machine.root / ".restore-fails").unlink()
-    again = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    again = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert again.returncode == 0, again.stdout + again.stderr
 
 
@@ -1677,12 +1708,12 @@ def backup(tmp_path):
 
 def test_restore_makes_no_keys_and_starts_nervus_only_through_the_restore(machine, clone, backup):
     (machine.root / ".backup-has-key").touch()
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 0, done.stdout + done.stderr
     log = machine.logged()
     assert not [line for line in log if line.startswith("runuser") and ("ssh-keygen" in line or "tls-init" in line)]
     assert "systemctl enable --now nervus" not in log
-    restore = log.index(f"nervus-ctl --unit {machine.unit} restore {backup} --yes")
+    restore = log.index(f"nervus-ctl --unit {machine.unit} restore {backup} --yes --identity-fd 3")
     assert restore < log.index("systemctl start nervus") < log.index("systemctl enable nervus")
     assert log.index("systemctl enable nervus") < log.index("systemctl enable --now nervus-backup.timer")
     assert not [line for line in log if line.endswith("recovery-key")]
@@ -1697,7 +1728,7 @@ def test_a_restore_ends_with_what_is_true_after_one_not_a_fresh_installs_steps(m
     """Procedure 047, finding 3: the tier, the machines, the tokens and the trust came back with the
     backup, so a restore ends with what to check, and that clients need nothing changed."""
     (machine.root / ".backup-has-key").touch()
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 0, done.stdout + done.stderr
     end = done.stdout[done.stdout.index("nervus is restored from"):]
     for fresh in ("choose nervus' tier", "add each machine nervus will reach", "issue a token for each client",
@@ -1717,7 +1748,7 @@ def test_a_restore_ends_with_what_is_true_after_one_not_a_fresh_installs_steps(m
 def test_a_restore_ends_with_the_backup_s_key_as_the_lines_carry_it(machine, clone, backup):
     # The key the backup put back, which every line its web UI gave before still carries.
     (machine.root / ".backup-has-key").touch()
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 0, done.stdout + done.stderr
     end = done.stdout[done.stdout.index("nervus is restored from"):]
     pin = _served_pin(machine)
@@ -1728,14 +1759,14 @@ def test_a_restore_ends_with_the_backup_s_key_as_the_lines_carry_it(machine, clo
 
 
 def test_a_restored_backup_without_a_recovery_key_says_to_make_one(machine, clone, backup):
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 0, done.stderr
     assert "the backup held no recovery key" in done.stdout and "nervus-ctl recovery-key" in done.stdout
 
 
 def test_a_restore_that_fails_leaves_nervus_installed_and_not_started(machine, clone, backup):
     (machine.root / ".restore-fails").touch()
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
     assert done.returncode == 1 and "the restore did not finish" in done.stderr
     log = machine.logged()
     assert not [line for line in log if line.startswith("systemctl enable")]
@@ -1743,9 +1774,9 @@ def test_a_restore_that_fails_leaves_nervus_installed_and_not_started(machine, c
 
 
 def test_without_yes_the_restore_asks_for_itself(machine, clone, backup):
-    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", answer="yes\n")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", answer=PASTED + "yes\n")
     assert done.returncode == 0, done.stderr
-    assert f"nervus-ctl --unit {machine.unit} restore {backup}" in machine.logged()
+    assert f"nervus-ctl --unit {machine.unit} restore {backup} --identity-fd 3" in machine.logged()
 
 
 @pytest.mark.parametrize("args, says", [
@@ -1759,9 +1790,9 @@ def test_a_restore_that_cannot_be_done_changes_nothing(machine, clone, backup, a
 
 
 def test_the_install_docs_restore_command_works_as_written(machine, clone, backup):
-    done = machine.run(clone, *_documented("installer-restore", clone, backup), answer="yes\n")
+    done = machine.run(clone, *_documented("installer-restore", clone, backup), answer=PASTED + "yes\n")
     assert done.returncode == 0, done.stderr
-    assert f"nervus-ctl --unit {machine.unit} restore {backup}" in machine.logged()
+    assert f"nervus-ctl --unit {machine.unit} restore {backup} --identity-fd 3" in machine.logged()
     assert "--ui-url https://nervus.test:8443" in machine.dropin.read_text()
 
 
@@ -1779,6 +1810,7 @@ def upgradable(machine, clone):
     (machine.bin / "sleep").unlink()  # a link to the real one
     _script(machine.bin / "sleep", "true")
     machine.log.write_text("")
+    Path(f"{machine.log}-ports").unlink(missing_ok=True)
     return machine
 
 
@@ -3142,3 +3174,394 @@ def test_the_install_docs_back_command_works_as_written(upgraded):
     done = m.run(tree, *_documented("installer-back", tree), answer="yes\n")
     assert done.returncode == 0, done.stdout + done.stderr
     assert _running(m) == was
+
+
+# --- nervus' two ports, chosen where one is taken (ADR-0035 question 4) -------------------------------------
+
+def _taken(m, *ports: int) -> None:
+    (m.root / ".taken-ports").write_text(" ".join(str(p) for p in ports))
+
+
+def _ports_asked(m) -> list[str]:
+    """The ports tools/port-free was asked about, each with the address, in order."""
+    asked = Path(f"{m.log}-ports")
+    lines = asked.read_text().splitlines() if asked.exists() else []
+    return [line.removeprefix("port-free asked on ") for line in lines if line.startswith("port-free asked on ")]
+
+
+def test_free_ports_ask_nothing_and_the_drop_in_is_as_before(installed, clone):
+    # Verification 7: nervus is on 8000 and 8443, and the drop-in names neither, as before.
+    m, done = installed
+    assert _ports_asked(m) == ["0.0.0.0 8000", "0.0.0.0 8443"]
+    assert "taken" not in done.stdout and "Port for" not in done.stdout
+    # The drop-in exactly as before ADR-0035: the unit's command line, then --ui-url alone.
+    unit = (clone / "deploy" / "nervus.service").read_text().splitlines()
+    command = unit[next(i for i, line in enumerate(unit) if line.startswith("ExecStart=")):]
+    command = command[:next(i for i, line in enumerate(command) if not line.endswith("\\")) + 1]
+    assert m.dropin.read_text() == "\n".join(
+        ["# Written by install.sh (ADR-0023).", "[Service]", "ExecStart=", *command[:-1], command[-1] + " \\",
+         "    --ui-url https://nervus.test:8443"]) + "\n"
+    assert "serving HTTPS on 8000 (clients and machines) and 8443 (web UI)" in done.stdout
+
+
+def test_a_taken_port_is_said_and_the_first_free_one_after_it_offered_enter_taking_it(machine, clone):
+    _taken(machine, 8000)
+    done = machine.run(clone, "--address", "192.0.2.5", "--name", "nervus.test", answer="\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = done.stdout
+    assert out.index("Port 8000, nervus' port for clients and machines, is taken on this machine") \
+        < out.index("Port for clients and machines (Enter alone takes 8001): ") < out.index("It will install")
+    assert exec_start(machine.unit)[-4:] == ["--bind-port", "8001", "--ui-url", "https://nervus.test:8443"]
+    assert "check-up asked on 8001 8443" in machine.logged()
+    assert "serving HTTPS on 8001 (clients and machines) and 8443 (web UI)" in out
+    assert "tools/nervus-trust https://192.0.2.5:8001/mcp" in out
+
+
+def test_a_taken_web_ui_port_moves_the_sign_in_links_with_it(machine, clone):
+    _taken(machine, 8443)
+    done = machine.run(clone, "--address", "192.0.2.5", "--name", "nervus.test", answer="9443\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert exec_start(machine.unit)[-4:] == ["--ui-port", "9443", "--ui-url", "https://nervus.test:9443"]
+    assert "with sign-in links at https://nervus.test:9443" in done.stdout
+
+
+def test_a_port_typed_is_checked_as_the_one_offered_was(machine, clone):
+    _taken(machine, 8000, 8001)
+    done = machine.run(clone, "--address", "192.0.2.5", answer="80\n8443\n8001\n9000\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = done.stdout
+    assert "80 is not a port from 1024 to 65535" in out
+    assert "8443 is nervus' port for the web UI: the two differ" in out
+    assert "8001 is taken too on this machine" in out
+    assert exec_start(machine.unit)[-4:] == ["--bind-port", "9000", "--ui-url", "https://192.0.2.5:8443"]
+
+
+def test_ports_given_are_used_without_a_question(machine, clone):
+    # Verification 3, for the installer.
+    done = machine.run(clone, "--address", "192.0.2.5", "--client-port", "9000", "--ui-port", "9443", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _ports_asked(machine) == ["0.0.0.0 9000", "0.0.0.0 9443"]
+    assert exec_start(machine.unit)[-6:] == ["--bind-port", "9000", "--ui-port", "9443", "--ui-url",
+                                             "https://192.0.2.5:9443"]
+    assert "check-up asked on 9000 9443" in machine.logged()
+
+
+@pytest.mark.parametrize("given, port", [(["--client-port", "9000"], "9000"), (["--ui-port", "9443"], "9443")])
+def test_a_taken_port_given_stops_the_install_before_anything_is_made_naming_it(machine, clone, given, port):
+    _taken(machine, 9000, 9443)
+    done = machine.run(clone, "--address", "192.0.2.5", *given, "--yes")
+    assert done.returncode == 1 and f"{given[0]} {port}: port {port} is taken on this machine" in done.stderr
+    assert "nothing changed" in done.stderr
+    assert machine.changed() == [".taken-ports"]
+
+
+def test_with_yes_a_taken_port_and_none_given_stops_saying_how_to_give_one(machine, clone):
+    _taken(machine, 8443)
+    done = machine.run(clone, "--address", "192.0.2.5", "--yes")
+    assert done.returncode == 1, done.stdout
+    assert ("port 8443, nervus' port for the web UI, is taken on this machine: another program listens on it. Give "
+            "another with --ui-port, such as 8444, the first free one after it: with --yes no one is there to answer"
+            in done.stderr), done.stderr
+    assert machine.changed() == [".taken-ports"]
+
+
+@pytest.mark.parametrize("given, says", [
+    (["--client-port", "80"], "--client-port 80 is not a port from 1024 to 65535"),
+    (["--ui-port", "70000"], "--ui-port 70000 is not a port from 1024 to 65535"),
+    (["--client-port", "9000", "--ui-port", "9000"], "both 9000: nervus' two ports differ"),
+    (["--client-port", "8443"], "--client-port 8443 is the web UI's port, 8443: the two differ, so give --ui-port too"),
+    (["--ui-port", "8000"], "--ui-port 8000 is the port for clients and machines, 8000: the two differ, so give "
+                            "--client-port too"),
+    (["--upgrade", "--client-port", "9000"], "--upgrade takes no"),
+    (["--proxmox", "--ui-port", "9443"], "--proxmox takes no --client-port or --ui-port"),
+])
+def test_the_two_ports_differ_and_are_from_1024_to_65535(machine, clone, given, says):
+    done = machine.run(clone, "--address", "192.0.2.5", *given, "--yes")
+    assert done.returncode == 1 and says in done.stderr, done.stderr
+    assert machine.changed() == []
+
+
+def test_a_port_that_cannot_be_checked_is_said_and_the_install_goes_on(machine, clone):
+    (machine.root / ".ports-unknown").touch()
+    done = machine.run(clone, "--address", "192.0.2.5", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = " ".join(done.stdout.split())
+    assert "install.sh could not check that port 8000 is free (it could not tell)" in out
+    assert "If nervus finds it taken, move it to another: sudo ./install.sh --ports" in out
+
+
+def test_a_restore_checks_the_ports_and_asks_the_same_way(machine, clone, backup):
+    _taken(machine, 8000)
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", answer=PASTED + "\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Port 8000, nervus' port for clients and machines, is taken on this machine" in done.stdout
+    assert exec_start(machine.unit)[-4:] == ["--bind-port", "8001", "--ui-url", "https://192.0.2.5:8443"]
+    assert "Its port for clients and machines is 8001, in place of the backup's 8000" in done.stdout
+
+
+def test_an_upgrade_and_going_back_keep_the_ports_chosen(machine, clone, tmp_path):
+    # Verification 6, for the installer: the ports are the installation's own flags, kept as --ui-url is.
+    done = machine.run(clone, "--address", "192.0.2.5", "--client-port", "9000", "--ui-port", "9443", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    (machine.bin / "sleep").unlink()
+    _script(machine.bin / "sleep", "true")
+    machine.log.write_text("")
+    Path(f"{machine.log}-ports").unlink(missing_ok=True)
+    tree = _newer(clone, tmp_path, "0.2.0", unit="--example-new-option on")
+    done = machine.run(tree, "--upgrade", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert exec_start(machine.unit)[-6:] == ["--bind-port", "9000", "--ui-port", "9443", "--ui-url",
+                                             "https://192.0.2.5:9443"]
+    assert "--example-new-option" in exec_start(machine.unit)
+    assert _asked_on(machine) == ["9000 9443"] and _ports_asked(machine) == []
+    done = machine.run(tree, "--back", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert exec_start(machine.unit)[-6:] == ["--bind-port", "9000", "--ui-port", "9443", "--ui-url",
+                                             "https://192.0.2.5:9443"]
+    assert _asked_on(machine) == ["9000 9443", "9000 9443"]
+
+
+def test_proxmox_gives_vms_the_client_port_chosen(machine, clone):
+    done = machine.run(clone, "--address", "192.0.2.5", "--client-port", "9000", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    (machine.opt / "secrets" / "proxmox.yaml").write_text("url: x\n")
+    (machine.opt / "hosts.yaml").write_text("hosts:\n  - name: hv\n    hypervisor: proxmox\n")
+    done = machine.run(clone, "--proxmox", "--address", "192.0.2.5", "--yes")
+    assert done.returncode == 0, done.stderr
+    assert exec_start(machine.unit)[-2:] == ["--upload-pull-url", "https://192.0.2.5:9000/upload-pull"]
+
+
+# --- install.sh --ports: an installed nervus moved to other ports (ADR-0035 question 5) -----------------------
+
+@pytest.fixture
+def movable(upgradable):
+    return upgradable
+
+
+def test_ports_moves_an_installed_nervus_and_says_what_each_client_must_change(movable, clone):
+    # Verification 5.
+    m = movable
+    cert = (m.opt / "secrets" / "tls.crt").read_bytes()
+    m.dropin.write_text(m.dropin.read_text().rstrip("\n") + PROXMOX_FLAGS)
+    done = m.run(clone, "--ports", "--client-port", "9000", "--ui-port", "9443", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _ports_asked(m) == ["0.0.0.0 9000", "0.0.0.0 9443"]
+    assert exec_start(m.unit)[-10:] == [
+        "--bind-port", "9000", "--ui-port", "9443", "--ui-url", "https://nervus.test:9443",
+        "--proxmox", "/opt/nervus/secrets/proxmox.yaml", "--upload-pull-url", "https://192.0.2.5:9000/upload-pull"]
+    assert "systemctl restart nervus" in m.logged() and _asked_on(m) == ["9000 9443"]
+    assert (m.opt / "secrets" / "tls.crt").read_bytes() == cert
+    out = done.stdout
+    assert "Each client must change the port in nervus' address" in out and "https://nervus.test:9000/mcp" in out
+    assert "Its certificate does not change" in out
+
+
+def test_ports_back_to_nervus_own_leaves_the_drop_in_as_an_install_writes_it(movable, clone):
+    m = movable
+    before = m.dropin.read_text()
+    assert m.run(clone, "--ports", "--client-port", "9000", "--ui-port", "9443", "--yes").returncode == 0
+    done = m.run(clone, "--ports", "--client-port", "8000", "--ui-port", "8443", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert m.dropin.read_text() == before
+
+
+def test_ports_asks_with_enter_keeping_each(movable, clone):
+    m = movable
+    _taken(m, 9000)
+    done = m.run(clone, "--ports", answer="9000\n9001\n\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = done.stdout
+    assert out.count("Port for clients and machines (Enter alone keeps 8000): ") == 2
+    assert "Port for the web UI (Enter alone keeps 8443): " in out and "9000 is taken on this machine" in out
+    assert exec_start(m.unit)[-4:] == ["--bind-port", "9001", "--ui-url", "https://nervus.test:8443"]
+    assert "Clients need nothing" not in out
+
+
+def test_ports_that_does_not_come_up_goes_back_to_the_ports_before(movable, clone):
+    m = movable
+    before = m.dropin.read_text()
+    (m.root / ".down-on-9000").touch()
+    done = m.run(clone, "--ports", "--client-port", "9000", "--yes")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "went back to its ports before, 8000 and 8443" in done.stderr
+    assert _asked_on(m) == ["9000 8443", "8000 8443"]
+    assert m.dropin.read_text() == before
+
+
+@pytest.mark.parametrize("args, says", [
+    (["--yes"], "no one is there to answer"),
+    (["--client-port", "8000", "--yes"], "nervus is on ports 8000 and 8443 already; nothing changed"),
+    (["--client-port", "9000", "--address", "192.0.2.6", "--yes"], "--ports takes only --client-port, --ui-port and --yes"),
+    (["--client-port", "9000", "--upgrade"], "--ports takes only"),
+])
+def test_ports_is_refused_where_nothing_would_move(movable, clone, args, says):
+    m = movable
+    before = _snapshot(m.root)
+    done = m.run(clone, "--ports", *args)
+    assert done.returncode == 1 and says in done.stderr, done.stderr
+    assert _snapshot(m.root) == before
+
+
+def test_the_install_docs_ports_command_works_as_written(movable, clone):
+    m = movable
+    done = m.run(clone, *_documented("installer-ports", clone), answer="9000\n\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert exec_start(m.unit)[-4:] == ["--bind-port", "9000", "--ui-url", "https://nervus.test:8443"]
+
+
+def test_ports_refuses_a_taken_port_and_a_nervus_not_installed_by_it(movable, clone, machine):
+    m = movable
+    _taken(m, 9000)
+    done = m.run(clone, "--ports", "--client-port", "9000", "--yes")
+    assert done.returncode == 1 and "--client-port 9000: port 9000 is taken on this machine" in done.stderr
+    m.dropin.write_text(m.dropin.read_text().replace("# Written by install.sh (ADR-0023).", "# my own"))
+    done = m.run(clone, "--ports", "--client-port", "9001", "--yes")
+    assert done.returncode == 1 and "not installed by install.sh here" in done.stderr
+
+
+def test_ports_names_an_ipv6_address_that_gives_no_port_whole(movable, clone):
+    # Found by the review: the sign-in links' address read for the clients' line lost its last part.
+    m = movable
+    m.dropin.write_text(m.dropin.read_text().replace("--ui-url https://nervus.test:8443", "--ui-url https://[2001:db8::5]"))
+    done = m.run(clone, "--ports", "--client-port", "9000", "--yes")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "https://[2001:db8::5]:9000/mcp" in done.stdout
+
+
+# --- a restore starts from the backup's ports (the operator's word on As built item 10) ---------------------
+
+def _given(m) -> list[str]:
+    """What tools/backup-ports and the restore were each handed as the recovery key, in order."""
+    asked = Path(f"{m.log}-ports")
+    return [line for line in (asked.read_text().splitlines() if asked.exists() else [])
+            if " was given " in line]
+
+
+def test_a_restore_starts_from_the_ports_the_backup_s_nervus_was_on(machine, clone, backup):
+    (machine.root / ".backup-ports").write_text("9000 9443\n")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _ports_asked(machine) == ["0.0.0.0 9000", "0.0.0.0 9443"]
+    assert exec_start(machine.unit)[-6:] == ["--bind-port", "9000", "--ui-port", "9443", "--ui-url",
+                                             "https://192.0.2.5:9443"]
+    # Asked for once, before the plan, and handed to both on a descriptor.
+    assert _given(machine) == ["backup-ports was given AGE-SECRET-KEY-1STANDIN",
+                               "restore was given AGE-SECRET-KEY-1STANDIN"]
+    assert (done.stdout + done.stderr).count("The recovery key's private half") == 1
+    assert done.stdout.index("install.sh opens the backup now") < done.stdout.index("It will install")
+    assert "sudo ./install.sh --ports" not in done.stdout
+
+
+def test_a_restore_asks_where_a_port_of_the_backup_s_is_taken_and_says_its_clients_use_that_one(machine, clone, backup):
+    (machine.root / ".backup-ports").write_text("9000 8443\n")
+    _taken(machine, 9000)
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", answer=PASTED + "\nyes\n")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Port 9000, nervus' port for clients and machines, is taken on this machine" in done.stdout
+    assert exec_start(machine.unit)[-4:] == ["--bind-port", "9001", "--ui-url", "https://192.0.2.5:8443"]
+    words = " ".join(done.stdout.split())
+    assert "in place of the backup's 9000" in words and "sudo ./install.sh --ports" in words
+
+
+def test_ports_given_at_a_restore_win_over_the_backup_s(machine, clone, backup):
+    (machine.root / ".backup-ports").write_text("9000 9443\n")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--client-port", "9100",
+                       "--ui-port", "8443", "--yes", answer=PASTED)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert exec_start(machine.unit)[-4:] == ["--bind-port", "9100", "--ui-url", "https://192.0.2.5:8443"]
+
+
+def test_a_restore_with_the_wrong_key_stops_before_anything_is_made(machine, clone, backup):
+    (machine.root / ".backup-key-wrong").touch()
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
+    assert done.returncode == 1 and "not the one this backup was locked to; nothing changed" in done.stderr
+    assert machine.changed() == [".backup-key-wrong"]
+
+
+def test_a_restore_with_no_key_given_stops_before_anything_is_made(machine, clone, backup):
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes")
+    assert done.returncode == 1 and "no recovery key was given" in done.stderr
+    assert machine.changed() == []
+
+
+def test_a_restore_without_age_is_given_it_first_to_open_the_backup(machine, clone, backup):
+    for command in ("age", "age-keygen"):
+        (machine.bin / command).unlink()
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
+    assert done.returncode == 0, done.stdout + done.stderr
+    log = machine.logged()
+    assert log[:2] == ["apt-get update", "apt-get install -y age"]
+    assert "to open the backup and read the ports its nervus was on" in " ".join(done.stdout.split())
+
+
+# --- found by the second review of ADR-0035's build ----------------------------------------------------------
+
+def test_nothing_pasted_at_the_recovery_key_s_prompt_is_left_on_the_terminal(machine, clone, backup):
+    # At a real terminal, its controlling one. A block pasted whole, whose first line is not the key, as age-keygen
+    # prints it: install.sh takes the first line, the backup refuses it, and install.sh stops. What else was
+    # pasted must not be left for the next program to read, the person's own shell, which would show it, run it
+    # and keep it in its history. A shell reads the terminal after install.sh, and says what it found.
+    import fcntl
+    import termios
+    (machine.root / ".backup-key-wrong").touch()
+    controller, terminal = os.openpty()
+    after = f'bash {clone / "install.sh"} --restore {backup} --address 192.0.2.5 --yes; IFS= read -r -t 3 left; echo "LEFT[$left]"'
+    run = subprocess.Popen(["bash", "-c", after], stdin=terminal, stdout=terminal, stderr=terminal, env=machine.env(),
+                           start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+    os.close(terminal)
+    seen = b""
+
+    def until(text: bytes) -> None:
+        nonlocal seen
+        while text not in seen:
+            try:
+                chunk = os.read(controller, 4096)
+            except OSError:
+                chunk = b""
+            assert chunk, seen.decode(errors="replace")
+            seen += chunk
+
+    try:
+        until(b"pasted; it is not shown or saved: ")
+        os.write(controller, b"# created: 2026-11-29T10:00:00Z\nAGE-SECRET-KEY-1LEFTOVER\n")
+        until(b"LEFT[")
+        until(b"]")
+        run.wait(timeout=60)
+    finally:
+        if run.poll() is None:
+            run.kill()
+        os.close(controller)
+    assert b"not the one this backup was locked to" in seen, seen.decode(errors="replace")
+    assert b"LEFT[]" in seen and b"AGE-SECRET-KEY-1LEFTOVER" not in seen, seen.decode(errors="replace")
+
+
+def test_a_key_piped_without_a_line_end_is_taken_as_nervus_ctl_takes_it(machine, clone, backup):
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED.rstrip("\n"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _given(machine)[0] == "backup-ports was given AGE-SECRET-KEY-1STANDIN"
+
+
+def test_the_restore_s_plan_says_the_key_was_given_already(machine, clone, backup):
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "(it asks for the recovery key)" not in done.stdout
+    assert "(opened with the recovery key given above)" in done.stdout
+
+
+def test_age_is_installed_for_a_restore_only_once_every_other_refusal_has_had_its_chance(machine, clone, backup):
+    for command in ("age", "age-keygen"):
+        (machine.bin / command).unlink()
+    machine.opt.mkdir(parents=True)  # nervus is installed here already
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--yes", answer=PASTED)
+    assert done.returncode == 1 and "already installed here" in done.stderr, done.stderr
+    assert not any(line.startswith("apt-get") for line in machine.logged())
+
+
+def test_a_restore_s_last_words_say_a_port_given_was_given_not_taken(machine, clone, backup):
+    (machine.root / ".backup-ports").write_text("9000 9443\n")
+    done = machine.run(clone, "--restore", str(backup), "--address", "192.0.2.5", "--client-port", "9100", "--yes",
+                       answer=PASTED)
+    assert done.returncode == 0, done.stdout + done.stderr
+    words = " ".join(done.stdout.split())
+    assert "Its port for clients and machines is 9100, as given, in place of the backup's 9000" in words
+    assert "was taken here" not in words

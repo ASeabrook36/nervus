@@ -10,13 +10,16 @@
 # Everything nervus writes is in one place, /var/lib/nervus, which the compose
 # file gives a named volume; its backups folder there is a folder on the
 # machine instead, out of the volume's reach (ADR-0034 question 4). The
-# installation's own flags, its sign-in links' address and the address Docker
-# opens its ports on, are in the drop-in setup writes in the volume
-# (nervus.service.d/instance.conf, a link into it), in the installer's shape:
-# the command line below, then those flags.
+# installation's own flags, its two ports, its sign-in links' address and the
+# address Docker opens its ports on, are in the drop-in setup writes in the
+# volume (nervus.service.d/instance.conf, a link into it), in the installer's
+# shape: the command line below, then those flags.
 #
 # Inside the container nervus listens on every address of Docker's private
 # network; Docker opens its two ports on the address chosen at setup alone.
+# They are 8000 and 8443, as below, unless setup found one taken and another
+# was chosen (ADR-0035): the drop-in names the two nervus is on after these,
+# and .env gives Docker the same.
 
 [Service]
 User=nervus

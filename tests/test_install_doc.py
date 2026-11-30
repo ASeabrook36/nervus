@@ -608,7 +608,8 @@ def _installer_flags():
 def test_every_flag_of_the_installer_the_guide_gives_is_one_it_takes():
     given = {flag for words in re.findall(r"install\.sh([^`\n]*)", INSTALL.read_text())
              for flag in re.findall(r"(?<!\S)--[\w-]+", words)}
-    assert {"--address", "--name", "--proxmox", "--restore", "--upgrade", "--back"} <= given <= _installer_flags()
+    assert {"--address", "--name", "--proxmox", "--restore", "--upgrade", "--back", "--client-port", "--ui-port",
+            "--ports"} <= given <= _installer_flags()
 
 
 def test_ubuntu_24_04_and_26_04_are_said_to_be_tried_for_nervus_and_for_read_only():
@@ -671,9 +672,39 @@ def test_the_guides_docker_lines_are_the_release_pages_with_their_placeholders()
     assert block("docker-upgrade") in given and block("docker-upgrade").endswith("pull && docker compose up -d --wait")
     assert "--restore <the backup>" in block("docker-restore")
     assert "--new-address <nervus' new address>" in block("docker-new-address")
+    assert block("docker-ports") == "cd ~/nervus && docker compose run --rm setup --ports && docker compose up -d --wait"
 
 
 def test_the_guide_no_longer_says_there_is_no_container_image():
     text = INSTALL.read_text()
     assert "no container image" not in text.lower()
     assert "docker compose exec nervus nervus-ctl" in text and "docker compose down -v" in text
+
+
+def test_the_guides_say_nervus_ports_may_be_others_and_how_to_choose_and_move_them():
+    # ADR-0035: 8000 and 8443 unless one was taken, chosen at setup or at install, moved later with --ports.
+    guide = " ".join(INSTALL.read_text().split())
+    for said in ("--client-port <port>", "--ui-port <port>", "offers the first free port after it",
+                 "Enter taking it", "sudo ./install.sh --ports", "setup --ports",
+                 "Each client then changes the port in nervus' address", "Its certificate does not change"):
+        assert said in guide, said
+    clients = " ".join((REPO / "docs" / "clients.md").read_text().split())
+    assert "8000 is nervus' port for clients unless" in clients
+    assert "change the port in nervus' URL" in clients
+
+
+def test_the_0_6_0_changes_say_a_taken_port_is_asked_about_and_how_to_move_nervus():
+    changes = (REPO / "CHANGES.md").read_text()
+    section = " ".join(changes.split("\n## 0.6.0\n", 1)[1].split("\n## ", 1)[0].split())
+    for said in ("8000 and 8443", "--client-port", "--ui-port", "setup --ports", "sudo ./install.sh --ports"):
+        assert said in section, said
+
+
+def test_the_guide_says_a_restore_starts_from_the_backup_s_ports_and_a_new_address_checks_them():
+    # The operator's word on ADR-0035's As built items 10 and 11.
+    guide = " ".join(INSTALL.read_text().split())
+    assert guide.count("the ports the backup's nervus was on") >= 2  # the installer's restore and the image's
+    assert "asks for the recovery key once, before its plan" in guide
+    assert "checks nervus' ports on the new address" in guide
+    changes = " ".join((REPO / "CHANGES.md").read_text().split("\n## 0.6.0\n", 1)[1].split("\n## ", 1)[0].split())
+    assert "a restore starts from the ports the backup's nervus was on" in changes

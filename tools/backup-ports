@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""backup-ports -- the ports a backup's nervus was on, read from the backup before a restore (ADR-0035, the
+operator's word on As built item 10: a restore starts from them, since its clients use them).
+
+Run by install.sh --restore with the machine's own Python, before its plan and before nervus is installed, so
+it needs nothing beyond Python's standard library and `age`:
+
+    python3 -I tools/backup-ports --identity-fd <fd> <backup>
+
+The recovery key's private half comes on that open file descriptor, a pipe from install.sh, which asked for
+it once and hands it on to the restore too: never in a file, an argument or the environment. It is given to
+`age` the same way, through a pipe, as nervus-ctl gives it (nervus.restore.open_backup), and the backup is
+read as it is opened, never written in clear. Only its drop-ins are kept, in memory.
+
+It says the two ports on one line, `<client port> <web UI port>`, as the backup's drop-ins give them, read in
+the order systemd reads them: the last ExecStart that is not empty, and in it the last --bind-port and
+--ui-port, as nervus takes them. A backup from before ADR-0035 names none of its own after the unit's command
+line it copies, so 8000 and 8443. It checks nothing else of the backup: the restore checks it whole.
+
+Exit 0: the ports, said. Exit 1: the backup could not be opened, said why on standard error. Exit 2: it could
+not run (its arguments).
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+
+CLIENT_PORT, UI_PORT = 8000, 8443
+DROP_INS = "pieces/drop_ins/"
+
+
+class Refused(Exception):
+    pass
+
+
+def drop_ins(backup: str, identity: str) -> list[str]:
+    """The backup's drop-ins, by name, opened with `identity` by age."""
+    age = shutil.which("age")
+    if age is None:
+        raise Refused("age is not installed, so the backup cannot be opened")
+    try:
+        locked = open_file(backup)
+    except OSError as exc:
+        raise Refused(f"cannot open {backup}: {exc.strerror or exc}") from None
+    with locked:
+        read_end, write_end = os.pipe()
+        try:
+            os.write(write_end, identity.strip().encode() + b"\n")
+        finally:
+            os.close(write_end)
+        try:
+            process = subprocess.Popen([age, "--decrypt", "--identity", f"/dev/fd/{read_end}"], stdin=locked,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(read_end,))
+        finally:
+            os.close(read_end)
+    found: dict[str, str] = {}
+    try:
+        with tarfile.open(fileobj=process.stdout, mode="r|gz") as archive:
+            for member in archive:
+                if member.isfile() and member.name.startswith(DROP_INS):
+                    found[member.name[len(DROP_INS):]] = archive.extractfile(member).read().decode(errors="replace")
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        process.kill()
+        process.wait()
+        raise Refused(f"cannot open {backup}: {said(process) or exc}") from None
+    process.stdout.close()
+    if process.wait() != 0:
+        raise Refused(f"cannot open {backup}: {said(process)}")
+    return [found[name] for name in sorted(found)]
+
+
+def open_file(path: str):
+    """The backup, opened without waiting and only if it is a file, as nervus' own reader opens one
+    (nervus.plainfile): install.sh runs this as root, and a folder another account owns could hold a pipe
+    where the backup was, which a plain open would wait on for ever."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a file")
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "rb")
+
+
+def said(process: subprocess.Popen) -> str:
+    error = process.stderr.read().decode(errors="replace").strip()
+    return ("the recovery key given is not the one this backup was locked to" if "no identity matched" in error
+            else error)
+
+
+def ports(texts: list[str]) -> tuple[int, int]:
+    """As nervus.container_setup.drop_in_ports reads them."""
+    starts = [line.partition("=")[2] for text in texts for line in text.replace("\\\n", " ").splitlines()
+              if line.startswith("ExecStart=")]
+    starts = [start for start in starts if start.strip()]
+    try:
+        words = shlex.split(starts[-1]) if starts else []
+    except ValueError:
+        words = []
+    found = {}
+    for at, word in enumerate(words[:-1]):
+        value = words[at + 1]
+        if word in ("--bind-port", "--ui-port") and value.isdigit() and 1024 <= int(value) <= 65535:
+            found[word] = int(value)
+    client, ui = found.get("--bind-port", CLIENT_PORT), found.get("--ui-port", UI_PORT)
+    return (client, ui) if client != ui else (CLIENT_PORT, UI_PORT)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="backup-ports", description=__doc__.splitlines()[0])
+    parser.add_argument("backup")
+    parser.add_argument("--identity-fd", type=int, required=True, metavar="FD",
+                        help="an open file descriptor the recovery key's private half comes on, one line")
+    args = parser.parse_args(argv)
+    try:
+        try:
+            with os.fdopen(args.identity_fd, "r", closefd=True) as given:
+                identity = given.readline().strip()
+        except OSError as exc:
+            raise Refused(f"no recovery key could be read on file descriptor {args.identity_fd}: {exc}") from None
+        if not identity:
+            raise Refused("no recovery key came, so the backup cannot be opened")
+        client, ui = ports(drop_ins(args.backup, identity))
+    except Refused as exc:
+        print(f"backup-ports: {exc}", file=sys.stderr)
+        return 1
+    print(f"{client} {ui}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

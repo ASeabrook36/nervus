@@ -124,7 +124,9 @@ lease), so it stays put.
   `getent hosts <nervus' name>` on Linux, prints nervus' address.
 - **By address, where nothing answers for a name.** Nothing to set up on any client: use
   `https://<nervus' address>:8000/mcp` wherever this guide and `docs/clients.md` say
-  `<nervus' name>`. The installer names the machine's own addresses in the certificate.
+  `<nervus' name>`, with nervus' port for clients in place of 8000 if the installer chose another
+  ("If a port nervus uses is taken", step 2). The installer names the machine's own addresses in the
+  certificate.
 
 Only nervus' own machine needs either: the VMs and hosts it reaches are reached through nervus,
 never by name from a client.
@@ -159,7 +161,20 @@ cd <your copy of this repository> && sudo ./install.sh --address <nervus' addres
 ```
 
 Leave out `--name` if your network gives nervus none; `--name` may be given more than once. With
-`--yes`, which answers the plan's question, give `--address` too: there is no one to ask. Then:
+`--yes`, which answers the plan's question, give `--address` too: there is no one to ask.
+
+**If a port nervus uses is taken** (ADR-0035). nervus listens on two ports: 8000, for clients and
+machines, and 8443, for its web UI. Before its plan the installer checks that both are free on the
+machine, and asks nothing where they are. Where another program holds one, it says which and offers
+the first free port after it, Enter taking it, or you type another. Every line and link nervus gives
+then names the port chosen, and upgrades keep it. To choose them in the command, give them to it:
+
+```bash
+sudo ./install.sh --address <nervus' address> --client-port <port> --ui-port <port>
+```
+
+A port given that is taken stops the installer before it changes anything, naming it, and so does a
+taken one with `--yes` and none given. The two differ, each from 1024 to 65535. Then:
 
 - It reads the machine first and changes nothing if anything it needs is missing (it names what),
   if your clone has uncommitted changes, or if nervus is already installed there, when it says which
@@ -183,7 +198,7 @@ Leave out `--name` if your network gives nervus none; `--name` may be given more
   prints a sign-in link for the web UI.
 
 `systemctl status nervus` then shows it active, and `journalctl -u nervus -n 20 --no-pager` shows it
-serving on port 8000 (clients) and 8443 (web UI).
+serving on port 8000 (clients) and 8443 (web UI), or on the ports chosen in their place.
 
 ## In Docker: the container image, in place of steps 1 and 2
 
@@ -219,7 +234,10 @@ takes the release's `compose.yaml` alone out of it, writes the image's registry 
 makes nervus' storage, the Docker volume `nervus-data`, and runs **setup**, once, in the terminal.
 Setup asks, as the installer does, which address and names your clients and machines will use; one
 address, which Docker opens nervus' two ports on, and no other: never every address of the machine,
-where Docker's rules would come before its own firewall. It shows its plan and waits for `yes`; makes
+where Docker's rules would come before its own firewall. It checks that nervus' two ports, 8000 and
+8443, are free on that address, and where another program holds one, says which and offers the first
+free port after it, Enter taking it, as the installer does (step 2); in Docker Desktop it asks the
+computer itself. It shows its plan and waits for `yes`; makes
 nervus' keys and its certificate, and the **recovery key**, whose private half it shows **once**,
 there, as the installer does (step 2), and Docker logs nothing setup prints; writes `.env` beside the
 compose file, so that nothing is edited by hand; and ends with nervus' key, the root's fingerprint
@@ -242,7 +260,8 @@ New-Item -ItemType Directory -Force "$HOME\nervus" | Out-Null; Set-Location "$HO
 ```
 
 On Linux, `setup --this-computer` opens the ports on 127.0.0.1 alone, and `setup --address <nervus'
-address> --name <nervus' name>` skips the question. Then go on with step 3. **What is different from
+address> --name <nervus' name>` skips the question. `--client-port <port>` and `--ui-port <port>` give
+nervus' ports in place of 8000 and 8443, as for the installer. Then go on with step 3. **What is different from
 the installer**, in the folder `nervus`:
 
 - **nervus-ctl** runs inside nervus' container: `docker compose exec nervus nervus-ctl <command>`
@@ -285,17 +304,31 @@ folder, then paste the Docker line; at setup's plan, type `no`. Then, with the b
 cd ~/nervus && docker compose run --rm setup --restore <the backup> && docker compose up -d --wait
 ```
 
-It asks for the recovery key and the address, puts back the backup's keys, database and audit log,
-and nervus starts in lockdown, as "Backups" says of a restore.
+It asks for the address, then for the recovery key, once, before its plan, and opens the backup with it
+to read the ports the backup's nervus was on, which its clients use: setup starts from those, and asks for
+another only where one is taken. It puts back the backup's keys, database and audit log, and nervus starts
+in lockdown, as "Backups" says of a restore.
 
-**If the machine's address changes**, setup moves nervus to the new one: it adds it to nervus'
-certificate, from the same issuer, so every client keeps the root it saved, and opens the ports
-there:
+**If the machine's address changes**, setup moves nervus to the new one: it checks nervus' ports on the
+new address, asking for another where one is taken there, adds the address to nervus' certificate, from
+the same issuer, so every client keeps the root it saved, and opens the ports there:
 
 <!-- install:docker-new-address -->
 ```bash
 cd ~/nervus && docker compose run --rm setup --new-address <nervus' new address> && docker compose up -d --wait
 ```
+
+**To move nervus to other ports**, as when another program needs one of them (ADR-0035), setup asks
+for each, Enter keeping the one nervus is on, or takes `--client-port <port>` and `--ui-port <port>`,
+checks the new ones are free, and opens them in place of the old:
+
+<!-- install:docker-ports -->
+```bash
+cd ~/nervus && docker compose run --rm setup --ports && docker compose up -d --wait
+```
+
+Each client then changes the port in nervus' address, in its own settings; machines enrolled need
+nothing. Its certificate does not change: it names addresses and names, not ports.
 
 ## 3. Sign in, choose the tier, and add the machines nervus reaches
 
@@ -567,6 +600,26 @@ Then change the address in each client's URL, and in your drop-in's `--upload-pu
 restart nervus for the drop-in. Only an address can be added this way: a name nervus' issuer was
 not made for can never be vouched for.
 
+## If nervus' ports must change
+
+nervus listens on 8000, for clients and machines, and 8443, for its web UI, unless the installer found
+one taken and another was chosen (step 2). When another program needs one later, move nervus to other
+ports **on nervus**, from the folder you installed from, or a clone of this repository at that release
+or later. It asks for each, Enter keeping the one nervus is on, or takes `--client-port <port>` and
+`--ui-port <port>`; it checks the new ones are free, shows the drop-in as it will be, and waits for
+`yes`:
+
+<!-- install:installer-ports -->
+```bash
+cd <your copy of this repository> && sudo ./install.sh --ports
+```
+
+It moves the sign-in links, and a Proxmox host's `--upload-pull-url`, with the ports, restarts nervus
+and checks it answers there; if it does not, it puts the ports before back. Its certificate does not
+change: it names addresses and names, not ports. Each client then changes the port in nervus' address,
+in its own settings (`docs/clients.md`); machines enrolled need nothing, since nothing they keep names
+nervus' ports. In Docker it is `setup --ports` ("In Docker: the container image", above).
+
 ## Backups
 
 **What a backup holds** (ADR-0027 question 1): everything nervus cannot make again without
@@ -663,8 +716,13 @@ step 2, give the installer the backup, copied onto the new machine:
 cd <your copy of this repository> && sudo ./install.sh --restore <the backup> --address <nervus' address> --name <nervus' name>
 ```
 
-It installs as step 2 does but makes no keys: it runs the restore above, which asks for the
-recovery key. Your clients and machines then trust the restored nervus as before. If clients reach
+It installs as step 2 does but makes no keys: it runs the restore above. It asks for the recovery key
+once, before its plan, and opens the backup with it to read the ports the backup's nervus was on, which
+its clients use (ADR-0035): it starts from those, checks them as step 2 does, and asks for another only
+where one is taken; `--client-port` and `--ui-port` still give others. A wrong key stops it before
+anything is made, and the key is handed on to the restore, not asked for again. Where the machine has no
+`age`, it installs it first, at a yes of its own. Your clients and machines then trust the restored nervus
+as before. If clients reach
 it by an address the old one did not have, add it ("If nervus' address changes").
 
 **If nervus will not start**, it says why, in its journal (`journalctl -u nervus -n 20 --no-pager`).
@@ -959,7 +1017,8 @@ install -d -m 0755 /etc/systemd/system/nervus.service.d
 
 Then `/etc/systemd/system/nervus.service.d/instance.conf`, mode `0644` since each backup reads it as
 nervus' account: `[Service]`, an empty `ExecStart=`, and the unit's whole `ExecStart` again with your
-flags added, at least `--ui-url https://<nervus' name>:8443`, where sign-in links point.
+flags added, at least `--ui-url https://<nervus' name>:8443`, where sign-in links point. For other ports
+than the unit's, add `--bind-port <port>` and `--ui-port <port>`, and give `--ui-url` the web UI's.
 
 **MCP is HTTPS.** As the unit has it, MCP and the UI are both served over HTTPS with the
 certificate above, and a client trusts it once its machine has saved the root.
@@ -977,8 +1036,8 @@ systemctl daemon-reload && systemctl enable --now nervus
 journalctl -u nervus -n 20 --no-pager
 ```
 
-The journal should show nervus serving MCP on port 8000 and the UI on 8443, and nothing that says
-it refused to start.
+The journal should show nervus serving MCP on port 8000 and the UI on 8443, or on the ports your
+drop-in gives, and nothing that says it refused to start.
 
 ### The recovery key and the daily backup
 
@@ -995,7 +1054,8 @@ systemctl daemon-reload && systemctl enable --now nervus-backup.timer
 
 ### With a Proxmox host
 
-`install.sh --proxmox` adds these two lines at the end of the drop-in's `ExecStart`:
+`install.sh --proxmox` adds these two lines at the end of the drop-in's `ExecStart`, with nervus' port
+for clients in place of 8000 where it is another:
 
 <!-- install:proxmox-flags -->
 ```

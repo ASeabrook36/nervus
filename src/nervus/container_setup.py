@@ -2,14 +2,16 @@
 question 2).
 
     docker compose run --rm setup [--this-computer | --desktop | --address <address> [--name <name>]...]
-                                  [--restore <backup>] [--yes]
+                                  [--client-port <port>] [--ui-port <port>] [--restore <backup>] [--yes]
     docker compose run --rm setup --new-address <address> [--yes]
+    docker compose run --rm setup --ports [--client-port <port>] [--ui-port <port>] [--yes]
 
 It does for nervus' storage what install.sh does for a machine with systemd, in the installer's order:
-asks which address and names clients and machines will use, unless told; shows its plan and waits for
+asks which address and names clients and machines will use, unless told; checks that nervus' two
+ports are free there, and asks for another where one is taken (ADR-0035); shows its plan and waits for
 "yes"; makes nervus' folders, an empty inventory and token file, and the off switch; makes nervus' SSH
 key, its SSH certificate authority, and its TLS authority and certificate for those names; writes the
-drop-in that names where sign-in links point and the address Docker opens nervus' ports on; does nervus'
+drop-in that names nervus' two ports, where sign-in links point and the address Docker opens the ports on; does nervus'
 first start without serving (its database made and its keys recorded), which must come before anything
 else writes to the audit log; makes the recovery key every backup is locked to; writes `.env` beside the
 compose file, which the compose file reads, so that no one edits it by hand; and, last, marks the storage
@@ -30,7 +32,7 @@ machine's own addresses and hostname, as the installer does.
   for nervus to read (ADR-0024 question 6): nervus there finds none, and so gives no machine full
   access, the rule where none can be read. `.env` then mounts an empty file in its place.
 - `--restore <backup>` makes no keys: it puts back the backup's keys, database and audit log, from the
-  backups folder (nervus-ctl restore, which asks for the recovery key), and nervus starts in lockdown
+  backups folder (nervus-ctl restore, given the recovery key setup asked for), and nervus starts in lockdown
   (ADR-0027 question 5). It asks for one address, the one Docker opens the ports on, and takes one name
   at most, which sign-in links use: the certificate is the backup's.
 - It is refused on storage already set up. What an earlier setup left, unfinished, is removed first,
@@ -38,7 +40,23 @@ machine's own addresses and hostname, as the installer does.
 - `--new-address <address>`, on storage set up, is setup run again for a machine whose address has
   changed (question 3's cost): the address is added to nervus' certificate, from the same issuer, so
   every client keeps the root it saved (nervus tls-reissue); the drop-in's address, and its sign-in
-  links' where they named the old one, and `.env`'s, become the new one. Nothing else changes.
+  links' where they named the old one, and `.env`'s, become the new one. Its ports are checked on the
+  new address first, and asked for as at setup where one is taken there. Nothing else changes.
+- nervus' two ports (ADR-0035) are 8000, for clients and machines, and 8443, for the web UI. Setup checks
+  each is free on the address Docker opens them on, before its plan, and asks nothing where both are.
+  Where one is taken it says so and offers the first free port after it, Enter taking it; given on the
+  command line, `--client-port` or `--ui-port`, a port taken stops setup, naming it, as does a port taken
+  with `--yes` and none given, since no one is there to answer. A restore starts from the ports the
+  backup's nervus was on, which its clients use, read from its drop-in in the backup, opened before the
+  plan with the recovery key, which is asked for once; it checks and asks the same way. In
+  Docker Desktop setup runs in Docker Desktop's own virtual machine, so it asks the computer itself, at
+  host.docker.internal (tools/port-free). The ports chosen go into the drop-in, where nervus listens on them
+  inside its container, and into `.env`, where Docker opens them; every line and link nervus gives names
+  them, and every release keeps them.
+- `--ports`, on storage set up, moves nervus to other ports, checking that they are free, as
+  `--new-address` moves it to another address: the drop-in's, its sign-in links' and `.env`'s ports
+  change, and nothing else. Its certificate does not change: it names addresses and names, not ports.
+  Each client changes the port in nervus' address; a machine enrolled needs nothing.
 """
 
 from __future__ import annotations
@@ -52,17 +70,20 @@ import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nervus import ctl, plainfile
+from nervus import ctl, plainfile, restore
 from nervus.config import ConfigError
-from nervus.container import Place, image_release, instance_flags, record_release, write_file
+from nervus.container import (CLIENT_PORT, HIGHEST_PORT, LOWEST_PORT, UI_PORT, Place, image_release, instance_flags,
+                              port_value, record_release, write_file)
 from nervus.tls import machine_addresses
 
 ACCOUNT = "nervus"
@@ -74,6 +95,13 @@ LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 # Docker's own interfaces on the machine: its default bridge, a compose network's bridge, and each container's
 # end of one. No client reaches nervus at their addresses.
 DOCKER_INTERFACE = re.compile(r"docker[0-9]*|docker_gwbridge|br-[0-9a-f]{12}|veth[0-9a-f]+|(?:cni-)?podman[0-9]*")
+# Docker Desktop's name for the computer it runs on, from inside its own virtual machine: a program listening
+# on the computer answers there (ADR-0035).
+DESKTOP_HOST = "host.docker.internal"
+# What each of nervus' ports is for, in the words setup says it with, and the option that gives it.
+CLIENT, UI = "client", "ui"
+FOR = {CLIENT: "for clients and machines", UI: "for the web UI"}
+OPTION = {CLIENT: "--client-port", UI: "--ui-port"}
 
 
 class Refused(Exception):
@@ -163,6 +191,96 @@ def given_address(text: str) -> str:
 
 
 @dataclass
+class PortState:
+    """Whether a port is taken: True, False, or None where it could not be told, and then `why`; where taken,
+    the first free port after it, if one was found."""
+
+    taken: bool | None
+    offered: int | None = None
+    why: str = ""
+
+
+@dataclass(frozen=True)
+class Ports:
+    client: int = CLIENT_PORT
+    ui: int = UI_PORT
+
+    def of(self, which: str) -> int:
+        return self.client if which == CLIENT else self.ui
+
+
+def port_state(tools: Path, address: str, port: int, skip: tuple[int, ...], desktop: bool,
+               run=subprocess.run) -> PortState:
+    """tools/port-free's answer: whether a program already holds `port` where Docker will open it, on
+    `address`, from the machine's own network; in Docker Desktop, on the computer itself."""
+    command = [sys.executable, "-I", str(tools / "port-free"), *(["--connect", DESKTOP_HOST] if desktop else []),
+               *(word for other in skip for word in ("--skip", str(other))), address, str(port)]
+    try:
+        # The tool answers within seconds: its search past a taken port stops at its own time.
+        done = run(command, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return PortState(None, why=f"tools/port-free could not run: {exc}")
+    words = done.stdout.split()
+    if done.returncode == 0 and words == ["free"]:
+        return PortState(False)
+    if done.returncode == 1 and words[:1] == ["taken"]:
+        return PortState(True, int(words[1]) if len(words) > 1 and words[1].isdigit() else None)
+    said = done.stdout.strip().removeprefix("unknown ") or done.stderr.strip() or f"exit {done.returncode}"
+    return PortState(None, why=said)
+
+
+def drop_in_ports(texts: list[str]) -> Ports:
+    """nervus' ports as these drop-ins, read in order as systemd reads them, give them: the last ExecStart that
+    is not empty, and in it the last --bind-port and --ui-port, as nervus' parser takes them. Where they give
+    none, or none that is a port, 8000 and 8443, as a backup from before ADR-0035 has."""
+    starts = [line.partition("=")[2] for text in texts for line in text.replace("\\\n", " ").splitlines()
+              if line.startswith("ExecStart=")]
+    starts = [start for start in starts if start.strip()]
+    try:
+        words = shlex.split(starts[-1]) if starts else []
+    except ValueError:
+        words = []
+    found = {}
+    for at, word in enumerate(words[:-1]):
+        if word in ("--bind-port", "--ui-port"):
+            with contextlib.suppress(argparse.ArgumentTypeError):
+                found[word] = int(port_value(words[at + 1]))
+    client, ui = found.get("--bind-port", CLIENT_PORT), found.get("--ui-port", UI_PORT)
+    return Ports(client, ui) if client != ui else Ports()
+
+
+def moved_port(url: str, old: int, new: int) -> str:
+    """A sign-in link's address with the web UI's port moved, where it named the old one; "" if it did not."""
+    parts = urllib.parse.urlsplit(url)
+    try:
+        if not parts.hostname or parts.port != old:
+            return ""
+    except ValueError:
+        return ""
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return urllib.parse.urlunsplit(parts._replace(netloc=f"{host}:{new}"))
+
+
+def port_given(text: str | None, option: str) -> int | None:
+    """A port given on the command line: from LOWEST_PORT to HIGHEST_PORT."""
+    if text is None:
+        return None
+    if not text.isdigit() or not LOWEST_PORT <= int(text) <= HIGHEST_PORT:
+        raise Refused(f"{option} {text} is not a port from {LOWEST_PORT} to {HIGHEST_PORT}: each of nervus' two ports "
+                      "is one a program not run as root may open")
+    return int(text)
+
+
+def flush_terminal() -> None:
+    """What waits at the terminal thrown away before a question: a key pressed while the image downloaded would
+    answer unseen. Never answers piped in, which are meant."""
+    with contextlib.suppress(Exception):
+        import termios
+        if sys.stdin.isatty():
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+
+
+@dataclass
 class Answers:
     address: str = ""
     names: list[str] = field(default_factory=list)
@@ -240,10 +358,7 @@ def ask_address(out, ask, restore: bool) -> Answers:
     say(out, "your own. One must be an IP address, and only one.")
     if host_fault and not restore:
         say(out, f"And one must be a DNS name, which the certificate needs too: {host_fault}.")
-    with contextlib.suppress(Exception):  # a key pressed while the image downloaded would answer unseen
-        import termios
-        if sys.stdin.isatty():
-            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+    flush_terminal()
     while True:
         prompt = "Address and names" + (f" (Enter alone takes 1, {listed[0]}): " if count else ": ")
         try:
@@ -269,9 +384,12 @@ class Account:
 
 class Setup:
     def __init__(self, place: Place, out, ask, account: Account, as_root: bool, image: str,
-                 check_mounts: bool = True, secret=ctl.read_secret):
+                 check_mounts: bool = True, secret=ctl.read_secret, ports=None):
         self.place, self.out, self.ask, self.account = place, out, ask, account
         self.as_root, self.image, self.check_mounts, self.secret = as_root, image, check_mounts, secret
+        # Whether a port is free (tools/port-free); tests give their own.
+        self.port_state = ports or (lambda address, port, skip, desktop:
+                                    port_state(self.place.tools, address, port, skip, desktop))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("NERVUS_")}
         self.recovery = ""
 
@@ -346,9 +464,121 @@ class Setup:
                           "beside the compose file, and give its name")
         return path
 
+    # --- nervus' two ports (ADR-0035) ---
+
+    def where(self, address: str, desktop: bool) -> str:
+        return "on this computer" if desktop else f"on {address}"
+
+    def given_ports(self, opts: argparse.Namespace) -> tuple[int | None, int | None]:
+        """--client-port and --ui-port, each a port, and the two different."""
+        client, ui = port_given(opts.client_port, OPTION[CLIENT]), port_given(opts.ui_port, OPTION[UI])
+        if client is not None and client == ui:
+            raise Refused(f"--client-port and --ui-port are both {client}: nervus' two ports differ")
+        return client, ui
+
+    def choose_ports(self, opts: argparse.Namespace, address: str, desktop: bool, own: Ports = Ports(),
+                     holds: tuple[int, ...] = ()) -> Ports:
+        """nervus' two ports, checked free where Docker will open them before anything is made: each the one
+        given, or else its own, `own`: 8000 or 8443 at setup, the backup's at a restore, the ones it is on at a
+        new address; where that is taken, another asked for (question 2 a). Those nervus holds now are not
+        asked about."""
+        client, ui = self.given_ports(opts)
+        if client == own.ui and ui is None:
+            raise Refused(f"--client-port {client} is the web UI's port, {own.ui}: the two differ, so give --ui-port too")
+        if ui == own.client and client is None:
+            raise Refused(f"--ui-port {ui} is the port for clients and machines, {own.client}: the two differ, so give "
+                          "--client-port too")
+        client = self.choose_port(CLIENT, client, own.client, ui or own.ui, address, desktop, opts.yes, holds)
+        ui = self.choose_port(UI, ui, own.ui, client, address, desktop, opts.yes, holds)
+        return Ports(client, ui)
+
+    def choose_port(self, which: str, given: int | None, own: int, other: int, address: str, desktop: bool,
+                    yes: bool, holds: tuple[int, ...] = ()) -> int:
+        port = given or own
+        if port in holds:
+            return port
+        state = self.port_state(address, port, (other,), desktop)
+        if state.taken is None:
+            self.cannot_check(port, state)
+            return port
+        if not state.taken:
+            return port
+        where, words = self.where(address, desktop), FOR[which]
+        if given:
+            raise Refused(f"{OPTION[which]} {port}: port {port} is taken {where}: another program listens on it. Give "
+                          "another, or stop that program; nothing changed")
+        if yes:
+            raise Refused(f"port {port}, nervus' port {words}, is taken {where}: another program listens on it. Give "
+                          f"another with {OPTION[which]}"
+                          + (f", such as {state.offered}, the first free one after it" if state.offered else "")
+                          + ": with --yes no one is there to answer; nothing changed")
+        say(self.out)
+        say(self.out, f"Port {port}, nervus' port {words}, is taken {where}:")
+        say(self.out, "another program listens on it. nervus can use another: every line and link it gives then")
+        say(self.out, "names it.")
+        return self.ask_port(which, state.offered, other, address, desktop)
+
+    def ask_port(self, which: str, enter: int | None, other: int, address: str, desktop: bool, keeps: bool = False,
+                 holds: tuple[int, ...] = ()) -> int:
+        """A port asked for until one will do: a port, not nervus' other, and free, unless nervus holds it now
+        (`holds`, on a move). Enter alone takes `enter`, the first free port after a taken one; on a move, it
+        keeps nervus' own (`keeps`). At the end of input, nothing changed."""
+        flush_terminal()
+        hint = f" (Enter alone {'keeps' if keeps else 'takes'} {enter})" if enter else ""
+        other_words = FOR[UI if which == CLIENT else CLIENT]
+        while True:
+            try:
+                line = self.ask(f"Port {FOR[which]}{hint}: ")
+            except EOFError:
+                say(self.out)
+                raise Refused(f"no answer to which port nervus uses {FOR[which]}; nothing changed") from None
+            text = line.strip() or (str(enter) if enter else "")
+            if not text.isdigit() or not LOWEST_PORT <= int(text) <= HIGHEST_PORT:
+                say(self.out, f"  {text or 'nothing'} is not a port from {LOWEST_PORT} to {HIGHEST_PORT}. Try again.")
+                continue
+            port = int(text)
+            if port == other:
+                say(self.out, f"  {port} is nervus' port {other_words}: the two differ. Try again.")
+                continue
+            if port in holds:
+                return port
+            state = self.port_state(address, port, (other,), desktop)
+            if state.taken:
+                say(self.out, f"  {port} is taken{'' if keeps else ' too'} {self.where(address, desktop)}"
+                              + (f"; {state.offered} is free" if state.offered else "") + ". Try again.")
+                continue
+            if state.taken is None:
+                self.cannot_check(port, state)
+            return port
+
+    def cannot_check(self, port: int, state: PortState) -> None:
+        say(self.out, f"  note  setup could not check that port {port} is free ({state.why}). If Docker says it is")
+        say(self.out, "        taken, move nervus to another: docker compose run --rm setup --ports")
+
+    # --- a restore's ports (the operator's word on As built item 10) ---
+
+    def recovery_identity(self) -> str:
+        say(self.out)
+        say(self.out, "setup opens the backup now, to read the ports its nervus was on, which its clients use. It asks")
+        say(self.out, "for the recovery key once, for this and the restore.")
+        try:
+            return self.secret(ctl.SECRET_PROMPT)
+        except EOFError:
+            raise Refused("no recovery key was given, so the backup cannot be opened; nothing changed") from None
+
+    def ports_of_backup(self, path: Path, identity: str) -> Ports:
+        """The ports the backup's nervus was on, as its drop-ins give them; 8000 and 8443 where they name none."""
+        try:
+            opened = restore.open_backup(path, identity)
+        except restore.BackupRefused as exc:
+            raise Refused(f"{exc}; nothing changed") from None
+        return drop_in_ports([data.decode(errors="replace") for role, data in sorted(opened.files.items())
+                              if role.startswith("drop_ins/")])
+
     # --- the plan ---
 
-    def plan(self, answers: Answers, ui_host: str, restore: Path | None, desktop: bool, leftovers: list[Path]) -> None:
+    def plan(self, answers: Answers, ui_host: str, restore: Path | None, desktop: bool, leftovers: list[Path],
+             ports: Ports) -> None:
         number = self.release.split("-", 1)[0]
         say(self.out)
         say(self.out, f"It will set nervus {number} up on its storage, the volume nervus-data, from this image ({self.release}):")
@@ -359,23 +589,26 @@ class Setup:
         say(self.out, "    off, all of them nervus' own account's, which runs nervus")
         if restore:
             say(self.out, f"  - no new keys: nervus' keys, certificates, database and audit log from the backup {restore.name}")
-            say(self.out, "    (it asks for the recovery key), and nervus started in lockdown")
+            say(self.out, "    (opened with the recovery key given above), and nervus started in lockdown")
         else:
             names = [*answers.names, answers.address]
             say(self.out, "  - nervus' SSH key and SSH certificate authority, and its TLS authority and certificate for:")
             say(self.out, f"      {', '.join(names)}, and this machine's own addresses and hostname")
             say(self.out, "  - a recovery key, which every backup is locked to; its private half is shown once, at the end,")
             say(self.out, "    here, and kept nowhere")
-        say(self.out, f"  - sign-in links at https://{ui_host}:8443, and nervus' two ports, 8000 for clients and 8443 for")
-        say(self.out, f"    the web UI, opened by Docker on {answers.address} alone"
-                      + (" (this computer alone)" if ipaddress.ip_address(answers.address).is_loopback else ""))
+        say(self.out, f"  - nervus' two ports, {ports.client} for clients and machines and {ports.ui} for the web UI, opened")
+        say(self.out, f"    by Docker on {answers.address} alone"
+                      + (" (this computer alone)" if ipaddress.ip_address(answers.address).is_loopback else "")
+                      + f"; sign-in links at https://{ui_host}:{ports.ui}")
         # Written again where setup wrote it before, as an unfinished setup did; not the release page's line's,
         # which names the image alone.
         env = self.place.here / ".env"
         env_there = env.is_file() and not env.is_symlink() and "NERVUS_ADDRESS=" in plainfile.read_text(env)
-        say(self.out, f"  - .env, beside the compose file{' (written again)' if env_there else ''}, which the compose file")
-        say(self.out, f"    reads: the image, {self.image}, and that address"
-                      + ("; and, Docker Desktop having no machine id, an empty file machine-id in its place" if desktop else ""))
+        say(self.out, f"  - .env, beside the compose file{' (written again)' if env_there else ''}, which the compose file reads:")
+        say(self.out, f"    the image, {self.image}, that address and the two ports"
+                      + (";" if desktop else ""))
+        if desktop:
+            say(self.out, "    and, Docker Desktop having no machine id, an empty file machine-id in its place")
         say(self.out, "  - a backup once a day, into the folder backups, beside the compose file, out of reach of")
         say(self.out, "    `docker compose down -v`")
         say(self.out, "Then the line's next command starts nervus: docker compose up -d --wait")
@@ -439,15 +672,17 @@ class Setup:
     def nervus(self) -> str:
         return str(Path(self.python()).with_name("nervus"))
 
-    def write_drop_in(self, ui_url: str, address: str, keep_command_line: bool = False) -> None:
+    def write_drop_in(self, ui_url: str, address: str, ports: Ports, keep_command_line: bool = False) -> None:
         """The drop-in, written by nervus' own account, in its own folder (nervus.container's write-drop-in).
         Keeping its command line: the release running there may be another than this image's."""
         self.as_nervus([self.python(), "-I", "-m", "nervus.container", "write-drop-in", str(self.place.unit), ui_url,
-                        address, *(["--keep-command-line"] if keep_command_line else [])], "writing nervus' drop-in")
+                        address, str(ports.client), str(ports.ui), *(["--keep-command-line"] if keep_command_line else [])],
+                       "writing nervus' drop-in")
 
-    def write_settings(self, answers: Answers, ui_host: str) -> None:
-        self.write_drop_in(f"https://{ui_host}:8443", answers.address)
-        self.ok(f"nervus' drop-in: sign-in links at https://{ui_host}:8443, its ports on {answers.address}")
+    def write_settings(self, answers: Answers, ui_host: str, ports: Ports) -> None:
+        self.write_drop_in(f"https://{ui_host}:{ports.ui}", answers.address, ports)
+        self.ok(f"nervus' drop-in: sign-in links at https://{ui_host}:{ports.ui}, its ports, {ports.client} and "
+                f"{ports.ui}, on {answers.address}")
 
     def first_start(self) -> None:
         self.as_nervus([self.python(), "-I", "-m", "nervus.container", "first-start", str(self.place.unit)],
@@ -467,18 +702,34 @@ class Setup:
             signal.signal(signal.SIGINT, was)
         self.ok("the recovery key")
 
-    def write_env(self, answers: Answers, desktop: bool) -> None:
+    def write_env(self, answers: Answers, desktop: bool, ports: Ports) -> None:
         here = self.place.here
         lines = ["# nervus' settings for its compose file, written by its setup (ADR-0034 question 2). The compose",
                  "# file reads them; setup wrote them from its answers, and runs once.",
                  f"NERVUS_IMAGE={self.image}",
-                 f"NERVUS_ADDRESS={answers.address}"]
+                 f"NERVUS_ADDRESS={answers.address}",
+                 # nervus' two ports (ADR-0035), which the drop-in names too: Docker opens them, nervus listens on them.
+                 f"NERVUS_CLIENT_PORT={ports.client}",
+                 f"NERVUS_UI_PORT={ports.ui}"]
         if desktop:
             # Docker Desktop has no machine id to give nervus (ADR-0024 question 6): an empty file in its place.
             write_file(here / "machine-id", "", 0o644)
             lines.append("NERVUS_MACHINE_ID=./machine-id")
         write_file(here / ".env", "\n".join(lines) + "\n", 0o644)
         self.to_folder_owner([here / ".env", here / "machine-id"] if desktop else [here / ".env"])
+        self.ok(".env, beside the compose file")
+
+    def set_env(self, values: dict[str, str]) -> None:
+        """`.env`'s lines for these settings changed, or added where it has none, its others kept as they are."""
+        env = self.place.here / ".env"
+        lines, left = plainfile.read_text(env).splitlines(), dict(values)
+        for i, line in enumerate(lines):
+            key = line.split("=", 1)[0]
+            if "=" in line and key in left:
+                lines[i] = f"{key}={left.pop(key)}"
+        lines += [f"{key}={value}" for key, value in left.items()]
+        write_file(env, "\n".join(lines) + "\n", 0o644)
+        self.to_folder_owner([env])
         self.ok(".env, beside the compose file")
 
     def to_folder_owner(self, paths: list[Path]) -> None:
@@ -498,7 +749,8 @@ class Setup:
 
     # --- the end ---
 
-    def finish(self, service: ctl.Service, restored: Path | None, ui_host: str, address: str, desktop: bool) -> None:
+    def finish(self, service: ctl.Service, restored: Path | None, ui_host: str, address: str, desktop: bool,
+               ports: Ports, backup_ports: Ports = Ports(), given: tuple[str, ...] = ()) -> None:
         shown = self.as_nervus([self.nervus(), "tls-fingerprint"], "reading nervus' fingerprint")
         root_fp = next((line.split("root certificate SHA-256 ", 1)[1] for line in shown.splitlines()
                         if "root certificate SHA-256 " in line), "")
@@ -547,6 +799,20 @@ class Setup:
             say(out, "  3. Lift lockdown: docker compose exec nervus nervus-ctl unlock --all, or on its Clients page.")
             say(out, "  4. If clients reach nervus at an address the backup's nervus did not have, add it to its")
             say(out, f"     certificate: docker compose exec nervus nervus tls-reissue --name {address}")
+            step = 5
+            for which in (CLIENT, UI):
+                if ports.of(which) == backup_ports.of(which):
+                    continue
+                # Why it is another, truly: given on the command line, or the backup's found taken here.
+                now, was = ports.of(which), backup_ports.of(which)
+                if which in given:
+                    say(out, f"  {step}. Its port {FOR[which]} is {now}, as given, in place of the backup's {was}, which its")
+                    say(out, "     clients use: change it in each, or move nervus back to it: docker compose run --rm setup --ports")
+                else:
+                    say(out, f"  {step}. Its port {FOR[which]} is {now}, in place of the backup's {was}, which was taken")
+                    say(out, "     here. Its clients use the backup's: change it in each, or once that port is free, move")
+                    say(out, "     nervus back to it: docker compose run --rm setup --ports")
+                step += 1
         else:
             tier = (" Here, in Docker Desktop on your everyday computer, that is tier 3" if desktop else
                     " On this computer alone, that is tier 2 or 3" if ipaddress.ip_address(address).is_loopback else "")
@@ -566,38 +832,122 @@ class Setup:
 
     # --- a machine whose address has changed (question 3) ---
 
-    def move(self, given: str, yes: bool) -> int:
+    def move(self, opts: argparse.Namespace) -> int:
         if not self.place.set_up.exists():
             raise Refused("nervus is not set up on this storage, so it has no address to change: run setup")
-        address = given_address(given)
+        address = given_address(opts.new_address)
         flags = instance_flags(self.place.drop_in)
         old = flags.get("--published-on", "")
         if address == old:
             raise Refused(f"nervus' ports are opened on {address} already; nothing changed")
         url_old = f"[{old}]" if ":" in old else old
         url_new = f"[{address}]" if ":" in address else address
-        ui_url = flags.get("--ui-url", f"https://{url_new}:8443").replace(f"https://{url_old}:", f"https://{url_new}:", 1)
+        now, desktop = self.ports_now(flags), self.in_desktop()
+        # Its ports checked on the new address before anything changes, and others asked for where one is taken
+        # there, as at setup (the operator's word on As built item 11). In Docker Desktop nervus answers on the
+        # ones it is on itself, so those are not asked about.
+        ports = self.choose_ports(opts, address, desktop, own=now, holds=(now.client, now.ui) if desktop else ())
+        ui_url = flags.get("--ui-url", f"https://{url_new}:{ports.ui}").replace(f"https://{url_old}:", f"https://{url_new}:", 1)
+        ui_url = moved_port(ui_url, now.ui, ports.ui) or ui_url
         say(self.out)
         say(self.out, f"It will move nervus from {old} to {address}:")
         say(self.out, f"  - {address} added to nervus' certificate, from the same issuer: every client keeps the root")
         say(self.out, "    it saved, and a browser asks once more")
         say(self.out, f"  - nervus' ports opened on {address} alone, by the drop-in and .env; sign-in links at {ui_url}")
+        for which in (CLIENT, UI):
+            if ports.of(which) != now.of(which):
+                say(self.out, f"  - the port {FOR[which]}: from {now.of(which)} to {ports.of(which)}")
         say(self.out, "Then `docker compose up -d --wait` opens them there. Clients that reach nervus by its address")
         say(self.out, "change it in their URL; clients that use a name need nothing, once the name points there.")
         say(self.out)
-        self.confirm(yes)
+        self.confirm(opts.yes)
         self.as_nervus([self.nervus(), "tls-reissue", "--name", address], "adding the address to nervus' certificate")
         self.ok(f"{address} added to nervus' certificate")
-        self.write_drop_in(ui_url, address, keep_command_line=True)
+        self.write_drop_in(ui_url, address, ports, keep_command_line=True)
         self.ok(f"nervus' drop-in: its ports on {address}, sign-in links at {ui_url}")
-        env = self.place.here / ".env"
-        lines = [f"NERVUS_ADDRESS={address}" if line.startswith("NERVUS_ADDRESS=") else line
-                 for line in plainfile.read_text(env).splitlines()]
-        write_file(env, "\n".join(lines) + "\n", 0o644)
-        self.to_folder_owner([env])
-        self.ok(".env, beside the compose file")
+        self.set_env({"NERVUS_ADDRESS": address, **({"NERVUS_CLIENT_PORT": str(ports.client),
+                                                     "NERVUS_UI_PORT": str(ports.ui)} if ports != now else {})})
         say(self.out)
-        say(self.out, "Next: docker compose up -d --wait, which opens nervus' ports on the new address.")
+        say(self.out, "Next: docker compose up -d --wait, which opens nervus' ports on the new address. Run that, not")
+        say(self.out, "docker compose restart: a restart keeps them where Docker opened them before.")
+        if ports.client != now.client:
+            say(self.out, f"Each client must change the port in nervus' address, in its own settings, to {ports.client}")
+            say(self.out, "(docs/clients.md). A machine enrolled needs nothing: nothing it keeps names nervus' ports.")
+        return 0
+
+    def in_desktop(self) -> bool:
+        """Whether setup was run in Docker Desktop: `.env` gives a machine id of its own, as setup --desktop alone
+        writes it, Docker Desktop having none."""
+        env = self.place.here / ".env"
+        return env.is_file() and any(line.startswith("NERVUS_MACHINE_ID=") for line in plainfile.read_text(env).splitlines())
+
+    # --- other ports (ADR-0035 question 3) ---
+
+    def ports_now(self, flags: dict[str, str]) -> Ports:
+        """The ports nervus is on: its drop-in's, or, where it names none, as written before ADR-0035, its own."""
+        return Ports(int(flags.get("--bind-port", CLIENT_PORT)), int(flags.get("--ui-port", UI_PORT)))
+
+    def move_ports(self, opts: argparse.Namespace) -> int:
+        if not self.place.set_up.exists():
+            raise Refused("nervus is not set up on this storage, so it has no ports to move: run setup")
+        flags = instance_flags(self.place.drop_in)
+        address, old = flags.get("--published-on", ""), self.ports_now(flags)
+        if not address:
+            raise Refused(f"{self.place.drop_in} names no address Docker opens nervus' ports on; nothing changed")
+        desktop = self.in_desktop()
+        client, ui = self.given_ports(opts)
+        if client is None and ui is None:
+            if opts.yes:
+                raise Refused("give --client-port, --ui-port or both: without them setup asks, and with --yes no one "
+                              "is there to answer")
+            say(self.out)
+            say(self.out, f"nervus is on port {old.client} {FOR[CLIENT]} and {old.ui} {FOR[UI]},")
+            say(self.out, f"{self.where(address, desktop)}. Type another for either, or Enter alone to keep it.")
+            client = self.ask_port(CLIENT, old.client, old.ui, address, desktop, keeps=True, holds=(old.client, old.ui))
+            ui = self.ask_port(UI, old.ui, client, address, desktop, keeps=True, holds=(old.client, old.ui))
+        new = Ports(old.client if client is None else client, old.ui if ui is None else ui)
+        if new.client == new.ui:
+            raise Refused(f"that would put both of nervus' ports on {new.client}: the two differ; nothing changed")
+        if new == old:
+            raise Refused(f"nervus is on ports {old.client} and {old.ui} already; nothing changed")
+        for which in (CLIENT, UI):
+            port = new.of(which)
+            if port in (old.client, old.ui):
+                continue  # nervus' own, which it gives up as it moves
+            state = self.port_state(address, port, (new.of(UI if which == CLIENT else CLIENT),), desktop)
+            if state.taken:
+                raise Refused(f"{OPTION[which]} {port}: port {port} is taken {self.where(address, desktop)}: another "
+                              "program listens on it. Give another, or stop that program; nothing changed")
+            if state.taken is None:
+                self.cannot_check(port, state)
+        # The link keeps its name, which passkeys are made for: only its port moves, where it named the web UI's.
+        ui_url = (moved_port(flags["--ui-url"], old.ui, new.ui) or flags["--ui-url"]) if flags.get("--ui-url") \
+            else f"https://{f'[{address}]' if ':' in address else address}:{new.ui}"
+        host = urllib.parse.urlsplit(ui_url).hostname or address
+        mcp = f"https://{f'[{host}]' if ':' in host else host}:{new.client}/mcp"
+        moves = lambda which: (f"from {old.of(which)} to {new.of(which)}" if old.of(which) != new.of(which)  # noqa: E731
+                               else f"stays on {new.of(which)}")
+        say(self.out)
+        say(self.out, f"It will move nervus' ports, {self.where(address, desktop)}:")
+        say(self.out, f"  - the port {FOR[CLIENT]}: {moves(CLIENT)}")
+        say(self.out, f"  - the port {FOR[UI]}: {moves(UI)}; sign-in links at {ui_url}")
+        say(self.out, "  - in nervus' drop-in and in .env. Its certificate does not change: it names addresses and names,")
+        say(self.out, "    not ports, so every client keeps the root it saved")
+        say(self.out, "Then `docker compose up -d --wait` opens them there.")
+        say(self.out)
+        self.confirm(opts.yes)
+        self.write_drop_in(ui_url, address, new, keep_command_line=True)
+        self.ok(f"nervus' drop-in: its ports, {new.client} and {new.ui}, sign-in links at {ui_url}")
+        self.set_env({"NERVUS_CLIENT_PORT": str(new.client), "NERVUS_UI_PORT": str(new.ui)})
+        say(self.out)
+        say(self.out, "Next: docker compose up -d --wait, which moves nervus to its new ports. Run that, not docker")
+        say(self.out, "compose restart: a restart keeps the ports Docker opened before, where nervus no longer listens.")
+        if new.client != old.client:
+            say(self.out, f"Each client must change the port in nervus' address, in its own settings, to {new.client}")
+            say(self.out, f"(docs/clients.md): {mcp}")
+            say(self.out, "A machine enrolled needs nothing: nothing it keeps names nervus' ports.")
+        else:
+            say(self.out, f"Clients need nothing: only the web UI moved, to {ui_url}.")
         return 0
 
     # --- all of it ---
@@ -606,9 +956,15 @@ class Setup:
         say(self.out, "nervus setup: reading nervus' storage; nothing changes until you say yes.")
         self.preflight()
         if opts.new_address:
+            if opts.address or opts.name or opts.restore or opts.this_computer or opts.desktop or opts.ports:
+                raise Refused("--new-address takes only --client-port, --ui-port and --yes, on storage set up: nervus "
+                              "keeps all else")
+            return self.move(opts)
+        if opts.ports:
             if opts.address or opts.name or opts.restore or opts.this_computer or opts.desktop:
-                raise Refused("--new-address is given alone, on storage set up: nervus keeps all else")
-            return self.move(opts.new_address, opts.yes)
+                raise Refused("--ports takes only --client-port, --ui-port and --yes, on storage set up: nervus keeps "
+                              "all else")
+            return self.move_ports(opts)
         self.release = image_release(self.place)
         leftovers = self.leftovers()
         restored = self.backup_file(opts.restore) if opts.restore else None
@@ -638,24 +994,36 @@ class Setup:
         address = answers.address
         url_host = f"[{address}]" if ":" in address else address
         ui_host = answers.names[0] if answers.names else url_host
-        self.plan(answers, ui_host, restored, desktop, leftovers)
+        # A restore starts from the ports the backup's nervus was on, which its clients use (the operator's word on
+        # As built item 10): read from the backup, opened now with the recovery key, asked for once and used for
+        # the restore too. A wrong key stops it here, before anything is made.
+        identity, backup_ports = "", Ports()
+        if restored:
+            identity = self.recovery_identity()
+            backup_ports = self.ports_of_backup(restored, identity)
+        ports = self.choose_ports(opts, address, desktop, own=backup_ports)
+        self.plan(answers, ui_host, restored, desktop, leftovers, ports)
         self.confirm(opts.yes)
         try:
             self.make_storage(leftovers)
             if not restored:
                 self.make_keys(answers)
-            self.write_settings(answers, ui_host)
+            self.write_settings(answers, ui_host, ports)
             service = ctl.read_unit(self.place.unit)
             if restored:
-                if ctl.restore_backup(service, str(restored), True, self.out, self.ask, self.secret, manage=False) != 0:
+                given, identity = identity, ""
+                if ctl.restore_backup(service, str(restored), True, self.out, self.ask, lambda prompt: given,
+                                      manage=False) != 0:
                     raise Refused("the restore did not finish, as it says above")
+                given = ""
                 self.ok(f"restored from {restored.name}, in lockdown")
             else:
                 self.first_start()
                 self.make_recovery_key(service)
-            self.write_env(answers, desktop)
+            self.write_env(answers, desktop, ports)
             self.mark_set_up()
-            self.finish(service, restored, ui_host, address, desktop)
+            self.finish(service, restored, ui_host, address, desktop, ports, backup_ports,
+                        tuple(which for which, option in ((CLIENT, opts.client_port), (UI, opts.ui_port)) if option))
         finally:
             if self.recovery:
                 say(self.out)
@@ -677,8 +1045,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--address", help="the address your clients and machines reach this machine at")
     p.add_argument("--name", action="append", help="a DNS name clients reach nervus by; repeat for more")
     p.add_argument("--restore", metavar="BACKUP", help="a backup in the backups folder to restore, in place of new keys")
+    p.add_argument("--client-port", metavar="PORT",
+                   help=f"nervus' port for clients and machines, in place of {CLIENT_PORT} (ADR-0035)")
+    p.add_argument("--ui-port", metavar="PORT", help=f"nervus' port for the web UI, in place of {UI_PORT} (ADR-0035)")
     p.add_argument("--new-address", metavar="ADDRESS",
                    help="on storage set up: the machine's address has changed, and nervus' ports move to this one")
+    p.add_argument("--ports", action="store_true",
+                   help="on storage set up: move nervus to other ports, --client-port, --ui-port or both, or asked")
     p.add_argument("--yes", action="store_true", help="do not wait for yes")
     return p
 

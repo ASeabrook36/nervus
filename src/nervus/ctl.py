@@ -703,6 +703,21 @@ def read_secret(prompt: str) -> str:
     return getpass.getpass(prompt)
 
 
+def secret_on(fd: int):
+    """The recovery key read from an open file descriptor, one line, once, in place of asking for it: as
+    install.sh --restore hands on the key it asked for before its plan, through a pipe (ADR-0035)."""
+    def read(prompt: str) -> str:
+        try:
+            with os.fdopen(fd, "r", closefd=True) as given:
+                line = given.readline()
+        except OSError as exc:
+            raise ConfigError(f"no recovery key could be read on --identity-fd {fd}: {exc}") from None
+        if not line.strip():
+            raise ConfigError("no recovery key came on --identity-fd, so the backup cannot be opened. Nothing changed")
+        return line.removesuffix("\n")
+    return read
+
+
 def _owner(service: Service) -> tuple[int, int] | None:
     """(uid, gid) of nervus' account, when nervus-ctl runs as root and can give
     files to it; otherwise None, and files stay the caller's."""
@@ -1124,6 +1139,9 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("restore", help="put a backup in place, keeping what it replaces, and start in lockdown")
     p.add_argument("file")
     p.add_argument("--yes", action="store_true", help="do not ask before going ahead")
+    p.add_argument("--identity-fd", type=int, metavar="FD",
+                   help="read the recovery key's private half, one line, from this open file descriptor, a pipe, in "
+                        "place of asking for it: install.sh --restore hands on the key it asked for once (ADR-0035)")
     p = sub.add_parser("recovery-key", help="make the recovery key pair; its private half is printed once")
     p.add_argument("--replace", action="store_true", help="replace the recovery key there is")
     sub.add_parser("start-empty", help="start with an empty database, or a new audit log, on purpose")
@@ -1153,7 +1171,8 @@ async def run(argv: list[str], out=sys.stdout, ask=input, secret=read_secret) ->
                 return last_check(service, out)
             return backup_check(service, args.check, out, secret) if args.check else backup(service, out)
         if args.command == "restore":
-            return restore_backup(service, args.file, args.yes, out, ask, secret)
+            return restore_backup(service, args.file, args.yes, out, ask,
+                                  secret if args.identity_fd is None else secret_on(args.identity_fd))
         if args.command == "recovery-key":
             return recovery_key(service, args.replace, out)
         if args.command == "start-empty":

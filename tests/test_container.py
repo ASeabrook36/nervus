@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ import pytest
 from nervus import container, ctl
 from nervus.config import ConfigError
 from nervus.container import Place
-from nervus.container_setup import Account, Answers, Refused, Setup, kind_of, parser, take_answers
+from nervus.container_setup import Account, Answers, PortState, Refused, Setup, kind_of, parser, take_answers
 
 REPO = Path(__file__).resolve().parent.parent
 IMAGE_UNIT = REPO / "deploy" / "container" / "nervus.service"
@@ -47,15 +48,35 @@ def make_place(tmp_path: Path, release: str = RELEASE) -> Place:
     return Place(state=state, unit=unit, release_file=tmp_path / "RELEASE", tools=REPO / "tools", here=here)
 
 
-def make_setup(place: Place, answers: list[str] | None = None, image: str = "ghcr.io/someone/nervus"):
+def ports(taken=(), checked: list | None = None):
+    """Setup's question of whether a port is free (tools/port-free), these ports taken and every other free;
+    each asking noted in `checked`: the address, the port, and whether by Docker Desktop's way."""
+    def check(address, port, skip, desktop):
+        if checked is not None:
+            checked.append((address, port, desktop))
+        if port in taken:
+            return PortState(True, next(p for p in range(port + 1, 65536) if p not in taken and p not in skip))
+        return PortState(False)
+    return check
+
+
+def make_setup(place: Place, answers: list[str] | None = None, image: str = "ghcr.io/someone/nervus",
+               taken=(), checked: list | None = None, prompts: list | None = None):
     out = io.StringIO()
     asked = iter(answers or ["yes"])
+
+    def ask(prompt):
+        if prompts is not None:
+            prompts.append(prompt)
+        return next(asked)
     me = Account(os.getuid(), os.getgid())
-    return Setup(place, out, lambda prompt: next(asked), me, as_root=False, image=image, check_mounts=False), out
+    return Setup(place, out, ask, me, as_root=False, image=image, check_mounts=False,
+                 ports=ports(taken, checked)), out
 
 
-def run_setup(place: Place, *argv: str, answers: list[str] | None = None) -> tuple[int, str]:
-    setup, out = make_setup(place, answers)
+def run_setup(place: Place, *argv: str, answers: list[str] | None = None, taken=(), checked: list | None = None,
+              prompts: list | None = None) -> tuple[int, str]:
+    setup, out = make_setup(place, answers, taken=taken, checked=checked, prompts=prompts)
     code = setup.run(parser().parse_args(list(argv)))
     return code, out.getvalue()
 
@@ -350,7 +371,7 @@ def test_setup_restores_a_backup_from_the_backups_folder_onto_fresh_storage_in_l
     out = io.StringIO()
     asked = iter(["yes"])
     setup = Setup(fresh, out, lambda prompt: next(asked), Account(os.getuid(), os.getgid()), as_root=False,
-                  image="ghcr.io/someone/nervus", check_mounts=False, secret=lambda prompt: private)
+                  image="ghcr.io/someone/nervus", check_mounts=False, secret=lambda prompt: private, ports=ports())
     assert setup.run(parser().parse_args(["--restore", made, "--address", "192.0.2.10",
                                           "--name", "nervus.example", "--yes"])) == 0, out.getvalue()
     for piece in ("secrets/nervus_ed25519", "secrets/tls.key", "secrets/recovery.pub"):
@@ -378,7 +399,8 @@ def test_new_address_moves_the_ports_the_links_and_env_and_adds_it_to_the_certif
     code, said = run_setup(place, "--new-address", "192.0.2.77", "--yes")
     assert code == 0, said
     flags = container.instance_flags(place.drop_in)
-    assert flags == {"--ui-url": "https://nervus.example:8443", "--published-on": "192.0.2.77"}
+    assert flags == {"--bind-port": "8000", "--ui-port": "8443", "--ui-url": "https://nervus.example:8443",
+                     "--published-on": "192.0.2.77"}
     env = (place.here / ".env").read_text()
     assert "NERVUS_ADDRESS=192.0.2.77\n" in env and "NERVUS_IMAGE=ghcr.io/someone/nervus\n" in env
     assert (place.state / "secrets" / "tls-root.crt").read_bytes() == root  # every client keeps its root
@@ -725,3 +747,464 @@ def test_docker_s_and_podman_s_own_interfaces_are_left_out_however_the_address_i
              {"ifname": "cni-podman0", "addr_info": [{"local": "10.89.0.1", "scope": "global"}]}]
     ran = lambda *args, **kwargs: type("Done", (), {"returncode": 0, "stdout": js.dumps(shown)})()  # noqa: E731
     assert own_addresses(ran) == ["2001:db8::10"]
+
+
+# --- nervus' two ports, chosen where one is taken (ADR-0035) ---------------------------------------------
+
+def env_of(place: Place) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in (place.here / ".env").read_text().splitlines()
+                if "=" in line and not line.startswith("#"))
+
+
+def effective(place: Place):
+    """nervus' settings as it starts with them: the unit and the drop-in, as nervus-ctl reads them."""
+    from nervus.__main__ import parse_args
+    return parse_args(ctl.exec_start(place.unit)[1:])
+
+
+@needs_tools
+def test_free_ports_ask_nothing_and_nervus_is_on_8000_and_8443(tmp_path):
+    # Verification 7: nothing changes for free ports.
+    place, checked = make_place(tmp_path), []
+    code, said = run_setup(place, "--address", "192.0.2.10", "--name", "nervus.example", "--yes", checked=checked)
+    assert code == 0, said
+    assert checked == [("192.0.2.10", 8000, False), ("192.0.2.10", 8443, False)]
+    assert "taken" not in said and "8000 for clients and machines and 8443 for the web UI" in said
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.ui_url) == (8000, 8443, "https://nervus.example:8443")
+    env = env_of(place)
+    assert (env["NERVUS_CLIENT_PORT"], env["NERVUS_UI_PORT"]) == ("8000", "8443")
+
+
+@needs_tools
+def test_a_taken_port_is_said_and_the_first_free_one_after_it_offered_enter_taking_it(tmp_path):
+    # Question 2 a: asked before anything is made, and only where taken.
+    place, prompts = make_place(tmp_path), []
+    code, said = run_setup(place, "--address", "192.0.2.10", "--name", "nervus.example",
+                           answers=["", "yes"], taken={8000}, prompts=prompts)
+    assert code == 0, said
+    assert said.index("Port 8000, nervus' port for clients and machines, is taken on 192.0.2.10") \
+        < said.index("It will set nervus")
+    assert prompts[0] == "Port for clients and machines (Enter alone takes 8001): "
+    args = effective(place)
+    assert (args.bind_port, args.ui_port) == (8001, 8443)
+    assert env_of(place)["NERVUS_CLIENT_PORT"] == "8001"
+    assert "8001 for clients and machines and 8443 for the web UI" in said
+
+
+@needs_tools
+def test_a_taken_web_ui_port_moves_the_sign_in_links_with_it(tmp_path):
+    place = make_place(tmp_path)
+    code, said = run_setup(place, "--address", "192.0.2.10", "--name", "nervus.example",
+                           answers=["9443", "yes"], taken={8443})
+    assert code == 0, said
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.ui_url) == (8000, 9443, "https://nervus.example:9443")
+    assert "https://nervus.example:9443/signin?link=" in said
+    assert env_of(place)["NERVUS_UI_PORT"] == "9443"
+
+
+@needs_tools
+def test_a_port_typed_is_checked_as_the_one_offered_was(tmp_path):
+    place = make_place(tmp_path)
+    code, said = run_setup(place, "--address", "192.0.2.10", answers=["80", "8443", "8001", "9000", "yes"],
+                           taken={8000, 8001})
+    assert code == 0, said
+    assert "80 is not a port from 1024 to 65535" in said
+    assert "8443 is nervus' port for the web UI: the two differ" in said
+    assert "8001 is taken too" in said
+    assert effective(place).bind_port == 9000
+
+
+@needs_tools
+def test_ports_given_on_the_command_line_are_used_without_a_question(tmp_path):
+    # Verification 3.
+    place, checked = make_place(tmp_path), []
+    code, said = run_setup(place, "--this-computer", "--client-port", "9000", "--ui-port", "9443", "--yes",
+                           checked=checked)
+    assert code == 0, said
+    assert checked == [("127.0.0.1", 9000, False), ("127.0.0.1", 9443, False)]
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.ui_url) == (9000, 9443, "https://127.0.0.1:9443")
+
+
+@pytest.mark.parametrize("given, port", [(["--client-port", "9000"], "9000"), (["--ui-port", "9443"], "9443")])
+def test_a_taken_port_given_stops_setup_before_anything_is_made_naming_it(tmp_path, given, port):
+    place = make_place(tmp_path)
+    with pytest.raises(Refused, match=f"{port}: port {port} is taken on 192.0.2.10.*nothing changed"):
+        run_setup(place, "--address", "192.0.2.10", *given, "--yes", taken={9000, 9443})
+    assert [p.name for p in place.state.iterdir()] == ["backups"] and not (place.here / ".env").exists()
+
+
+def test_with_yes_a_taken_port_and_none_given_stops_saying_how_to_give_one(tmp_path):
+    place = make_place(tmp_path)
+    with pytest.raises(Refused, match="port 8000, nervus' port for clients and machines, is taken.*--client-port.*"
+                                      "8001.*no one is there to answer"):
+        run_setup(place, "--address", "192.0.2.10", "--yes", taken={8000})
+    assert [p.name for p in place.state.iterdir()] == ["backups"]
+
+
+@pytest.mark.parametrize("given, says", [
+    (["--client-port", "80"], "--client-port 80 is not a port from 1024 to 65535"),
+    (["--ui-port", "70000"], "--ui-port 70000 is not a port from 1024 to 65535"),
+    (["--client-port", "9000", "--ui-port", "9000"], "both 9000: nervus' two ports differ"),
+    (["--client-port", "8443"], "--client-port 8443 is the web UI's port, 8443: the two differ, so give --ui-port too"),
+    (["--ui-port", "8000"], "--ui-port 8000 is the port for clients and machines, 8000: the two differ, so give "
+                            "--client-port too"),
+])
+def test_the_two_ports_differ_and_are_from_1024_to_65535(tmp_path, given, says):
+    with pytest.raises(Refused, match=re.escape(says)):
+        run_setup(make_place(tmp_path), "--address", "192.0.2.10", *given, "--yes")
+
+
+@needs_tools
+def test_in_docker_desktop_the_ports_are_asked_of_the_computer_itself(tmp_path):
+    place, checked = make_place(tmp_path), []
+    code, said = run_setup(place, "--desktop", answers=["", "yes"], taken={8000}, checked=checked)
+    assert code == 0, said
+    assert checked[0] == ("127.0.0.1", 8000, True) and all(desktop for _, _, desktop in checked)
+    assert "is taken on this computer" in said and effective(place).bind_port == 8001
+
+
+def test_a_port_that_cannot_be_checked_is_said_and_setup_goes_on(tmp_path):
+    place = make_place(tmp_path)
+    setup, out = make_setup(place)
+    setup.port_state = lambda address, port, skip, desktop: PortState(None, why="host.docker.internal is not a name known here")
+    chosen = setup.choose_ports(parser().parse_args(["--yes"]), "127.0.0.1", True)
+    assert (chosen.client, chosen.ui) == (8000, 8443)
+    assert "could not check that port 8000 is free (host.docker.internal is not a name known here)" in out.getvalue()
+    assert "docker compose run --rm setup --ports" in out.getvalue()
+
+
+@needs_tools
+def test_a_restore_checks_the_ports_and_asks_the_same_way(tmp_path):
+    fresh, made, private = backed_up(tmp_path)
+    keys = []
+    with pytest.raises(Refused, match="port 8443, nervus' port for the web UI, is taken"):
+        restore_onto(fresh, made, private, "--yes", taken={8443}, keys=keys)
+    assert sorted(p.name for p in fresh.state.iterdir()) == ["backups"] and len(keys) == 1
+
+
+@needs_tools
+def test_an_upgrade_keeps_the_ports_chosen(tmp_path, monkeypatch):
+    # Verification 6, in the image: the drop-in's command line is the new release's, the ports kept.
+    place = make_place(tmp_path)
+    assert run_setup(place, "--address", "192.0.2.10", "--client-port", "9000", "--ui-port", "9443", "--yes")[0] == 0
+    newer = make_place(tmp_path / "newer", NEWER)
+    place = Place(state=place.state, unit=place.unit, release_file=newer.release_file, tools=place.tools,
+                  here=place.here)
+    place.unit.write_text(place.unit.read_text().replace("--ui-port 8443", "--ui-port 8443 \\\n    --ssh-port 2222"))
+    monkeypatch.chdir(place.here)
+    calls = []
+    with pytest.raises(Exec):
+        container.start(place, io.StringIO(), execve=capture_exec(calls))
+    argv = calls[0][1]
+    assert "--ssh-port" in argv
+    assert argv[-8:] == ["--bind-port", "9000", "--ui-port", "9443", "--ui-url", "https://192.0.2.10:9443",
+                         "--published-on", "192.0.2.10"]
+
+
+@needs_tools
+def test_an_installation_from_before_with_no_port_recorded_keeps_8000_and_8443(set_up, monkeypatch):
+    place, _ = set_up
+    # As setup wrote it before ADR-0035: the image's command line, then where sign-in links point and the address.
+    place.drop_in.write_text(container.drop_in_text(place.unit, {"--ui-url": "https://nervus.example:8443",
+                                                                 "--published-on": "192.0.2.10"}))
+    assert place.drop_in.read_text().count("--bind-port") == 1
+    monkeypatch.chdir(place.here)
+    calls = []
+    with pytest.raises(Exec):
+        container.start(place, io.StringIO(), execve=capture_exec(calls))
+    args = effective(place)
+    assert (args.bind_port, args.ui_port) == (8000, 8443)
+
+
+@needs_tools
+def test_health_asks_nervus_on_the_ports_chosen(tmp_path):
+    place = make_place(tmp_path)
+    assert run_setup(place, "--this-computer", "--client-port", "9000", "--ui-port", "9443", "--yes")[0] == 0
+    asked = []
+
+    def run(command, **kwargs):
+        asked.append(command)
+        return type("Done", (), {"returncode": 0, "stdout": "nervus answers", "stderr": ""})()
+    assert container.health(place, io.StringIO(), run=run) == 0
+    assert asked[0][6:] == ["9000", "9443"]
+
+
+@needs_tools
+def test_ports_moves_nervus_to_new_ports_keeping_its_certificate_and_says_what_clients_change(set_up):
+    # Question 3 a, verification 4.
+    place, _ = set_up
+    cert = (place.state / "secrets" / "tls.crt").read_bytes()
+    checked = []
+    code, said = run_setup(place, "--ports", "--client-port", "9000", "--ui-port", "9443", "--yes", checked=checked)
+    assert code == 0, said
+    assert checked == [("192.0.2.10", 9000, False), ("192.0.2.10", 9443, False)]
+    assert container.instance_flags(place.drop_in) == {
+        "--bind-port": "9000", "--ui-port": "9443", "--ui-url": "https://nervus.example:9443",
+        "--published-on": "192.0.2.10"}
+    env = env_of(place)
+    assert (env["NERVUS_CLIENT_PORT"], env["NERVUS_UI_PORT"], env["NERVUS_ADDRESS"]) == ("9000", "9443", "192.0.2.10")
+    assert (place.state / "secrets" / "tls.crt").read_bytes() == cert
+    # The running release's command line kept whole, its own ports included, and the installation's after it.
+    text = place.drop_in.read_text()
+    assert text.count("    --bind-port 8000 \\\n") == 1 and text.count("    --ui-port 8443 \\\n") == 1
+    assert text.count("--bind-port") == 2 and text.count("--ui-port") == 2
+    assert "Each client must change the port in nervus' address" in said
+    assert "https://nervus.example:9000/mcp" in said and "docker compose up -d --wait" in said
+
+
+@needs_tools
+def test_ports_asks_with_enter_keeping_each_and_checks_the_new_one_is_free(set_up):
+    place, _ = set_up
+    prompts = []
+    code, said = run_setup(place, "--ports", answers=["9000", "9001", "", "yes"], taken={9000}, prompts=prompts)
+    assert code == 0, said
+    assert prompts[:3] == ["Port for clients and machines (Enter alone keeps 8000): "] * 2 + [
+        "Port for the web UI (Enter alone keeps 8443): "]
+    assert "9000 is taken on 192.0.2.10" in said
+    assert (effective(place).bind_port, effective(place).ui_port) == (9001, 8443)
+    with pytest.raises(Refused, match="--client-port 9000: port 9000 is taken on 192.0.2.10"):
+        run_setup(place, "--ports", "--client-port", "9000", "--yes", taken={9000})
+    code, said = run_setup(place, "--ports", answers=["", "9443", "yes"])
+    assert code == 0, said
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.ui_url) == (9001, 9443, "https://nervus.example:9443")
+    assert "Clients need nothing" in said
+
+
+@needs_tools
+def test_ports_is_refused_where_nothing_would_move(set_up, tmp_path):
+    place, _ = set_up
+    with pytest.raises(Refused, match="no one is there to answer"):
+        run_setup(place, "--ports", "--yes")
+    with pytest.raises(Refused, match="on ports 8000 and 8443 already; nothing changed"):
+        run_setup(place, "--ports", "--client-port", "8000", "--yes")
+    with pytest.raises(Refused, match="takes only --client-port, --ui-port and --yes"):
+        run_setup(place, "--ports", "--address", "192.0.2.11", "--yes")
+    with pytest.raises(Refused, match="not set up"):
+        run_setup(make_place(tmp_path / "fresh"), "--ports", "--client-port", "9000", "--yes")
+
+
+@needs_tools
+def test_new_address_keeps_the_ports_chosen(tmp_path):
+    place = make_place(tmp_path)
+    assert run_setup(place, "--address", "192.0.2.10", "--client-port", "9000", "--ui-port", "9443", "--yes")[0] == 0
+    assert run_setup(place, "--new-address", "192.0.2.77", "--yes")[0] == 0
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.ui_url) == (9000, 9443, "https://192.0.2.77:9443")
+
+
+# --- found by the review of ADR-0035's build ---------------------------------------------------------------
+
+@pytest.mark.parametrize("says, code, state", [
+    ("free", 0, PortState(False)),
+    ("taken 8001", 1, PortState(True, 8001)),
+    ("taken", 1, PortState(True, None)),
+    ("unknown host.docker.internal is not a name known here", 3,
+     PortState(None, why="host.docker.internal is not a name known here")),
+    ("Traceback (most recent call last)", 1, PortState(None, why="Traceback (most recent call last)")),
+])
+def test_setup_asks_tools_port_free_and_reads_its_answer(tmp_path, says, code, state):
+    from nervus.container_setup import port_state
+    tools, asked = tmp_path / "tools", tmp_path / "asked"
+    tools.mkdir()
+    (tools / "port-free").write_text(f"import sys\nopen({str(asked)!r}, 'w').write(' '.join(sys.argv[1:]))\n"
+                                     f"print({says!r})\nsys.exit({code})\n")
+    assert port_state(tools, "192.0.2.10", 8000, (8443,), False) == state
+    assert asked.read_text() == "--skip 8443 192.0.2.10 8000"
+    port_state(tools, "127.0.0.1", 8000, (8443,), True)
+    assert asked.read_text() == "--connect host.docker.internal --skip 8443 127.0.0.1 8000"
+
+
+@needs_tools
+def test_ports_keeps_the_sign_in_links_name_moving_only_the_port_they_named(set_up):
+    # A link naming another port than the web UI's is kept as it is, its name and all: passkeys are made for it.
+    place, _ = set_up
+    container.write_drop_in(place, {**container.instance_flags(place.drop_in), "--ui-url": "https://nervus.example"},
+                            keep_command_line=True)
+    assert run_setup(place, "--ports", "--ui-port", "9443", "--yes")[0] == 0
+    assert effective(place).ui_url == "https://nervus.example"
+    container.write_drop_in(place, {**container.instance_flags(place.drop_in),
+                                    "--ui-url": "https://nervus.example:9443"}, keep_command_line=True)
+    assert run_setup(place, "--ports", "--ui-port", "9444", "--yes")[0] == 0
+    assert effective(place).ui_url == "https://nervus.example:9444"
+
+
+@needs_tools
+@pytest.mark.parametrize("argv", [["--ports", "--client-port", "9000"], ["--new-address", "192.0.2.77"]])
+def test_a_move_says_to_run_up_and_not_restart(set_up, argv):
+    # A restart keeps the ports Docker opened before, where nervus no longer listens, and its health check,
+    # asked inside the container, would still call it up.
+    place, _ = set_up
+    code, said = run_setup(place, *argv, "--yes")
+    assert code == 0, said
+    assert "not docker compose restart" in " ".join(said.split())
+
+
+@needs_tools
+def test_a_drop_in_from_before_keeps_the_release_s_own_last_line_when_its_flags_change(set_up):
+    # Written before ADR-0035: the image's command line, ending with its own --ui-port 8443, then the two flags.
+    place, _ = set_up
+    before = container.drop_in_text(place.unit, {"--ui-url": "https://nervus.example:8443",
+                                                 "--published-on": "192.0.2.10"})
+    text = container.with_flags(before, {"--bind-port": "9000", "--ui-port": "9443",
+                                         "--ui-url": "https://nervus.example:9443", "--published-on": "192.0.2.10"})
+    assert text.count("    --ui-port 8443 \\\n") == 1, text
+    assert text.endswith("    --bind-port 9000 \\\n    --ui-port 9443 \\\n    --ui-url https://nervus.example:9443 \\\n"
+                         "    --published-on 192.0.2.10\n")
+    assert text.replace("    --bind-port 9000 \\\n    --ui-port 9443 \\\n", "").replace(":9443", ":8443") == before
+
+
+# --- the operator's word on As built items 10 and 11 (2026-11-29) --------------------------------------------
+
+@needs_tools
+def test_new_address_checks_the_ports_there_and_asks_where_one_is_taken(set_up):
+    place, _ = set_up
+    checked, prompts = [], []
+    code, said = run_setup(place, "--new-address", "192.0.2.77", answers=["", "yes"], taken={8000},
+                           checked=checked, prompts=prompts)
+    assert code == 0, said
+    assert checked[0] == ("192.0.2.77", 8000, False) and ("192.0.2.77", 8443, False) in checked
+    assert prompts[0] == "Port for clients and machines (Enter alone takes 8001): "
+    assert said.index("Port 8000, nervus' port for clients and machines, is taken on 192.0.2.77") \
+        < said.index("It will move nervus from 192.0.2.10 to 192.0.2.77")
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.published_on) == (8001, 8443, "192.0.2.77")
+    env = env_of(place)
+    assert (env["NERVUS_ADDRESS"], env["NERVUS_CLIENT_PORT"], env["NERVUS_UI_PORT"]) == ("192.0.2.77", "8001", "8443")
+    assert "Each client must change the port in nervus' address" in said
+
+
+@needs_tools
+def test_new_address_with_a_port_taken_there_and_yes_stops_before_changing_anything(set_up):
+    place, _ = set_up
+    cert, drop_in, env = ((place.state / "secrets" / "tls.crt").read_bytes(), place.drop_in.read_text(),
+                          (place.here / ".env").read_text())
+    with pytest.raises(Refused, match="port 8443, nervus' port for the web UI, is taken on 192.0.2.77.*--ui-port.*"
+                                      "no one is there to answer"):
+        run_setup(place, "--new-address", "192.0.2.77", "--yes", taken={8443})
+    with pytest.raises(Refused, match="--client-port 9000: port 9000 is taken on 192.0.2.77"):
+        run_setup(place, "--new-address", "192.0.2.77", "--client-port", "9000", "--yes", taken={9000})
+    assert (place.state / "secrets" / "tls.crt").read_bytes() == cert
+    assert place.drop_in.read_text() == drop_in and (place.here / ".env").read_text() == env
+
+
+@needs_tools
+def test_new_address_takes_the_ports_given_with_it(set_up):
+    place, _ = set_up
+    code, said = run_setup(place, "--new-address", "192.0.2.77", "--client-port", "9000", "--ui-port", "9443", "--yes")
+    assert code == 0, said
+    args = effective(place)
+    assert (args.bind_port, args.ui_port, args.ui_url, args.published_on) == (
+        9000, 9443, "https://nervus.example:9443", "192.0.2.77")
+
+
+def backed_up(tmp_path, *setup_args: str, before_0035: bool = False):
+    """A nervus set up with those arguments and backed up, and fresh storage beside it with that backup in its
+    backups folder: the fresh place, the backup's name, and the recovery key that opens it. `before_0035`: its
+    drop-in as setup wrote it before ADR-0035, naming no port of its own."""
+    place = make_place(tmp_path / "first")
+    code, said = run_setup(place, "--address", "192.0.2.10", "--name", "nervus.example", *setup_args, "--yes")
+    assert code == 0, said
+    if before_0035:
+        # Its release's own command line on other ports than 8000 and 8443, so that what is read is the drop-in's,
+        # not a default (found by the second review).
+        place.drop_in.write_text(container.drop_in_text(place.unit, {"--ui-url": "https://nervus.example:8543",
+                                                                     "--published-on": "192.0.2.10"})
+                                 .replace("--bind-port 8000 \\\n", "--bind-port 8100 \\\n")
+                                 .replace("--ui-port 8443 \\\n", "--ui-port 8543 \\\n"))
+    ctl.backup(ctl.read_unit(place.unit), io.StringIO())
+    made = ctl.restore.listing(place.backups)[0].name
+    fresh = make_place(tmp_path / "fresh")
+    shutil.copy2(place.backups / made, fresh.backups / made)
+    return fresh, made, next(word for word in said.split() if word.startswith("AGE-SECRET-KEY-"))
+
+
+def restore_onto(fresh: Place, made: str, private: str, *argv: str, answers=None, taken=(), checked=None,
+                 keys: list | None = None) -> tuple[int, str]:
+    """Setup --restore of that backup onto the fresh storage; each time the recovery key is asked for noted in
+    `keys`."""
+    setup, out = make_setup(fresh, answers, taken=taken, checked=checked)
+
+    def secret(prompt):
+        if keys is not None:
+            keys.append(prompt)
+        return private
+    setup.secret = secret
+    code = setup.run(parser().parse_args(["--restore", made, "--address", "192.0.2.10", "--name", "nervus.example",
+                                          *argv]))
+    return code, out.getvalue()
+
+
+@needs_tools
+def test_a_restore_starts_from_the_ports_the_backup_s_nervus_was_on(tmp_path):
+    # The operator's word on As built item 10 ("The backup's ports"): its clients use those.
+    fresh, made, private = backed_up(tmp_path, "--client-port", "9000", "--ui-port", "9443")
+    checked, keys = [], []
+    code, said = restore_onto(fresh, made, private, "--yes", checked=checked, keys=keys)
+    assert code == 0, said
+    assert checked == [("192.0.2.10", 9000, False), ("192.0.2.10", 9443, False)]
+    assert len(keys) == 1  # asked once, before the plan, and used for the restore too
+    args = effective(fresh)
+    assert (args.bind_port, args.ui_port, args.ui_url) == (9000, 9443, "https://nervus.example:9443")
+    env = env_of(fresh)
+    assert (env["NERVUS_CLIENT_PORT"], env["NERVUS_UI_PORT"]) == ("9000", "9443")
+    assert "setup --ports" not in said and "LOCKDOWN" in said
+
+
+@needs_tools
+def test_a_restore_asks_where_a_port_of_the_backup_s_is_taken_and_says_its_clients_use_that_one(tmp_path):
+    fresh, made, private = backed_up(tmp_path, "--client-port", "9000")
+    code, said = restore_onto(fresh, made, private, answers=["", "yes"], taken={9000})
+    assert code == 0, said
+    assert "Port 9000, nervus' port for clients and machines, is taken on 192.0.2.10" in said
+    assert effective(fresh).bind_port == 9001
+    words = " ".join(said.split())
+    assert "in place of the backup's 9000" in words and "docker compose run --rm setup --ports" in words
+
+
+@needs_tools
+def test_ports_given_at_a_restore_win_over_the_backup_s(tmp_path):
+    fresh, made, private = backed_up(tmp_path, "--client-port", "9000", "--ui-port", "9443")
+    code, said = restore_onto(fresh, made, private, "--client-port", "9100", "--ui-port", "9543", "--yes")
+    assert code == 0, said
+    assert (effective(fresh).bind_port, effective(fresh).ui_port) == (9100, 9543)
+
+
+@needs_tools
+def test_a_backup_from_before_adr_0035_gives_the_ports_its_release_s_command_line_named(tmp_path):
+    # It names none of its own after the release's command line, which it copies: those are the ports it was on.
+    fresh, made, private = backed_up(tmp_path, before_0035=True)
+    checked = []
+    code, said = restore_onto(fresh, made, private, "--yes", checked=checked)
+    assert code == 0, said
+    assert checked == [("192.0.2.10", 8100, False), ("192.0.2.10", 8543, False)]
+
+
+def test_drop_ins_that_name_no_port_give_8000_and_8443():
+    from nervus.container_setup import Ports, drop_in_ports
+    assert drop_in_ports([]) == Ports(8000, 8443)
+    assert drop_in_ports(["[Service]\nRestart=always\n"]) == Ports(8000, 8443)
+    assert drop_in_ports(["[Service]\nExecStart=\nExecStart=/x/nervus --bind-port 8100 --ui-port 8543\n"]) == Ports(8100, 8543)
+
+
+@needs_tools
+def test_a_restore_with_the_wrong_key_stops_before_anything_is_made(tmp_path):
+    fresh, made, _ = backed_up(tmp_path)
+    other = __import__("subprocess").run(["age-keygen"], capture_output=True, text=True).stdout
+    wrong = next(line for line in other.splitlines() if line.startswith("AGE-SECRET-KEY-"))
+    with pytest.raises(Refused, match="not the one this backup was locked to.*nothing changed"):
+        restore_onto(fresh, made, wrong, "--yes")
+    assert sorted(p.name for p in fresh.state.iterdir()) == ["backups"]
+
+
+@needs_tools
+def test_a_restore_s_last_words_say_a_port_given_was_given_not_taken(tmp_path):
+    fresh, made, private = backed_up(tmp_path, "--client-port", "9000", "--ui-port", "9443")
+    code, said = restore_onto(fresh, made, private, "--client-port", "9100", "--yes")
+    assert code == 0, said
+    words = " ".join(said.split())
+    assert "Its port for clients and machines is 9100, as given, in place of the backup's 9000" in words
+    assert "was taken here" not in words

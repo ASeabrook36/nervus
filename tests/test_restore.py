@@ -937,3 +937,21 @@ async def test_recovery_key_does_not_write_through_a_symlink_at_the_staging_name
     assert rc == 0, out
     assert outside.read_text() == "original\n"  # not written through
     assert (nervus.secrets / "recovery.pub").read_text().strip().startswith("age1")
+
+
+async def test_restore_takes_the_recovery_key_on_a_descriptor_as_install_sh_hands_it_on(first, second, systemctl):
+    # ADR-0035, the operator's word on As built item 10: install.sh asks for the key once, before its plan, to
+    # read the backup's ports, and hands it to the restore through a pipe, so it is not asked for again.
+    await first.ctl("backup")
+    backup = first.backups()[0]
+    read, write = os.pipe()
+    os.write(write, first.private.encode() + b"\n")
+    os.close(write)
+    rc, out = await second.ctl("restore", str(backup), "--identity-fd", str(read), ask=lambda _: "restore",
+                               secret=lambda _: pytest.fail("the key was asked for again"))
+    assert rc == 0, out
+    read, write = os.pipe()
+    os.close(write)
+    rc, out = await second.ctl("restore", str(backup), "--yes", "--identity-fd", str(read),
+                               secret=lambda _: pytest.fail("the key was asked for"))
+    assert rc == 1 and "no recovery key came on --identity-fd" in out

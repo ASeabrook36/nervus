@@ -2,8 +2,10 @@
 
 How an AI client (Claude Code, Codex, Cursor) reaches your machines through nervus: setting up the
 computer it runs on, checking it, saving a file from a host or VM onto your own machine, and making
-a VM to work in. Replace `<nervus>` with the name your clients reach nervus by. Each section says
-which decision record (`decisions/`) explains why it works this way.
+a VM to work in. Replace `<nervus>` with the name your clients reach nervus by. 8000 is nervus' port for
+clients unless the installer or the image's setup found it taken and another was chosen (ADR-0035): then
+use that one where this guide says 8000. The lines nervus' web UI gives carry it already. Each section
+says which decision record (`decisions/`) explains why it works this way.
 
 ## Set up the computer your client runs on, with one line (ADR-0032)
 
@@ -75,7 +77,9 @@ Auth    Authorization: Bearer <token>, printed by the helper when the client con
 Trust   nervus' root, saved once on the client's machine
 ```
 
-The line above gives a client all three. The sections below say how each works, and how to give
+The line above gives a client all three. If nervus moves to other ports later (`docs/install.md`, "If
+nervus' ports must change"), change the port in nervus' URL in each client's settings: its token and its
+saved root stay as they are. The sections below say how each works, and how to give
 them by hand, from a copy of this repository: the way a client set up before ADR-0032 has them,
 which keeps working unchanged.
 

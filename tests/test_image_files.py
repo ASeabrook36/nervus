@@ -36,9 +36,11 @@ def test_the_image_is_named_by_release_and_its_default_is_this_release():
 
 
 def test_nervus_ports_are_opened_on_the_setup_address_alone():
-    # Question 3: never every address of the machine.
+    # Question 3: never every address of the machine. ADR-0035: the ports setup chose, which nervus listens on
+    # inside its container too, or else 8000 and 8443.
     ports = SERVICES["nervus"]["ports"]
-    assert [(p["target"], p["published"]) for p in ports] == [(8000, "8000"), (8443, "8443")]
+    assert [(p["target"], p["published"]) for p in ports] == [
+        ("${NERVUS_CLIENT_PORT:-8000}", "${NERVUS_CLIENT_PORT:-8000}"), ("${NERVUS_UI_PORT:-8443}", "${NERVUS_UI_PORT:-8443}")]
     assert all(p["host_ip"] == "${NERVUS_ADDRESS:-127.0.0.1}" for p in ports)
     for name, service in SERVICES.items():
         if name != "nervus":
@@ -222,3 +224,25 @@ def test_nervus_and_its_backup_log_to_docker_s_rotating_store():
     # Found by the first trial (procedure 074): the health check answers twice a minute.
     for name in ("nervus", "backup"):
         assert SERVICES[name]["logging"] == {"driver": "local", "options": {"max-size": "10m", "max-file": "5"}}, name
+
+
+def test_docker_compose_reads_the_ports_setup_chose_or_else_8000_and_8443(tmp_path):
+    # ADR-0035: what Docker itself makes of the compose file, where it can be asked (it reads, and runs nothing).
+    import shutil
+    import json
+    if shutil.which("docker") is None:
+        pytest.skip("no docker here to read the compose file")
+    (tmp_path / "compose.yaml").write_text((REPO / "compose.yaml").read_text())
+
+    def published(env: str) -> list[tuple]:
+        (tmp_path / ".env").write_text("NERVUS_IMAGE=ghcr.io/someone/nervus\n" + env)
+        done = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=tmp_path, capture_output=True,
+                              text=True, timeout=60)
+        if done.returncode != 0 and "compose" in done.stderr and "unknown" in done.stderr:
+            pytest.skip("no docker compose here")
+        assert done.returncode == 0, done.stderr
+        ports = json.loads(done.stdout)["services"]["nervus"]["ports"]
+        return [(p["target"], p["published"], p["host_ip"]) for p in ports]
+    assert published("") == [(8000, "8000", "127.0.0.1"), (8443, "8443", "127.0.0.1")]
+    assert published("NERVUS_ADDRESS=192.0.2.10\nNERVUS_CLIENT_PORT=9000\nNERVUS_UI_PORT=9443\n") == [
+        (9000, "9000", "192.0.2.10"), (9443, "9443", "192.0.2.10")]
