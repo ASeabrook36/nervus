@@ -736,9 +736,13 @@ def _systemctl(*args: str) -> None:
     except FileNotFoundError:
         # nervus' container image has no service manager: there a backup is restored by its setup,
         # with nervus stopped, on fresh storage (ADR-0034, "Settled already").
+        # Setup's command alone on its line, Linux's; Docker Desktop's way beside it (found by the second review of
+        # ADR-0036's build).
         raise ConfigError(f"there is no systemctl here to {args[0]} nervus with. In nervus' container image a "
-                          "backup is restored by its setup, on fresh storage: docker compose run --rm setup "
-                          "--restore <backup>") from None
+                          "backup is restored by its setup, on fresh storage, in the folder its compose file is in. "
+                          "On Linux:\n  docker compose run --rm setup --restore <backup>\nIn Docker Desktop, on a Mac "
+                          "or Windows, the guide's Docker Desktop restore line, which finds this computer's address "
+                          "and runs setup Docker Desktop's way (docs/install.md, The container image)") from None
     if done.returncode != 0:
         raise ConfigError(f"systemctl {' '.join(args)} failed: {(done.stderr or done.stdout).strip()}")
 

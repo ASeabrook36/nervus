@@ -23,6 +23,7 @@ import errno
 import io
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -772,6 +773,9 @@ def test_the_page_names_the_release_before_to_run_again_once_it_had_an_image(pre
     _, page = _made(_run(preview, out=out), out)
     assert "cd ~/nervus && NERVUS_VERSION=0.6.0 docker compose up -d --wait" in page
     assert "$env:NERVUS_VERSION='0.6.0'" in page
+    # Removed however the command ends, even stopped by Ctrl+C (found by the second review).
+    assert ('Set-Location "$HOME\\nervus"; try { $env:NERVUS_VERSION=\'0.6.0\'; docker compose up -d --wait } finally '
+            "{ Remove-Item Env:NERVUS_VERSION }") in page
 
 
 def test_a_release_before_any_image_is_never_named_to_run_again(preview, tmp_path):
@@ -868,3 +872,217 @@ def test_the_page_says_the_installer_and_setup_ask_for_another_port_where_one_is
     # ADR-0035: the lines need no change, since both ask; the page says so before the lines are pasted.
     page = " ".join(_module().page("https://example.test/download", "ab" * 32, "9.8.7", []).split())
     assert page.count("asks for another port where one of nervus' two is taken") == 2
+
+
+# --- Docker Desktop's lines find the computer's address on its home network (ADR-0036) ---------------------
+
+FOUND = "192.0.2.50"
+NEEDS_THE_MAC_LINE = pytest.mark.skipif(shutil.which("curl") is None or shutil.which("shasum") is None,
+                                        reason="the Mac's line needs curl and shasum, and this machine lacks one")
+NEEDS_POWERSHELL = pytest.mark.skipif(shutil.which("pwsh") is None or shutil.which("curl") is None,
+                                      reason="Windows' lines are run here in PowerShell 7, and this machine has no pwsh "
+                                             "or no curl")
+
+
+def _standin_network(bin_dir: Path) -> Path:
+    """A Mac's route and ipconfig, as NETWORK says: "<interface> <address>", the default route's interface and its
+    address; or empty, where the line finds none: route finds no default route, in a Mac's words."""
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "route").write_text(
+        '#!/bin/sh\n[ "$*" = "-n get default" ] || exit 64\n'
+        'if [ -z "$NETWORK" ]; then echo "route: writing to routing socket: not in table" >&2; exit 1; fi\n'
+        'echo "   route to: default"\necho "destination: default"\necho "    gateway: 192.0.2.1"\n'
+        'echo "  interface: ${NETWORK%% *}"\necho "      flags: <UP,GATEWAY,DONE,STATIC,PRCLONING,GLOBAL>"\n')
+    (bin_dir / "ipconfig").write_text(
+        '#!/bin/sh\nif [ "$1" = getifaddr ] && [ -n "$NETWORK" ] && [ "$2" = "${NETWORK%% *}" ]; then\n'
+        '  echo "${NETWORK#* }"; exit 0\nfi\nexit 1\n')
+    for name in ("route", "ipconfig"):
+        (bin_dir / name).chmod(0o755)
+    return bin_dir
+
+
+def _standin_programs(bin_dir: Path, record: Path) -> Path:
+    """A docker that writes down each call, each argument on a line of its own as the program was given it, and runs
+    nothing; and Windows' curl.exe and tar.exe, this machine's curl and tar. Each a program of its own, never a shell
+    or PowerShell function, so that the shell passes it its arguments as it passes any program's: how many it gets,
+    an empty one included, is what is written down."""
+    bin_dir.mkdir(exist_ok=True)
+    scripts = {"docker": '#!/bin/sh\n{ echo call; for arg in "$@"; do printf "arg %s\\n" "$arg"; done; } >> '
+                         f"{shlex.quote(str(record))}\n",
+               "curl.exe": '#!/bin/sh\nexec curl "$@"\n', "tar.exe": '#!/bin/sh\nexec tar "$@"\n'}
+    for name, text in scripts.items():
+        (bin_dir / name).write_text(text)
+        (bin_dir / name).chmod(0o755)
+    return bin_dir
+
+
+def _calls(record: Path) -> list[list[str]]:
+    """docker's calls, as _standin_programs' docker wrote them down: each a list of its arguments."""
+    calls: list[list[str]] = []
+    for line in record.read_text().splitlines():
+        if line == "call":
+            calls.append([])
+        else:
+            calls[-1].append(line.removeprefix("arg "))
+    return calls
+
+
+def _setup_options(call: list[str]):
+    """What setup is given, as setup's own parser reads it."""
+    from nervus.container_setup import parser
+    assert call[:4] == ["compose", "run", "--rm", "setup"], call
+    return parser().parse_args(call[4:])
+
+
+def _paste_in(shell: str, line: str, home: Path, bin_dir: Path, network: str) -> subprocess.CompletedProcess:
+    """The line pasted into bash, or into zsh, a Mac's own shell since 2019, without the person's own settings."""
+    home.mkdir(exist_ok=True)
+    return subprocess.run([shell, *(["-f"] if shell == "zsh" else []), "-c", line], cwd=home, capture_output=True,
+                          text=True, timeout=120, env={**os.environ, "HOME": str(home), "NETWORK": network,
+                                                       "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+
+
+@NEEDS_THE_MAC_LINE
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_the_mac_line_finds_the_computer_s_address_and_hands_it_to_setup(preview, tmp_path, shell):
+    # Question 3 a: the line finds it, on the computer itself: the default route's interface, and its address there.
+    if shutil.which(shell) is None:
+        pytest.skip(f"this machine has no {shell}")
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, "--url", f"file://{out}", out=out), out)
+    line = _docker_line(page, checks="shasum -a 256 -c -")
+    record, home = tmp_path / "docker-was-asked", tmp_path / "home"
+    bin_dir = _standin_network(_standin_programs(tmp_path / "bin", record))
+    # Where none is found the line goes on, and hands setup an empty --offer, which then offers this computer alone.
+    for network, offer in ((f"en7 {FOUND}", FOUND), ("", "")):
+        done = _paste_in(shell, line, home, bin_dir, network)
+        assert done.returncode == 0, done.stdout + done.stderr
+        calls = _calls(record)
+        assert calls == [["volume", "create", "nervus-data"], ["compose", "run", "--rm", "setup", "--desktop",
+                                                               f"--offer={offer}"], ["compose", "up", "-d", "--wait"]]
+        opts = _setup_options(calls[1])
+        assert opts.desktop and opts.offer == offer
+        assert "not in table" not in done.stderr
+        record.unlink()
+    # Its upgrade line and the line that runs the release before again, there too.
+    upgrade = _docker_line(page, "cd ~/nervus && ", UPGRADE_ENDS, checks="shasum -a 256 -c -")
+    done = _paste_in(shell, upgrade, home, bin_dir, "")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _calls(record) == [["compose", "pull"], ["compose", "up", "-d", "--wait"]]
+    record.unlink()
+    back = [line for line in page.splitlines() if line.startswith("cd ~/nervus && NERVUS_VERSION=")]
+    assert back == ["cd ~/nervus && NERVUS_VERSION=0.6.0 docker compose up -d --wait"]
+    done = _paste_in(shell, back[0], home, bin_dir, "")
+    assert done.returncode == 0 and _calls(record) == [["compose", "up", "-d", "--wait"]], done.stdout + done.stderr
+
+
+POWERSHELL_STANDINS = r"""
+# Windows' own commands, as on a computer on its home network by Ethernet (interface 4) and by Wi-Fi (7) at once, both
+# connected, both default routes of route metric 0, Ethernet's interface metric the lower: Ethernet's is the default
+# route, by the sum of the two metrics, as Windows chooses. Listed before them, a VPN's adapter (12), whose route's
+# metric is the highest and whose interface's the lowest; after them, an adapter now disconnected whose sum is the
+# lowest (9); and Docker Desktop's own adapter, with no default route (20). So a sort by the route's metric alone
+# takes Wi-Fi's, listed first of the two, and by the interface's alone the VPN's (found by the second review). The
+# routes carry no InterfaceMetric: Get-NetRoute's are not read for it, Get-NetIPInterface's are.
+function Get-NetRoute {
+    [CmdletBinding()] param([string]$DestinationPrefix)
+    if (-not $env:NETWORK -or $DestinationPrefix -ne '0.0.0.0/0') { return }
+    foreach ($index in 12, 7, 4, 9) {
+        [pscustomobject]@{ DestinationPrefix = '0.0.0.0/0'; InterfaceIndex = $index; RouteMetric = $(if ($index -eq 12) { 256 } else { 0 }) }
+    }
+}
+function Get-NetIPInterface {
+    [CmdletBinding()] param([int]$InterfaceIndex, [string]$AddressFamily)
+    if ($AddressFamily -ne 'IPv4') { throw "asked for $AddressFamily" }
+    $metric = @{ 12 = 1; 7 = 35; 4 = 25; 9 = 5; 20 = 15 }[$InterfaceIndex]
+    if ($null -ne $metric) { [pscustomobject]@{ InterfaceIndex = $InterfaceIndex; AddressFamily = 'IPv4'; InterfaceMetric = $metric } }
+    # The VPN's interface given twice, as two IPv4 settings for one index: summing an array failed, and that route
+    # sorted first (found by the third review).
+    if ($InterfaceIndex -eq 12) { [pscustomobject]@{ InterfaceIndex = 12; AddressFamily = 'IPv4'; InterfaceMetric = 1 } }
+}
+function Get-NetIPConfiguration {
+    [CmdletBinding()] param([int[]]$InterfaceIndex)
+    function adapter($index, $status, $address, $gateway) {
+        [pscustomobject]@{ InterfaceIndex = $index; NetAdapter = [pscustomobject]@{ Status = $status };
+                           IPv4DefaultGateway = $(if ($gateway) { [pscustomobject]@{ NextHop = $gateway } });
+                           IPv4Address = @([pscustomobject]@{ IPAddress = $address }) }
+    }
+    if (-not $env:NETWORK) { return }
+    $all = @((adapter 12 'Up' '198.51.100.9' '198.51.100.1'), (adapter 7 'Up' '192.0.2.51' '192.0.2.1'),
+             (adapter 4 'Up' $env:NETWORK '192.0.2.1'), (adapter 9 'Disconnected' '203.0.113.4' '203.0.113.1'),
+             (adapter 20 'Up' '172.20.0.1' $null))
+    if ($PSBoundParameters.ContainsKey('InterfaceIndex')) { $all | Where-Object { $InterfaceIndex -contains $_.InterfaceIndex } }
+    else { $all }
+}
+"""
+
+
+def _powershell(line: str, home: Path, bin_dir: Path, network: str, passing: str) -> subprocess.CompletedProcess:
+    """The line run in PowerShell 7 with Windows' own commands stood in for, passing a program its arguments as
+    Windows PowerShell 5 does ("Legacy"), or as PowerShell 7 does ("Standard")."""
+    script = f"$PSNativeCommandArgumentPassing = '{passing}'\n" + POWERSHELL_STANDINS + line
+    return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], cwd=home, capture_output=True,
+                          text=True, timeout=180, env={**os.environ, "HOME": str(home), "NETWORK": network,
+                                                       "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+
+
+@NEEDS_POWERSHELL
+@pytest.mark.parametrize("passing", ["Legacy", "Standard"])
+def test_the_windows_line_finds_the_default_route_s_address_and_hands_it_to_setup(preview, tmp_path, passing):
+    # The IPv4 default route with the lowest metric, its route's and its interface's, on a connected adapter: not
+    # the first adapter listed with a default gateway, which here is a VPN's.
+    out = tmp_path / "out"
+    _, page = _made(_run(preview, "--url", f"file://{out}", out=out), out)
+    found = [line for line in page.splitlines() if line.startswith("New-Item ")]
+    assert len(found) == 1, page
+    record, home = tmp_path / "docker-was-asked", tmp_path / "home"
+    home.mkdir()
+    bin_dir = _standin_programs(tmp_path / "bin", record)
+    for network, offer in ((FOUND, FOUND), ("", "")):
+        done = _powershell(found[0], home, bin_dir, network, passing)
+        assert done.returncode == 0, done.stdout + done.stderr
+        calls = _calls(record)
+        assert calls == [["volume", "create", "nervus-data"], ["compose", "run", "--rm", "setup", "--desktop",
+                                                               f"--offer={offer}"], ["compose", "up", "-d", "--wait"]], \
+            done.stdout + done.stderr
+        assert _setup_options(calls[1]).offer == offer
+        record.unlink()
+    assert (home / "nervus" / ".env").read_text().strip() == "NERVUS_IMAGE=ghcr.io/example-owner/nervus"
+    # The test tells the sum from either metric alone: sorted by the route's metric alone the line takes Wi-Fi's
+    # address, and by the interface's alone the VPN's (found by the second review).
+    order = _module().WINDOWS_ROUTE_ORDER
+    assert f"Sort-Object {{ {order} }}" in found[0]
+    alone = {"$_.RouteMetric": "192.0.2.51", order.split(" + ", 1)[1]: "198.51.100.9"}
+    for key, wrong in alone.items():
+        done = _powershell(found[0].replace(order, key), home, bin_dir, FOUND, passing)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert _calls(record)[1][-1] == f"--offer={wrong}", key
+        record.unlink()
+    # Its upgrade line and the line that runs the release before again: none uses && or ||, which Windows
+    # PowerShell 5 has not.
+    windows = [line for line in page.splitlines() if line.startswith(('New-Item ', 'Set-Location '))]
+    assert len(windows) == 3 and not [line for line in windows if "&&" in line or "||" in line], windows
+    for line, then in ((windows[1], [["compose", "pull"], ["compose", "up", "-d", "--wait"]]),
+                       (windows[2], [["compose", "up", "-d", "--wait"]])):
+        done = _powershell(line, home, bin_dir, FOUND, passing)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert _calls(record) == then, line
+        record.unlink()
+
+
+def test_the_page_says_docker_desktop_s_lines_find_the_address_and_what_windows_firewall_asks():
+    page = " ".join(_module().page("https://example.test/download", "ab" * 32, "9.8.7", []).split())
+    assert page.count("finds this computer's address on its home network") == 2  # the Mac's line and Windows'
+    assert "Enter taking it" in page and "this computer alone" in page and "none can be added" in page
+    assert "Windows' own firewall may ask" in page
+    # Windows marks a network it has just joined Public (found by the review).
+    assert ("allow it on private networks, and if Windows has your home network as Public, as it marks a network it "
+            "has just joined, set it to Private in Windows' network settings") in page
+    assert "yet to be seen on a Windows computer" in page
+    # Only what is known of a changed address, and never a move to a cafe's network (found by the reviews).
+    assert ("Away from the home network nervus cannot be reached; back there with the same address nothing needs "
+            "moving, and if clients cannot reach it, `docker compose up -d --force-recreate --wait`, in its folder, "
+            "starts it again. Move it only when the home network gives the computer a new address") in page
+    for unsaid in ("on that computer alone (tier 3)", "private networks alone", "does not start nervus",
+                   "Docker Desktop refuses", "works again"):
+        assert unsaid not in page, unsaid

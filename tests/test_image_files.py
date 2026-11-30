@@ -246,3 +246,15 @@ def test_docker_compose_reads_the_ports_setup_chose_or_else_8000_and_8443(tmp_pa
     assert published("") == [(8000, "8000", "127.0.0.1"), (8443, "8443", "127.0.0.1")]
     assert published("NERVUS_ADDRESS=192.0.2.10\nNERVUS_CLIENT_PORT=9000\nNERVUS_UI_PORT=9443\n") == [
         (9000, "9000", "192.0.2.10"), (9443, "9443", "192.0.2.10")]
+
+
+
+def test_the_compose_file_s_comments_say_where_each_command_holds_and_where_windows_forms_are():
+    # Its comments gave bash's forms alone, and Linux's setup, which in Docker Desktop takes Linux's way (found by the
+    # second review). This reads the comments' words; it runs nothing: tests/test_install_doc.py runs the guide's
+    # commands, which these are, in each shell.
+    header = " ".join((REPO / "compose.yaml").read_text().split("\nname: nervus", 1)[0].replace("#", " ").split())
+    for said in ("In this folder, once, on Linux:", "In Docker Desktop, on a Mac or Windows, the release page's line",
+                 "then, on Linux or a Mac:", "To run the release before again, on Linux or a Mac:",
+                 "docs/install.md, The container image, gives each command for Windows PowerShell"):
+        assert said in header, said

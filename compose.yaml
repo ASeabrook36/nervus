@@ -1,19 +1,22 @@
 # compose.yaml -- nervus in its container image (ADR-0034), for Docker Engine 28 or later with
 # Compose 2.20 or later, or Docker Desktop. Before Engine 28, other machines on the network could
 # route to a container's own address, past a port opened on one address alone. docs/install.md, "The container image", says it all;
-# the release page's lines run it. In this folder, once:
+# the release page's lines run it. In this folder, once, on Linux:
 #
 #   docker volume create nervus-data
-#   docker compose run --rm setup          (--this-computer: on this computer alone;
-#                                           --desktop: in Docker Desktop on a Mac or Windows)
+#   docker compose run --rm setup          (--this-computer: on this computer alone)
 #   docker compose up -d --wait
 #
-# To upgrade, put the next release's compose.yaml here, then:
+# In Docker Desktop, on a Mac or Windows, the release page's line does it, and finds the computer's address on
+# its home network, which it gives setup: setup --desktop --offer=<that address> (ADR-0036).
+# docs/install.md, The container image, gives each command for Windows PowerShell too.
+#
+# To upgrade, put the next release's compose.yaml here, then, on Linux or a Mac:
 #
 #   docker compose pull && docker compose up -d --wait
 #
-# nervus makes a backup by itself as it starts on a new release. To run the release before again:
-# NERVUS_VERSION=<its number> docker compose up -d --wait.
+# nervus makes a backup by itself as it starts on a new release. To run the release before again, on Linux
+# or a Mac: NERVUS_VERSION=<its number> docker compose up -d --wait.
 #
 # nervus-ctl: docker compose exec nervus nervus-ctl <command>; while nervus does not start,
 # docker compose run --rm ctl <command>. Neither's output is in Docker's log.

@@ -1,7 +1,8 @@
 """nervus-container: nervus in its container image (ADR-0034).
 
-    nervus-container setup [--this-computer | --desktop | --address <address> [--name <name>]...]
-                           [--client-port <port>] [--ui-port <port>] [--restore <backup>] [--yes]
+    nervus-container setup [--desktop [--offer <address>]] [--this-computer | --address <address>
+                           [--name <name>]...] [--client-port <port>] [--ui-port <port>]
+                           [--restore <backup>] [--yes]
     nervus-container start
     nervus-container daily-backup
     nervus-container health
@@ -89,8 +90,14 @@ FLAGS = ("--bind-port", "--ui-port", "--ui-url", "--published-on")
 CLIENT_PORT, UI_PORT = 8000, 8443
 # Each one a program not run as root may open, as nervus is never run as root (ADR-0035, "Settled already").
 LOWEST_PORT, HIGHEST_PORT = 1024, 65535
-NOT_SET_UP = ("nervus is not set up here yet, so it does not start. Run its setup once, in a terminal, in the "
-              "folder its compose file is in: docker compose run --rm setup. Docker starts nervus again by "
+# Setup's command alone on its line for Linux, so that pasted alone it is right; in Docker Desktop, where that command
+# takes Linux's way inside Docker Desktop's own virtual machine, the release page's line again, which finds the
+# computer's address and runs setup's Docker Desktop way (ADR-0036; found by the second review of its build).
+SET_UP_HOW = ("Run its setup once, in a terminal, in the folder its compose file is in. On Linux:\n"
+              "  docker compose run --rm setup\n"
+              "In Docker Desktop, on a Mac or Windows, paste the release page's Docker Desktop line again instead: it "
+              "finds this computer's address on its home network and runs setup Docker Desktop's way")
+NOT_SET_UP = (f"nervus is not set up here yet, so it does not start. {SET_UP_HOW}. Docker starts nervus again by "
               "itself, and it starts once setup has finished (docs/install.md, The container image)")
 # A backup a day (ADR-0027 question 4), as the timer makes one: checked every hour, made once the newest the
 # daily keeping holds is this old. A little under a day, so that one check an hour keeps it near daily.
@@ -297,9 +304,15 @@ def _number(release: str) -> tuple[int, ...]:
     return tuple(int(part) for part in release.split("-", 1)[0].split("."))
 
 
-def go_back_line(was: str) -> str:
-    """The line that runs the release before again (question 5)."""
-    return f"NERVUS_VERSION={was.split('-', 1)[0]} docker compose up -d --wait"
+def go_back_lines(was: str) -> str:
+    """The lines that run the release before again (question 5), each shell's on a line of its own and never joined,
+    so that each, pasted alone, is right (found by the reviews of ADR-0036's build): Linux's and a Mac's, the one it
+    always was; and Windows PowerShell's, where a setting is not given by NAME=value before a command, removed
+    however the command ends, Ctrl+C included, so that no later line in that window runs the release before."""
+    number = was.split("-", 1)[0]
+    return (f"in the folder its compose file is in, on Linux or a Mac:\n  NERVUS_VERSION={number} docker compose up -d "
+            f"--wait\nor in Windows PowerShell:\n  try {{ $env:NERVUS_VERSION='{number}'; docker compose up -d --wait }} "
+            "finally { Remove-Item Env:NERVUS_VERSION }")
 
 
 def release_changed(place: Place, service: ctl.Service, was: str | None, now: str, out) -> None:
@@ -307,16 +320,18 @@ def release_changed(place: Place, service: ctl.Service, was: str | None, now: st
     upgrade is, and the change recorded. Raises ConfigError if any of it fails: nervus then does not start."""
     from_words = f"where {was} last ran" if was else "where no release is recorded as having run"
     if not service.recovery_key.exists():
+        # Each command alone on its line, so that copied it is right (found by the third review of ADR-0036's build).
         raise ConfigError(f"nervus starts on {now}, {from_words}, and a backup is made before a new release "
-                          f"starts, but there is no recovery key to lock it to ({service.recovery_key}). Make one, in a "
-                          "container whose output Docker does not log: docker compose run --rm ctl recovery-key"
-                          + (f"; or go back: {go_back_line(was)}" if was else ""))
+                          f"starts, but there is no recovery key to lock it to ({service.recovery_key}). Make one, in the "
+                          "folder its compose file is in, in a container whose output Docker does not log:\n"
+                          "  docker compose run --rm ctl recovery-key"
+                          + (f"\nOr go back, {go_back_lines(was)}" if was else ""))
     try:
         made = ctl.make_backup(service)
     except ConfigError as exc:
         raise ConfigError(f"nervus starts on {now}, {from_words}, and the backup made before a new release starts "
                           f"failed: {exc}. It does not start without it"
-                          + (f". To go back: {go_back_line(was)}" if was else "")) from None
+                          + (f". To go back, {go_back_lines(was)}" if was else "")) from None
     name = Path(made["file"]).name
     print(f"nervus starts on {now}, {from_words}: a backup first, {name}", file=out)
     said = io.StringIO()
@@ -415,7 +430,7 @@ def health(place: Place, out=sys.stdout, run=subprocess.run) -> int:
     from nervus.__main__ import parse_args
 
     if not place.set_up.exists():
-        print("not set up: docker compose run --rm setup", file=out)
+        print(f"not set up. {SET_UP_HOW}", file=out)
         return 1
     try:
         service = ctl.read_unit(place.unit)

@@ -24,6 +24,7 @@ import pytest
 from nervus import backup, ctl, restore
 from test_first_run_docs import README
 from test_install_sh import Machine, _files, _given_to_nervus, _mode, _named, _release, _script, _tree
+from test_release_archive import FOUND, POWERSHELL_STANDINS, _module, _standin_network
 
 INSTALL = Path(__file__).resolve().parent.parent / "docs" / "install.md"
 
@@ -670,6 +671,11 @@ def test_the_guides_docker_lines_are_the_release_pages_with_their_placeholders()
     assert block("docker-mac") in given and "shasum -a 256 -c -" in block("docker-mac")
     assert block("docker-windows", "powershell") in given
     assert block("docker-upgrade") in given and block("docker-upgrade").endswith("pull && docker compose up -d --wait")
+    # A Mac's and Windows' own, the upgrade and the release before run again (found by the review).
+    assert block("docker-upgrade-mac") in given and "shasum -a 256 -c -" in block("docker-upgrade-mac")
+    assert block("docker-upgrade-windows", "powershell") in given
+    assert block("docker-back").replace("<its number>", "0.9.9") in given
+    assert block("docker-back-windows", "powershell").replace("<its number>", "0.9.9") in given
     assert "--restore <the backup>" in block("docker-restore")
     assert "--new-address <nervus' new address>" in block("docker-new-address")
     assert block("docker-ports") == "cd ~/nervus && docker compose run --rm setup --ports && docker compose up -d --wait"
@@ -708,3 +714,254 @@ def test_the_guide_says_a_restore_starts_from_the_backup_s_ports_and_a_new_addre
     assert "checks nervus' ports on the new address" in guide
     changes = " ".join((REPO / "CHANGES.md").read_text().split("\n## 0.6.0\n", 1)[1].split("\n## ", 1)[0].split())
     assert "a restore starts from the ports the backup's nervus was on" in changes
+
+
+def test_the_guide_says_where_docker_desktop_s_nervus_is_reached_and_what_to_do_when_the_address_changes():
+    # ADR-0036: the home network first, Enter taking it; this computer alone second; nervus stays on the address
+    # chosen, and the guide gives Docker's words when it changes, the one command that moves it, and the router.
+    guide = " ".join(INSTALL.read_text().split())
+    for said in ("finds this computer's address on its home network", "Enter taking it", "this computer alone",
+                 "no other machine can reach nervus, so none can be added", "--offer",
+                 "ports are not available: exposing port TCP <address>:<port> -> 127.0.0.1:0: listen tcp4 "
+                 "<address>:<port>: bind: can't assign requested address",
+                 "docker compose run --rm setup --new-address", "have your router keep this computer's address",
+                 "Windows' own firewall may ask", FIREWALL, "setup --desktop --this-computer",
+                 "setup --desktop --address <this computer's address>",
+                 # Found by the reviews: only what is known of a changed address, never a move to a cafe's network
+                 # (question 4), and where the line looks for the address.
+                 "Away from the home network, as in a café, clients and machines cannot reach it. Back on the home "
+                 "network with the same address, nothing needs moving; if clients cannot reach nervus, start it "
+                 "again, whether it was not started meanwhile or still runs but cannot be reached",
+                 "At `docker compose up`, Docker Desktop says why, on a Mac in these words",
+                 "Windows' words are not yet seen. Started by Docker Desktop or the computer restarting, it is simply "
+                 "not started, and clients cannot reach it until it is started again, as above.",
+                 "Move it only when the home network gives the computer a new address",
+                 "the IPv4 Address of the adapter on the home network, Wi-Fi or Ethernet, not a VPN's",
+                 "Where the line found no address where it looks, an IPv4 address on a connected network adapter that "
+                 "the computer's default route uses, setup offers this computer alone alone"):
+        assert said in guide, said
+    for unsaid in ("nervus' ports are opened on 127.0.0.1, so clients on that computer reach it",
+                   "does not start nervus", "on no network", "private networks alone", "Docker Desktop refuses",
+                   "adapter with a Default Gateway", "reaches the internet through", "works again"):
+        assert unsaid not in guide, unsaid
+    changes = " ".join((REPO / "CHANGES.md").read_text().split("\n## 0.6.0\n", 1)[1].split("\n## ", 1)[0].split())
+    for said in ("ADR-0036", "home network", "this computer alone", "setup --new-address"):
+        assert said in changes, said
+    assert ("away from the home network it cannot be reached; back there with the same address nothing needs moving, "
+            "and if clients cannot reach it, `docker compose up -d --force-recreate --wait` starts it again. Only "
+            "when the home network gives the computer a new address does `setup --new-address` move it") in changes
+    for unsaid in ("its ports are opened on 127.0.0.1", "does not start it", "private networks alone",
+                   "Docker Desktop refuses", "works again", "Docker's words for it"):
+        assert unsaid not in changes, unsaid
+    # Its lines are wrapped as the file's others are (found by the third review: one was 141 characters).
+    assert max(len(line) for line in (REPO / "CHANGES.md").read_text().splitlines()) <= 105
+
+
+# Windows marks a network it has just joined Public, so "private networks alone" may shut out the home network itself
+# (found by the review); to be seen on a Windows computer.
+FIREWALL = ("allow it on private networks, and if Windows has your home network as Public, as it marks a network it "
+            "has just joined, set it to Private in Windows' network settings")
+
+
+# --- the guide's Docker Desktop and Windows commands, run where they are run (found by the review) -----------------
+
+PLACEHOLDERS = {"<command>": "signin", "<its name>": "b.age", "<the backup>": "b.age", "<its number>": "0.5.9",
+                "<nervus' new address>": "192.0.2.77", "<port>": "9000"}
+SHELLS = [("zsh", None), ("bash", None), ("pwsh", "Legacy"), ("pwsh", "Standard")]
+
+
+def _image_section() -> str:
+    return INSTALL.read_text().split("\n## In Docker: the container image", 1)[1].split("\n## 3. ", 1)[0]
+
+
+def _image_blocks(lang: str) -> dict[str, str]:
+    return dict(re.findall(rf"<!-- install:([a-z-]+) -->\n```{lang}\n(.*?)\n```", _image_section(), re.S))
+
+
+def _filled(command: str) -> str:
+    for placeholder, value in PLACEHOLDERS.items():
+        command = command.replace(placeholder, value)
+    assert not re.search(r"<[a-z' -]+>", command), command
+    return command
+
+
+def _run_where(shell: str, passing: str | None, command: str, home: Path, bin_dir: Path) -> list[list[str]]:
+    """The command run in a Mac's zsh or bash, or in PowerShell passing a program its arguments as Windows
+    PowerShell 5 does (Legacy) or as 7 does (Standard), with Windows' own commands stood in for, from the folder
+    nervus; docker's calls, each its folder, its NERVUS_VERSION and its arguments, one to a line."""
+    if shutil.which(shell) is None:
+        pytest.skip(f"this machine has no {shell}")
+    record = bin_dir / "record"
+    record.unlink(missing_ok=True)
+    folder = home / "nervus"
+    folder.mkdir(parents=True, exist_ok=True)
+    argv = ([shell, "-f", "-c", command] if shell == "zsh" else [shell, "-c", command] if shell == "bash" else
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+             f"$PSNativeCommandArgumentPassing = '{passing}'\n" + POWERSHELL_STANDINS + command
+             # The block's own result kept, its last statement's and the last program's it ran, before the look
+             # that no command leaves the release before named for every later one in that window (second review);
+             # the look's own status had hidden a block that failed (third review).
+             + "\n$nervusOk = $?; $nervusCode = $LASTEXITCODE"
+             + "\nif (Test-Path Env:NERVUS_VERSION) { exit 9 }"
+             + "\nif (-not $nervusOk -or $nervusCode) { exit 8 }"])
+    done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "HOME": str(home), "NETWORK": FOUND if shell == "pwsh" else f"en7 {FOUND}",
+                               "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+    assert done.returncode == 0, done.stdout + done.stderr  # in PowerShell, 9: NERVUS_VERSION left set; 8: it failed
+    calls: list[list[str]] = []
+    for line in record.read_text().splitlines() if record.exists() else []:
+        if line == "call":
+            calls.append([])
+        else:
+            calls[-1].append(line.removeprefix("arg "))
+    return calls
+
+
+def _docker_standin(bin_dir: Path) -> Path:
+    """A docker program that writes down, for each call, the folder it ran in, its NERVUS_VERSION, and each argument
+    on a line of its own, as it was given them; and runs nothing."""
+    _standin_network(bin_dir)
+    record = bin_dir / "record"
+    (bin_dir / "docker").write_text('#!/bin/sh\n{ echo call; printf "arg %s\\n" "$(pwd -P)" "$NERVUS_VERSION"; '
+                                    f'for arg in "$@"; do printf "arg %s\\n" "$arg"; done; }} >> {shlex.quote(str(record))}\n')
+    (bin_dir / "docker").chmod(0o755)
+    return bin_dir
+
+
+@pytest.mark.parametrize("shell, passing", SHELLS)
+def test_each_docker_command_the_image_section_gives_in_its_words_runs_in_each_shell_as_written(tmp_path, shell, passing):
+    # `docker compose exec nervus nervus-ctl <command>` and the like are run wherever nervus is: in a Mac's zsh or
+    # bash, and in Windows PowerShell. None may be bash's alone, as NAME=value before a command is.
+    prose = " ".join(re.sub(r"```.*?```", "", _image_section(), flags=re.S).split())
+    spans = re.findall(r"`((?:[A-Z_]+=[^`]*?)?docker [^`]*)`", prose)
+    assert len(spans) >= 6, spans
+    assert not [span for span in spans if not span.startswith("docker ")], "a command bash's alone"
+    bin_dir, home = _docker_standin(tmp_path / "bin"), tmp_path / "home"
+    calls = _run_where(shell, passing, "\n".join(_filled(span) for span in spans), home, bin_dir)
+    folder = str((home / "nervus").resolve())
+    assert calls == [[folder, "", *shlex.split(_filled(span))[1:]] for span in spans]
+
+
+SEVEN_ONLY = ((r"&&", "&&"), (r"\|\|", "||"), (r"\?\?", "??"), (r"\?\.", "?."), (r"\s\?\s", "? :"), (r"~", "~"))
+
+
+# The page's own placeholders, filled with values that hold no quote, so that no placeholder can put the look out of
+# step (found by the third review: the apostrophe in "<the release's download folder>", inside single quotes).
+PAGE_PLACEHOLDERS = {"<the release's download folder>": "https://example.test/download", "<its SHA-256>": "ab" * 32,
+                     "<number>": "9.8.7", "<the image>": "ghcr.io/example/nervus"}
+# PowerShell's strings, by its own rules: in single quotes, '' is a quote; in double quotes, a backtick escapes the
+# next character, and "" is a quote.
+POWERSHELL_STRING = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"`]|`.|\"\")*\"", re.S)
+
+
+def _powershell_7_only(block: str) -> list[str]:
+    """What in this PowerShell block Windows PowerShell 5.1 cannot run: && and ||, the ternary ? :, ?? and ?., all
+    PowerShell 7's; and ~, which this guide never uses there. Its placeholders are filled first, and its strings,
+    found by PowerShell's own rules, left out of the look."""
+    for placeholder, value in {**PAGE_PLACEHOLDERS, **PLACEHOLDERS}.items():
+        block = block.replace(placeholder, value)
+    assert not re.search(r"<[a-z' -]+>", block), block
+    code = POWERSHELL_STRING.sub("''", block)
+    return [what for pattern, what in SEVEN_ONLY if re.search(pattern, code)]
+
+
+def test_each_command_for_windows_is_one_windows_powershell_5_runs():
+    # Windows PowerShell 5.1, which comes with Windows, has none of what came with PowerShell 7 (the ternary, ?? and ?.
+    # found by the second review).
+    blocks = _image_blocks("powershell")
+    assert {"docker-windows", "docker-upgrade-windows", "docker-back-windows", "docker-restore-windows",
+            "docker-new-address-windows", "docker-ports-windows"} <= set(blocks), sorted(blocks)
+    for name, block in blocks.items():
+        assert _powershell_7_only(block) == [], name
+
+
+PLANTED = ("docker volume create nervus-data && echo x", "a || b", "Set-Location ~", "$a = $b ?? 'c'",
+           "$x = $y ? 1 : 2", "$p?.q")
+
+
+def test_the_powershell_5_look_finds_each_fault_planted_anywhere_in_each_windows_block():
+    # Planted between any two statements of each block the guide gives for Windows, each of PowerShell 7's ways is
+    # found: the look went out of step at the apostrophe in "<the release's download folder>", inside single quotes,
+    # and missed them in most of the Windows install line (found by the third review).
+    for name, block in _image_blocks("powershell").items():
+        cuts = [m.end() for m in re.finditer(r"; ", block)] + [len(block)]
+        for planted in PLANTED:
+            for cut in cuts:
+                sown = block[:cut] + ("; " if cut == len(block) else "") + planted + ("; " if cut < len(block) else "")
+                assert _powershell_7_only(sown), (name, planted, sown[max(0, cut - 40):cut + 40])
+
+
+@pytest.mark.parametrize("shell, passing", SHELLS)
+@pytest.mark.parametrize("name, then", [
+    ("docker-restore", [["compose", "run", "--rm", "setup", "--restore", "b.age", "--desktop", f"--offer={FOUND}"],
+                        ["compose", "up", "-d", "--wait"]]),
+    ("docker-new-address", [["compose", "run", "--rm", "setup", "--new-address", "192.0.2.77"],
+                            ["compose", "up", "-d", "--wait"]]),
+    ("docker-ports", [["compose", "run", "--rm", "setup", "--ports"], ["compose", "up", "-d", "--wait"]]),
+    ("docker-back", [["compose", "up", "-d", "--wait"]]),
+    ("docker-start-again", [["compose", "up", "-d", "--force-recreate", "--wait"]]),
+])
+def test_each_command_a_mac_or_windows_runs_after_the_line_works_there_as_written(tmp_path, shell, passing, name, then):
+    # A restore in Docker Desktop is setup --desktop, handed the computer's address as the line finds it: without
+    # --desktop setup took Linux's way inside Docker Desktop's virtual machine, and nervus did not start (found by the
+    # review). Each runs from the folder nervus, and setup's own parser takes what it is given.
+    from nervus.container_setup import parser
+    blocks = {**_image_blocks("bash"), **_image_blocks("powershell")}
+    windows = shell == "pwsh"
+    block = blocks[f"{name}-windows"] if windows else blocks.get(f"{name}-mac", blocks[name])
+    if name == "docker-restore":
+        tool = _module()
+        assert (tool.FIND_WINDOWS if windows else tool.FIND_MAC) in block  # found as the release page's line finds it
+    bin_dir, home = _docker_standin(tmp_path / "bin"), tmp_path / "home"
+    calls = _run_where(shell, passing, _filled(block), home, bin_dir)
+    folder = str((home / "nervus").resolve())
+    version = "0.5.9" if name == "docker-back" else ""
+    assert calls == [[folder, version, *call] for call in then]
+    for call in calls:
+        if call[2:6] == ["compose", "run", "--rm", "setup"]:
+            parser().parse_args(call[6:])
+
+
+
+# --- found by the second review: the way back, each shell's on its own line, and PowerShell's left clean ---------
+
+def _nervus_way_back(shell: str) -> str:
+    """nervus' own line, as it says it, for the release before: the one for this shell, alone on its line."""
+    from nervus import container
+    lines = [line.strip() for line in container.go_back_lines("0.5.9-0123456789ab").splitlines()]
+    found = [line for line in lines if line.startswith("try {" if shell == "pwsh" else "NERVUS_VERSION=")]
+    assert len(found) == 1, lines
+    return found[0]
+
+
+@pytest.mark.parametrize("shell, passing", SHELLS)
+def test_nervus_own_way_back_runs_as_written_in_each_shell(tmp_path, shell, passing):
+    bin_dir, home = _docker_standin(tmp_path / "bin"), tmp_path / "home"
+    calls = _run_where(shell, passing, _nervus_way_back(shell), home, bin_dir)
+    assert calls == [[str((home / "nervus").resolve()), "0.5.9", "compose", "up", "-d", "--wait"]]
+
+
+@pytest.mark.parametrize("which", ["the guide's", "nervus' own"])
+def test_powershell_s_way_back_removes_its_setting_however_it_ends(tmp_path, which):
+    # Stopped part way, as by Ctrl+C, here by a docker that throws: NERVUS_VERSION must still go, or every upgrade
+    # line run later in that window runs the release before.
+    if shutil.which("pwsh") is None:
+        pytest.skip("this machine has no pwsh")
+    line = (_filled(_image_blocks("powershell")["docker-back-windows"]) if which == "the guide's"
+            else _nervus_way_back("pwsh"))
+    (tmp_path / "nervus").mkdir()
+    script = ("function docker { throw 'stopped part way' }\n"
+              f"try {{ {line} }} catch {{ }}\nif (Test-Path Env:NERVUS_VERSION) {{ exit 9 }}")
+    done = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], cwd=tmp_path / "nervus",
+                          capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(tmp_path)})
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+
+@pytest.mark.parametrize("failing", ["Get-Item /no/such/path", "false"])
+def test_a_powershell_block_whose_last_statement_fails_is_seen_to_fail(tmp_path, failing):
+    # _run_where checks after the block that no NERVUS_VERSION is left; its own exit status then hid the block's: a
+    # block whose last statement failed without throwing passed (found by the third review).
+    bin_dir, home = _docker_standin(tmp_path / "bin"), tmp_path / "home"
+    with pytest.raises(AssertionError):
+        _run_where("pwsh", "Standard", f"docker compose version; {failing}", home, bin_dir)

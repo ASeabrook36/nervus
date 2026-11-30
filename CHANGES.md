@@ -23,9 +23,20 @@ Exported 2026-11-30.
 - **On Linux it needs Docker Engine 28 or later**, from Docker's own packages: before 28, other
   machines on the network could reach a container past ports opened on one address alone. The line
   asks Docker its version first, and stops below 28 before anything is downloaded or written.
-- **Docker Desktop, on a Mac or Windows, is to try nervus on that computer alone** (tier 3): its ports
-  are opened on 127.0.0.1, and since nervus there cannot tell which computer it runs on, it gives no
-  machine full access; read-only works.
+- **In Docker Desktop, on a Mac or Windows, nervus is reached on the computer's home network**
+  (ADR-0036), at tier 3, the person's everyday computer. The release page's line finds the computer's
+  address on its home network and hands it to setup, which lists it first, Enter taking it, so that
+  the machines nervus reaches there can be added; second, this computer alone, 127.0.0.1, where no
+  other machine can reach nervus, so none can be added. Another address can be typed. nervus stays on
+  the address chosen: away from the home network it cannot be reached; back there with the same
+  address nothing needs moving, and if clients cannot reach it, `docker compose up -d --force-recreate
+  --wait` starts it again. Only when the home network gives the computer a new address does `setup
+  --new-address` move it, which also moves it between the two; the guide says what Docker Desktop says
+  when nervus is started without its address, and to have the router keep the computer's address. The
+  guide gives each Docker command for a Mac and for Windows PowerShell, a restore among them. Windows'
+  firewall may ask once: allow private networks, with the home network set to Private in Windows'
+  settings. Since nervus there cannot tell which computer it runs on, it gives no machine full access;
+  read-only works.
 - **Setup** asks, as the installer does, which address and names your clients will use, and has
   Docker open nervus' ports on that one address alone. It shows the recovery key once, at its
   terminal, which Docker does not log, and writes the settings beside the compose file, so nothing is

@@ -60,7 +60,8 @@ that fails:
      and its root-shell form; the Docker lines (ADR-0034): on a separate Linux computer, the same
      with sudo, on a Mac in Docker Desktop, and on Windows in PowerShell, each downloading and
      checking the archive as the install line does and taking its compose.yaml alone out of it,
-     then setup and nervus started; their upgrade lines; and the line that runs the release before
+     then setup and nervus started, the Docker Desktop lines finding the computer's address on its
+     home network first and handing it to setup (ADR-0036); their upgrade lines; and the line that runs the release before
      again, the one below this in CHANGES.md, unless it is from before the image; what the SHA-256
      proves; and the release's own section of CHANGES.md, read from the archive.
   5. Says what the operator does next: create the release on the repository's release page, with
@@ -123,6 +124,27 @@ NOT_THE_PREVIEW = "run release-archive on the preview repository's checkout, at 
 LAST_WITHOUT_IMAGE = "0.5.0"
 # A registry path as the compose file takes it, before its tag: lower case, with an optional port.
 IMAGE = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*")
+# In Docker Desktop setup cannot see the computer's own addresses, so its lines find the computer's address on its
+# home network, on the computer itself, and hand it to setup, which lists it first (ADR-0036 question 3): the IPv4
+# address of the interface the computer's default route uses. On a Mac, `route -n get default` names it, in zsh, a
+# Mac's own shell, or bash. On Windows, the IPv4 default route with the lowest metric, its route's and its
+# interface's together, as Windows chooses among them, on an adapter that is connected: the route's metric is its
+# RouteMetric, and its interface's the InterfaceMetric of the interface's IPv4 settings, Get-NetIPInterface's, not
+# read off the route, which may not carry one (ADR-0036 "As built" item 3). Where none is found the line
+# goes on and hands setup nothing, `--offer=`, written so that an empty value is still an argument in Windows
+# PowerShell 5's hands too, which drops an empty one; setup then offers this computer alone, saying why.
+# docs/install.md's Docker Desktop commands that run setup find it the same way (tests/test_install_doc.py).
+FIND_MAC = ("nervus_address=$(ipconfig getifaddr \"$(route -n get default 2>/dev/null | awk '/interface:/ "
+            "{print $2; exit}')\" 2>/dev/null || true) && ")
+# The first of the interface's IPv4 settings, should Windows give more than one, which summed as an array would fail
+# and sort that route first (found by the third review).
+WINDOWS_ROUTE_ORDER = ("$_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 "
+                       "-ErrorAction SilentlyContinue | Select-Object -First 1).InterfaceMetric")
+FIND_WINDOWS = ("$nervusAddress = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | "
+                f"Sort-Object {{ {WINDOWS_ROUTE_ORDER} }} | ForEach-Object {{ Get-NetIPConfiguration "
+                "-InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | Where-Object { "
+                "$_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object "
+                "-First 1; ")
 
 
 class Stop(Exception):
@@ -452,9 +474,10 @@ def page(url: str, digest: str, number: str, changes: list[str], image: str = "<
     linux, mac = "sha256sum -c -", "shasum -a 256 -c -"
     on_linux = docker(linux, "docker compose run --rm setup && docker compose up -d --wait")
     with_sudo = docker(linux, "sudo docker compose run --rm setup && sudo docker compose up -d --wait", sudo="sudo ")
-    on_mac = docker(mac, "docker compose run --rm setup --desktop && docker compose up -d --wait", engine=False)
-    on_windows = windows("docker compose run --rm setup --desktop; if (-not $LASTEXITCODE) { docker compose up -d "
-                         "--wait }")
+    on_mac = docker(mac, FIND_MAC + 'docker compose run --rm setup --desktop --offer="$nervus_address" && docker '
+                    "compose up -d --wait", engine=False)
+    on_windows = windows(FIND_WINDOWS + 'docker compose run --rm setup --desktop "--offer=$nervusAddress"; if (-not '
+                         "$LASTEXITCODE) { docker compose up -d --wait }")
     upgrade = "docker compose pull && docker compose up -d --wait"
     upgrade_sudo = "sudo docker compose pull && sudo docker compose up -d --wait"
     upgrade_windows = windows("docker compose pull; if (-not $LASTEXITCODE) { docker compose up -d --wait }",
@@ -469,8 +492,8 @@ def page(url: str, digest: str, number: str, changes: list[str], image: str = "<
                 + "\n\nWhere `docker` needs `sudo`:\n\n"
                 + block(f"cd ~/nervus && sudo NERVUS_VERSION={previous} docker compose up -d --wait")
                 + "\n\nIn PowerShell:\n\n"
-                + block(f'Set-Location "$HOME\\nervus"; $env:NERVUS_VERSION=\'{previous}\'; docker compose up -d '
-                        "--wait; Remove-Item Env:NERVUS_VERSION", "powershell")
+                + block(f'Set-Location "$HOME\\nervus"; try {{ $env:NERVUS_VERSION=\'{previous}\'; docker compose up -d '
+                        "--wait } finally { Remove-Item Env:NERVUS_VERSION }", "powershell")
                 + f"\n\nIt runs {previous} until `docker compose up` is next run without naming it, as the upgrade "
                   f"line and setup's --new-address do, which starts {number} again.")
 
@@ -518,13 +541,23 @@ Where `docker` needs `sudo`:
 
 {block(with_sudo)}
 
-To try it on a Mac, in Docker Desktop, on that computer alone (tier 3):
+On a Mac, in Docker Desktop, on your everyday computer (tier 3), the line finds this computer's address on its
+home network and hands it to setup, which lists it first, Enter taking it, so that the machines nervus reaches
+there can be added; second, this computer alone, where no other machine can reach nervus, so none can be added:
 
 {block(on_mac)}
 
-On Windows, in Docker Desktop, on that computer alone (tier 3), in PowerShell:
+On Windows, in Docker Desktop (tier 3), in PowerShell, the line finds this computer's address on its home network
+the same way. The first time, Windows' own firewall may ask whether Docker Desktop may be reached from the
+network: allow it on private networks, and if Windows has your home network as Public, as it marks a network it
+has just joined, set it to Private in Windows' network settings. This is yet to be seen on a Windows computer.
 
 {block(on_windows, "powershell")}
+
+nervus stays on the address chosen. Away from the home network nervus cannot be reached; back there with the same
+address nothing needs moving, and if clients cannot reach it, `docker compose up -d --force-recreate --wait`, in its
+folder, starts it again. Move it only when the home network gives the computer a new address (`docs/install.md`,
+The container image).
 
 ### Upgrade, in Docker
 
