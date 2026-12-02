@@ -33,6 +33,29 @@ own SSH log, a second record nervus cannot edit.
 switch any client off at once, or all of them, and read the audit log (ADR-0003, ADR-0013,
 ADR-0014).
 
+## Getting started
+
+Two ways to run nervus, both using one line from the **[latest release](../../releases/latest)**—nothing to clone:
+
+* **On a separate Linux box on your network (recommended, tier 1).** A small always-on machine of its own: a Proxmox container or VM, a mini PC, or a Raspberry Pi / single-board computer. Install it straight onto Linux with systemd, or run the **container image** on Docker Engine 28+. Nothing on your everyday computer can get into nervus there (`docs/install.md`, "Where nervus may run").
+* **Try it on your everyday computer (less safe).**
+  * **Mac or Windows:** run the **container image in Docker Desktop** (tier 3, reached on your home network; gives no machine full access—read-only and standard work). Windows Docker Desktop passes its tests and has not yet been tried on a real Windows computer.
+  * **Linux:** the same systemd install line installs nervus under its own account (tier 2), or run the container image in Docker.
+
+```mermaid
+%%{init: {"flowchart": {"diagramPadding": 200, "wrappingWidth": 400, "padding": 20}}}%%
+flowchart LR
+    s1["Install it:<br/>one line from<br/>a release"] --> s2["Sign in,<br/>say where<br/>it runs"]
+    s2 --> s3["Add machines:<br/>read-only,<br/>standard or full"]
+    s3 --> s4["Each client:<br/>a token, and<br/>one line on<br/>its computer"]
+    s4 --> s5["Check your<br/>recovery key<br/>opens a backup"]
+    s5 --> s6(["Agents work;<br/>you read<br/>the audit log"])
+```
+
+1. **Install it:** paste the Linux or Docker line from the **[latest release](../../releases/latest)**, or follow **`docs/install.md`** (written to be followed step by step by you or your AI agent).
+2. **Connect your clients:** issue each client a token on nervus' Clients page, and run the one-line setup command it gives on your Mac, Linux, or Windows computer (**`docs/clients.md`**).
+3. **Working in this repository with Claude Code:** copy `.mcp.json.example` to `.mcp.json` and put nervus' name in it. It reads the token from `NERVUS_CLAUDE_CODE`, and Claude Code trusts nervus once `NODE_EXTRA_CA_CERTS` names its root (`docs/clients.md`, "Trust nervus' certificate"). A client set up by the line from the Clients page needs none of this: it has nervus in every project.
+
 ## How it works
 
 **Where everything sits.** Your agents never hold an SSH key. Each has a token of its own; nervus holds
@@ -85,8 +108,8 @@ sequenceDiagram
 
 ## What works, and what does not yet
 
-**Works:** everything in the table, a backup of nervus once a day that only you can open, restored with
-one command (ADR-0027; shown by tests and on throwaway machines), the web UI with sign-in and first-run setup (ADR-0015), the off
+**Works:** everything in the table, running as a **container image** on Linux (Docker Engine 28+, Intel/AMD and 64-bit ARM) or in Docker Desktop on a Mac (ADR-0034, ADR-0036), a backup of nervus once a day that only you can open, restored with
+one command (ADR-0027; shown by tests and on throwaway machines), the web UI with passkey or link sign-in (ADR-0033) and first-run setup (ADR-0015), the off
 switch, client tokens issued from the UI, downloads and uploads (ADR-0016, ADR-0020), VMs made from a template on Proxmox and
 used by their id, enrolled by nervus on the first call (ADR-0022), machines added from the web UI
 by an admin login given once, or with one line run on them, at the level their owner chooses:
@@ -98,16 +121,11 @@ kept where only you can read it (ADR-0032), and upgrading to a newer release wit
 back by itself if the new release does not come up (ADR-0029; shown by tests and on throwaway machines).
 
 **Not yet:**
-- **A client on Windows has not been tried on a real Windows computer.** Its line is built and
-  passes its tests, and `docs/clients.md` gives it, but no one has run it on Windows yet. If you
-  do, please say how it went (Feedback, below).
-- **The container image is new.** Beside the one line that installs nervus on a Linux machine, it
-  runs as a container image (ADR-0034): on a separate Linux computer with Docker, or in Docker Desktop
-  on a Mac or a Windows computer, to try it there, at tier 3, where it gives no machine full access.
-  Podman is not tried. `docs/install.md` says how.
+- **Windows has not yet been tried on a real Windows computer.** Both the Windows Docker Desktop line and the Windows client setup line (`docs/clients.md`) are built and pass their tests, but neither has been run on real Windows yet. If you try either, please say how it went (Feedback, below).
+- **Podman is not tried** for the container image (`docs/install.md` covers Docker Engine 28+ and Docker Desktop).
 - **Cursor is not yet tested** over HTTPS with nervus' root, and the connector that would remove
   even the one-file step for every client is later work (ADR-0008).
-- **The machines nervus reaches must be Linux.** A Mac is not covered yet. Read-only is tried on
+- **The machines nervus reaches must be Linux.** A Mac or Windows target is not covered yet. Read-only is tried on
   Debian 13, Ubuntu 24.04 and Ubuntu 26.04, not yet on Ubuntu's other releases.
 
 ## What nervus does not defend against
@@ -177,42 +195,6 @@ where and when, and each machine's own SSH log holds a second record nervus cann
 client the fewest machines at the lowest level its work needs: read-only unless it must change
 something. A machine can be standard or full for the clients that work on it and still read-only
 for the rest: each token is read-only or read-write on each machine.
-
-## Getting started
-
-**On a separate box on your network: the way to run it.** A small always-on machine of its own: a
-container or a VM on a hypervisor host such as Proxmox, a mini PC, a single-board computer. Linux
-with systemd. Paste the install line from the **[latest release](../../releases/latest)** there:
-it downloads the release, checks its SHA-256, and runs the installer, which asks which address your
-clients will use, shows its plan, and waits for `yes`. Nothing on your everyday computer can get
-into nervus there (tier 1, `docs/install.md`, "Where nervus may run").
-
-**Try it on this computer: less safe.** On your everyday Linux computer, the same line installs
-nervus under an account of its own, so your programs cannot read its files without admin rights,
-but the operating system is then the only wall (tier 2). On a Mac or on Windows, nervus itself
-waits for the container image (ADR-0005); until then run it on a separate box, or, on a Mac, in a
-Linux VM the Mac hosts, which a program running as you can open (tier 3). The clients on a Mac or
-Windows are set up as on any computer, below.
-
-```mermaid
-%%{init: {"flowchart": {"diagramPadding": 200, "wrappingWidth": 400, "padding": 20}}}%%
-flowchart LR
-    s1["Install it:<br/>one line from<br/>a release"] --> s2["Sign in,<br/>say where<br/>it runs"]
-    s2 --> s3["Add machines:<br/>read-only,<br/>standard or full"]
-    s3 --> s4["Each client:<br/>a token, and<br/>one line on<br/>its computer"]
-    s4 --> s5["Check your<br/>recovery key<br/>opens a backup"]
-    s5 --> s6(["Agents work;<br/>you read<br/>the audit log"])
-```
-
-1. Install it: **`docs/install.md`**. If you hand it to your own AI agent, it is written to be
-   followed step by step, with a check after each.
-2. Connect your clients: issue each a token on nervus' Clients page, and run the line it gives on
-   the computer the client runs on, macOS or Linux, or Windows, not yet tried (above): **`docs/clients.md`**.
-3. To use nervus from Claude Code while working in this repository, copy `.mcp.json.example` to
-   `.mcp.json` and put nervus' name in it. It reads the token from the environment variable
-   `NERVUS_CLAUDE_CODE`, and Claude Code trusts nervus once `NODE_EXTRA_CA_CERTS` names its root
-   (`docs/clients.md`, "Trust nervus' certificate"). A client set up by the line needs none of this:
-   it has nervus in every project.
 
 ## Reading this repository
 

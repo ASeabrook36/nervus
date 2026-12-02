@@ -8,6 +8,10 @@ tests; what the build chose is under "As built".
 **Question 2 decided again, 2026-11-30,** by the operator, after the candidate's third trial (procedure
 077 sections 23 and 24): c, no question, in place of a. What was seen, what was weighed and what
 follows are under "Decided again, after the third trial"; the order of work's steps 6 to 9 build it.
+**Observed 2026-11-30** on the fourth candidate (procedure 077 sections 28 and 29): verifications 1 to
+3 and 7 to 10 on a Mac, a Mac refusing Docker its network among them, and 6 on Linux; 4 at the third
+trial (section 23). 5, a Windows computer, waits for its visit, and with it this record's acceptance,
+at the operator's word.
 **Date:** 2026-11-30
 **Raised by:** the release candidate's second trial of 0.6.0 (procedure 077 section 19). In Docker
 Desktop on a Mac, setup and nervus worked: the line stepped around a taken port, nervus came up, and
