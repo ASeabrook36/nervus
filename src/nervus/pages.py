@@ -703,19 +703,28 @@ too, run <code>nervus-ctl lock &lt;id&gt; --kill-work</code> on the nervus machi
 <label>Id <input type="text" name="id" placeholder="laptop-codex" autocomplete="off"></label>
 <label>Client <select name="client">
 <option value="" selected disabled>choose</option>
+<option value="antigravity">Antigravity</option>
 <option value="claude-code">Claude Code</option>
 <option value="codex">Codex</option>
+<option value="cursor">Cursor</option>
 <option value="other">Another client, named here:</option>
 </select></label>
-<label>Another client&#x27;s name <input type="text" name="client-name" placeholder="cursor" autocomplete="off"></label>
+<label>Another client&#x27;s name <input type="text" name="client-name" placeholder="windsurf" autocomplete="off"></label>
 <label>Project <input type="text" name="project" placeholder="laptop"></label>
-<fieldset><legend>Hosts</legend>
+{macos_prompt}<fieldset><legend>Hosts</legend>
 {boxes}</fieldset>
 {picks_note}{picks}<button type="submit">Issue</button>
 </form>
 <p class="muted">{next_page} Its hosts, and its level on each, cannot be changed later: issue another and revoke
 this one.</p>
 """, form_token=form_token, boxes=boxes, picks=picks,
+            macos_prompt=Markup(
+                '<label>macOS Keychain prompt <select name="macos-prompt">\n'
+                '<option value="auto" selected>Automatic (prompt only for full / root access)</option>\n'
+                '<option value="always">Always prompt on reconnect (Keychain)</option>\n'
+                '<option value="never">Never prompt on reconnect (user-only file)</option>\n'
+                '</select></label>\n'
+            ) if by_line else Markup(""),
             next_page="The next page gives a line to run on the computer the client runs on, which sets it up and "
                       "fetches the token there, once; the token itself is never shown." if by_line else PLAIN_HTTP_TOKENS,
             picks_note=Markup('<p class="muted">Each machine below has a read-only account beside its read-write '
@@ -726,12 +735,20 @@ this one.</p>
 
 
 def page_token_issued(token_id: str, client: str, pin: str, host: str, line: str, windows_line: str,
-                      until: float, form_token: str, standing: Standing = NO_STANDING) -> Markup:
-    """A newly issued token's lines, shown this once (ADR-0032 questions 4, 5 and 11): run on the
-    computer its client runs on, as the person, each fetches a script with nervus' key pinned,
-    which sets that computer up and fetches the token there, once. The token is never on the
-    screen. nervus' key comes first, for the person to check against the one the installer
+                      until: float, form_token: str, standing: Standing = NO_STANDING,
+                      prompt: bool = True) -> Markup:
+    """A newly issued token's lines, shown this once (ADR-0032 questions 4, 5 and 11; ADR-0038):
+    run on the computer its client runs on, as the person, each fetches a script with nervus' key
+    pinned, which sets that computer up and fetches the token there, once. The token is never on
+    the screen. nervus' key comes first, for the person to check against the one the installer
     printed: a page that reached them through something other than nervus could carry another."""
+    mac_note = (
+        "On a Mac, the line stores this token in your login Keychain so macOS asks you before each reconnect "
+        "(choose Allow, never Always Allow)."
+        if prompt else
+        "On a Mac, the line stores this token silently in a user-only file (~/.config/nervus/), with no "
+        "Keychain prompt on reconnect."
+    )
     return _frame("nervus: token issued", render(
         """<h1>Token issued: {id}, for {client}</h1>
 <p><strong>First, check nervus&#x27; key.</strong> The installer printed it when it installed nervus. The lines
@@ -741,6 +758,7 @@ below carry this one, and refuse any server whose key is not it:</p>
 <p>Then, on the computer {client} runs on, as yourself, not as root or an administrator, run the line for it.
 It sets that computer up to reach nervus, fetches the token there and keeps it where only you can read it, and
 prints the commands that tell {client} to use nervus, which you run. The token is never shown.</p>
+<p class="muted">{mac_note}</p>
 <h2>macOS or Linux, in a terminal</h2>
 <pre class="lines"><code>{line}</code></pre>
 <h2>Windows, in PowerShell</h2>
@@ -749,7 +767,7 @@ prints the commands that tell {client} to use nervus, which you run. The token i
 yours says its code was used, and you did not run it, revoke {id} on the Clients page. If the computer reaches
 nervus by an address other than <code>{host}</code>, put that one in the line instead.</p>
 <p><a href="clients">Back to clients</a>, which shows when the line was used, and from where.</p>""",
-        id=token_id, client=client, pin=pin, host=host, line=line, windows_line=windows_line,
+        id=token_id, client=client, pin=pin, host=host, line=line, windows_line=windows_line, mac_note=mac_note,
     ), until, form_token, standing)
 
 
@@ -1089,8 +1107,10 @@ so reading it here costs nothing.</p>
         where = render(
             """<p class="notice">nervus is on this computer alone: Docker opens its ports on <code>{on}</code>, which
 only the machine nervus runs on can reach. This line works on that machine and on no other. To add another machine,
-first move nervus to an address of this computer&#x27;s that the machine can reach, in the folder its compose file is
-in, with <code>docker compose run --rm setup --new-address &lt;that address&gt;</code> and then
+use <strong>Connect</strong> on the <a href="machines">Machines</a> page instead: it pushes setup over SSH, so the
+machine never needs to reach nervus. If you need this line for a machine Connect cannot log in to, first move nervus
+to an address of this computer&#x27;s that the machine can reach, in the folder its compose file is in, with
+<code>docker compose run --rm setup --new-address &lt;that address&gt;</code> and then
 <code>docker compose up -d --wait</code>, each after <code>sudo</code> where docker needs it
 (<code>docs/install.md</code>, The container image).</p>""", on=published_on)
     else:

@@ -34,8 +34,9 @@ class World:
                                 Route("/laptop/{code}/windows", windows, methods=["GET"])])
         self.client = TestClient(app, base_url=BASE)
 
-    def issue(self, kind="claude-code", token_id="laptop"):
-        value, _ = self.codes.issue(token_id, kind, kind if kind != "other" else "cursor", "p", ["node-a"])
+    def issue(self, kind="claude-code", token_id="laptop", prompt=True):
+        value, _ = self.codes.issue(token_id, kind, kind if kind != "other" else "cursor", "p", ["node-a"],
+                                    prompt=prompt)
         return value
 
     def records(self):
@@ -65,7 +66,24 @@ def test_windows_is_served_its_own_script(world):
     code = world.issue(kind="codex")
     page = world.client.get(f"/laptop/{code}/windows")
     assert page.status_code == 200 and page.text.startswith("# nervus: set this computer up to reach nervus at")
-    assert "$nervusClient = 'codex'" in page.text and page.text.isascii()
+    assert "$nervusClient = 'codex'" in page.text and "$nervusRelay = @'" in page.text and page.text.isascii()
+
+
+@pytest.mark.parametrize("kind, label", [("antigravity", "Antigravity"), ("cursor", "Cursor")])
+def test_antigravity_and_cursor_are_served_on_unix_and_windows(world, kind, label):
+    code = world.issue(kind=kind, token_id=f"tok-{kind}", prompt=False)
+    unix = world.client.get(f"/laptop/{code}")
+    assert unix.status_code == 200 and f"for {label}" in unix.text
+    assert f"client={kind}" in unix.text and "prompt=no\n" in unix.text
+    win = world.client.get(f"/laptop/{code}/windows")
+    assert win.status_code == 200 and f"$nervusClient = '{kind}'" in win.text and win.text.isascii()
+
+
+def test_prompt_flag_from_token_code_reaches_the_unix_script(world):
+    prompted = world.issue(token_id="tok-yes", prompt=True)
+    silent = world.issue(token_id="tok-no", prompt=False)
+    assert "prompt=yes\n" in world.client.get(f"/laptop/{prompted}").text
+    assert "prompt=no\n" in world.client.get(f"/laptop/{silent}").text
 
 
 def test_post_hands_the_token_over_once_and_it_lets_its_client_in(world):

@@ -1,22 +1,25 @@
-"""Enrolling by an admin login (ADR-0026 step 3): nervus fetches a machine's host
-key to show, logs in pinned to exactly that key with an account and password
-its owner typed, becomes root there directly or by `sudo`, and runs the script
-ADR-0024's line runs. The password is held for one run and kept nowhere.
+"""Enrolling by an admin login (ADR-0026, ADR-0037): nervus fetches a machine's
+host key to show, logs in pinned to exactly that key with an account and
+password its owner typed, becomes root there directly or by `sudo`, uploads the
+direct-mode enrollment script over SSH without SFTP or curl, runs Phase 1
+(`setup`), verifies and commits via `HostEnrollment.report_direct`, and runs
+Phase 2 (`commit` on accept, `undo` on refusal/error/timeout) before removing
+the temporary script. The password is held for one run and kept nowhere.
 
 A real asyncssh server on loopback plays the machine: it takes one account and
 password (by `password` or `keyboard-interactive`), records every password and
 every public key it is offered, and runs each command with the real shell of
-tests/sshd_shell.py. `id`, `sudo` and `curl` are stood in on PATH, as
-tests/test_host_enrollment_route.py stands in `id` and `sudo`. Where a test
-needs the route's judgement, it plays it on the code's record."""
+tests/sshd_shell.py. `id` and `sudo` are stood in on PATH."""
 
 import asyncio
 import contextlib
 import json
 import logging
+import os
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import tempfile
 import time
@@ -26,26 +29,21 @@ import asyncssh
 import pytest
 from sshd_shell import _handle_process
 
-from nervus.audit import AuditLog
+from nervus.audit import AuditError, AuditLog
 from nervus.database import Database
 from nervus.enrollment_codes import EnrollmentCodes
 from nervus.enrollments import host_keys
+from nervus.host_enrollment import DIRECT_BEGIN, DIRECT_END, DIRECT_KEEP, REPORT_BYTES, Refused
 import nervus.host_login as host_login
-from nervus.host_login import (KEEP_SECONDS, LINE_CHARS, MAX_LINES, TAIL_LINES, HideCodesInSSHLog, LoginEnrollment,
-                               LoginRefused,
-                               _lines, fingerprint, key_file, login_command, root_command)
+from nervus.host_login import (KEEP_SECONDS, LINE_CHARS, MAX_LINES, TAIL_LINES, UPLOAD_PREFIX, HideCodesInSSHLog,
+                               LoginEnrollment, LoginRefused, _lines, fingerprint, key_file, login_command,
+                               phase_command, upload_command)
 
 PIN = "sha256//47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
-SHOWN = "https://nervus.example:8000/enroll/<code>"
 ACCOUNT = "alice"
 PASSWORD = "correct horse 7"
-OK_SCRIPT = ("echo 'nervus enrollment: asking nervus to check and add this machine'\n"
-             "echo \"nervus: web is enrolled, standard. In nervus' page, give a token this machine to let a "
-             "client use it.\"\n")
-
-
-def _url(value):
-    return f"https://nervus.example:8000/enroll/{value}"
+MARKER = "aabbccddeeff00112233445566778899"
+MACHINE = "0123456789abcdef0123456789abcdef"
 
 
 # --- the machine ---------------------------------------------------------------------------
@@ -126,17 +124,21 @@ class Playing:
 
 
 class Standins:
-    """What the machine's shell finds first on PATH: `id`, `sudo` and `curl`, and the script `curl`
-    brings back."""
+    """What the machine's shell finds first on PATH: `id` and `sudo`."""
 
     def __init__(self, tmp_path):
         self.bin = tmp_path / "machine-bin"
         self.bin.mkdir()
-        self.args, self.sudo_args = tmp_path / "curl-args", tmp_path / "sudo-args"
-        self.downloaded, self.gate = tmp_path / "downloaded-script", tmp_path / "gate"
+        self.sudo_args = tmp_path / "sudo-args"
+        self.phases_log = tmp_path / "phases.log"
+        self.gate = tmp_path / "gate"
+        self.tmp_dir = tmp_path / "remote-tmp"
+        self.tmp_dir.mkdir()
+        self.setup_extra = ""
+        self.commit_exit = 0
+        self.emit_report = True
+        self.report_body = f"machine-id {MACHINE}\n"
         self.play()
-        self.curl()
-        self.script(OK_SCRIPT)
 
     def _exe(self, name, text):
         path = self.bin / name
@@ -157,56 +159,108 @@ class Standins:
         if sudo == "missing":
             self._exe("sudo", 'echo "sh: 1: sudo: not found" >&2\nexit 127\n')
             return
-        self._exe("sudo", f'printf "%s\\n" "$@" > {shlex.quote(str(self.sudo_args))}\n'
+        self._exe("sudo", f'printf "%s\\n" "$@" >> {shlex.quote(str(self.sudo_args))}\n'
+                          f'echo "---" >> {shlex.quote(str(self.sudo_args))}\n'
                           '[ "$1" = -S ] && [ "$2" = -p ] && [ -z "$3" ] '
                           '|| { echo "sudo called oddly: $*" >&2; exit 2; }\nshift 3\n' + reads[sudo] + 'exec "$@"\n')
 
-    def curl(self, *, reachable=True):
-        """curl records its arguments, then writes the script to `-o`'s path, or fails with 22."""
-        self._exe("curl", f'printf "%s\\n" "$@" > {shlex.quote(str(self.args))}\n'
-                          + ("" if reachable else "exit 22\n")
-                          + 'out=\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
-                          f'cp {shlex.quote(str(self.downloaded))} "$out"\n')
+    def script(self, text, *, emit_report=True, commit_exit=0):
+        self.setup_extra = text
+        self.emit_report = emit_report
+        self.commit_exit = commit_exit
 
-    def script(self, text):
-        self.downloaded.write_text(text)
+    def build_script(self, marker: str) -> str:
+        log = shlex.quote(str(self.phases_log))
+        report = self.report_body
+        emit = (
+            f'keep=$(mktemp -d "${{TMPDIR:-/tmp}}/nervus-enroll.XXXXXX") || exit 1\n'
+            f'printf "{DIRECT_KEEP} {marker} %s\\n" "$keep"\n'
+            f'printf "{DIRECT_BEGIN} {marker}\\n"\n'
+            f'cat <<\'NERVUS_TEST_REPORT\'\n{report}NERVUS_TEST_REPORT\n'
+            f'printf "{DIRECT_END} {marker}\\n"\n'
+        ) if self.emit_report else ""
+        return (
+            "#!/bin/sh\n"
+            f'echo "$1 ${{2:-}}" >> {log}\n'
+            'case "$1" in\n'
+            '  setup)\n'
+            f'{self.setup_extra}\n'
+            f'{emit}'
+            '    ;;\n'
+            '  commit)\n'
+            '    [ -d "$2" ] && rm -rf "$2"\n'
+            f'    exit {self.commit_exit}\n'
+            '    ;;\n'
+            '  undo)\n'
+            '    [ -d "$2" ] && rm -rf "$2"\n'
+            '    echo "nervus enrollment: so this put back what was here before it ran" >&2\n'
+            '    exit 0\n'
+            '    ;;\n'
+            '  *) exit 2 ;;\n'
+            'esac\n'
+        )
 
-    def curl_args(self):
-        return self.args.read_text().splitlines() if self.args.exists() else None
+    def phases(self):
+        return self.phases_log.read_text().splitlines() if self.phases_log.exists() else []
 
-    def sudo_called(self):
-        return self.sudo_args.read_text().splitlines() if self.sudo_args.exists() else None
+    def sudo_calls(self):
+        if not self.sudo_args.exists():
+            return []
+        blocks = [b.splitlines() for b in self.sudo_args.read_text().split("---\n") if b.strip()]
+        return blocks
+
+    def minimal_path_without_curl_or_apt(self):
+        """A PATH holding only our stand-ins and minimal POSIX tools — no curl, no apt-get."""
+        real = self.bin.parent / "machine-minimal"
+        real.mkdir(exist_ok=True)
+        for name in ("sh", "dash", "bash", "mktemp", "rm", "cp", "cat", "printf", "env", "chmod", "true", "sleep",
+                     "head", "tr"):
+            if found := shutil.which(name, path="/usr/bin:/bin"):
+                link = real / name
+                if not link.exists():
+                    link.symlink_to(found)
+        return f"{self.bin}:{real}"
 
     @property
     def path(self):
         return f"{self.bin}:/usr/bin:/bin"
 
-    def no_curl(self, *, apt="installs"):
-        """The machine has no curl anywhere on its PATH, which from here is this folder and one of links
-        to the few real commands the root command uses. Its apt-get records its arguments and what was on
-        its standard input, and then brings curl ("installs"), or fails ("fails"), or there is none
-        ("missing")."""
-        (self.bin / "curl").unlink()
-        real = self.bin.parent / "machine-real"
-        real.mkdir()
-        for name in ("sh", "dash", "bash", "mktemp", "rm", "cp", "cat", "printf", "env", "chmod", "true", "sleep"):
-            if found := shutil.which(name, path="/usr/bin:/bin"):
-                (real / name).symlink_to(found)
-        self.only = f"{self.bin}:{real}"
-        self.apt_calls = self.bin.parent / "apt-calls"
-        if apt == "missing":
-            return
-        curl = ('printf "%s\\n" "$@" > ' + shlex.quote(str(self.args)) + '\n'
-                'out=\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
-                f'cp {shlex.quote(str(self.downloaded))} "$out"\n')
-        self._exe("apt-get", f'echo "$DEBIAN_FRONTEND apt-get $* [$(cat)]" >> {shlex.quote(str(self.apt_calls))}\n'
-                             + ('[ "$1" = install ] && { echo "E: Unable to locate package curl" >&2; exit 100; }\nexit 0\n'
-                                if apt == "fails" else
-                                f'[ "$1" = install ] && {{ printf \'#!/bin/sh\\n%s\' {shlex.quote(curl)} > {shlex.quote(str(self.bin / "curl"))}; '
-                                f'chmod 755 {shlex.quote(str(self.bin / "curl"))}; }}\nexit 0\n'))
 
-    def apt_called(self):
-        return self.apt_calls.read_text().splitlines() if self.apt_calls.exists() else []
+class FakeEnrollment:
+    """Stands in for HostEnrollment in LoginEnrollment unit tests."""
+
+    def __init__(self, codes: EnrollmentCodes, stand: Standins):
+        self.codes = codes
+        self.stand = stand
+        self.marker = MARKER
+        self.judged: str | None = "enrolled web, standard"
+        self.refuse: str | None = None
+        self.build_error: Exception | None = None
+        self.report_hook = None
+        self.reports: list[tuple[str, str]] = []
+
+    def build_direct_script(self, value: str) -> tuple[str, str]:
+        if self.build_error is not None:
+            raise self.build_error
+        return self.stand.build_script(self.marker), self.marker
+
+    async def report_direct(self, value: str, body: str) -> str:
+        self.reports.append((value, body))
+        if self.report_hook is not None:
+            await self.report_hook(value, body)
+        code = self.codes.find(value)
+        if code is None or self.codes.spend(value) is None:
+            raise Refused(404, "unknown, used or expired")
+        if len(body.encode("utf-8", "replace")) > REPORT_BYTES:
+            self.codes.finish(code.id, "refused: the report is too large")
+            raise Refused(413, "the report is too large")
+        if self.refuse is not None:
+            self.codes.finish(code.id, f"refused: {self.refuse}")
+            raise Refused(422, self.refuse)
+        if self.judged is not None:
+            self.codes.finish(code.id, self.judged)
+            return f"nervus: {self.judged}.\n"
+        return ""
 
 
 class World:
@@ -218,12 +272,15 @@ class World:
         self.audit_path = tmp_path / "audit.jsonl"
         self.audit = AuditLog(path=self.audit_path)
         self.host_key = playing.key_line
-        self.enrollment = LoginEnrollment(self.codes, self.audit, port=playing.port)
         self.stand = Standins(tmp_path)
+        self.stand.report_body = f"machine-id {MACHINE}\n{self.host_key}\n"
+        self.host_enrollment = FakeEnrollment(self.codes, self.stand)
+        self.enrollment = LoginEnrollment(self.codes, self.audit, enrollment=self.host_enrollment, port=playing.port)
         self.home = tmp_path / "nervus-home"
         self.home.mkdir()
         monkeypatch.setenv("PATH", self.stand.path)
         monkeypatch.setenv("HOME", str(self.home))
+        monkeypatch.setenv("TMPDIR", str(self.stand.tmp_dir))
         monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
 
     def make(self, level="standard", name="web", login=ACCOUNT):
@@ -232,15 +289,14 @@ class World:
 
     def start(self, made, *, login=ACCOUNT, password=PASSWORD, host_key=None, pin=PIN):
         value, code = made
-        return self.enrollment.start(code, url=_url(value), pin=pin, host_key=host_key or self.host_key, login=login,
-                                     password=password, shown=SHOWN)
+        return self.enrollment.start(code, code_value=value, pin=pin, host_key=host_key or self.host_key,
+                                     login=login, password=password)
 
-    async def enroll(self, *, judged=None, level="standard", name="web", login=ACCOUNT, password=PASSWORD, pin=PIN):
-        """Make a code, play the route's judgement on it if given, run, and wait. The code is not spent, so
-        that it is the run that ends it."""
+    async def enroll(self, *, judged="enrolled web, standard", refuse=None, level="standard", name="web",
+                     login=ACCOUNT, password=PASSWORD, pin=PIN):
+        self.host_enrollment.judged = judged
+        self.host_enrollment.refuse = refuse
         value, code = made = self.make(level, name, login)
-        if judged is not None:
-            self.codes.finish(code.id, judged)
         run = self.start(made, login=login, password=password, pin=pin)
         await self.enrollment.finished()
         return run, value, code
@@ -306,9 +362,7 @@ async def test_the_key_shown_is_the_machines_ed25519_one_where_it_has_several_an
         assert shown == _line(machine.more_keys[1]) and shown.startswith("ssh-ed25519 ")
         value, code = world.codes.make(name="web", address="127.0.0.1", level="standard", made_by="operator",
                                        login=ACCOUNT, host_key=shown)
-        world.codes.finish(code.id, "enrolled web, standard")
-        run = world.enrollment.start(code, url=_url(value), pin=PIN, host_key=shown, login=ACCOUNT,
-                                     password=PASSWORD, shown=SHOWN)
+        run = world.enrollment.start(code, code_value=value, pin=PIN, host_key=shown, login=ACCOUNT, password=PASSWORD)
         await world.enrollment.finished()
         assert run.enrolled, run.outcome
     finally:
@@ -325,9 +379,7 @@ async def test_a_machine_without_an_ed25519_key_shows_another_and_is_logged_in_t
         assert shown == machine.key_line
         value, code = world.codes.make(name="web", address="127.0.0.1", level="standard", made_by="operator",
                                        login=ACCOUNT, host_key=shown)
-        world.codes.finish(code.id, "enrolled web, standard")
-        run = world.enrollment.start(code, url=_url(value), pin=PIN, host_key=shown, login=ACCOUNT,
-                                     password=PASSWORD, shown=SHOWN)
+        run = world.enrollment.start(code, code_value=value, pin=PIN, host_key=shown, login=ACCOUNT, password=PASSWORD)
         await world.enrollment.finished()
         assert run.enrolled, run.outcome
     finally:
@@ -368,7 +420,6 @@ async def test_a_port_nothing_answers_on_says_so(world):
         await world.enrollment.host_key("127.0.0.1")
     assert f"nothing answers SSH at 127.0.0.1, port {world.enrollment.port}" in exc.value.message
     assert "Docker Desktop" not in exc.value.message
-    # In Docker Desktop on a Mac it may be macOS refusing Docker the network (ADR-0036 "Decided again", place 5).
     world.enrollment.unreachable = "If nervus runs in Docker Desktop on a Mac, allow it, then add the machine again."
     with pytest.raises(LoginRefused) as exc:
         await world.enrollment.host_key("127.0.0.1")
@@ -381,12 +432,12 @@ async def test_a_port_nothing_answers_on_says_so(world):
 async def _plain_server(banner):
     async def handle(reader, writer):
         if banner:
-            await reader.read(1)  # as a web server reads the request, so the close is not a reset
+            await reader.read(1)
             writer.write(banner)
             await writer.drain()
             writer.close()
         else:
-            await reader.read()  # silent until the client gives up
+            await reader.read()
     server = await asyncio.start_server(handle, "127.0.0.1", 0)
     try:
         yield server.sockets[0].getsockname()[1]
@@ -396,9 +447,7 @@ async def _plain_server(banner):
 
 @pytest.mark.parametrize("error, hinted", [
     (OSError(__import__("errno").EHOSTUNREACH, "No route to host"), True),
-    # A name with several addresses, each tried and failed (found by the second review).
     (OSError("Multiple exceptions: [Errno 61] Connect call failed ('::1', 22, 0, 0), [Errno 61] Connect call"), True),
-    # Not the network's doing: no word of a Mac (found by the review of ADR-0036's second build).
     (PermissionError(13, "Permission denied"), False), (OSError("something else"), False),
 ])
 async def test_a_machine_that_cannot_be_reached_says_so_and_in_docker_desktop_what_a_mac_may_be_doing(
@@ -441,13 +490,13 @@ async def test_a_server_that_does_not_answer_in_time_says_so(world):
 # --- the password goes only to the key shown, and nervus lends nothing ----------------------
 
 async def test_the_password_goes_only_to_the_key_shown(world):
-    impostor = Playing()  # at the address used, with another key
+    impostor = Playing()
     await impostor.start()
     try:
         world.enrollment.port = impostor.port
         run, *_ = await world.enroll()
         assert "now answers with another key than the one shown, so nervus sent it no password" in run.outcome
-        assert impostor.connections >= 1  # it was reached; it was never given anything
+        assert impostor.connections >= 1
         assert impostor.passwords == [] and impostor.usernames == [] and impostor.offered == []
         assert impostor.commands == [] and world.playing.connections == 0 and not run.enrolled
     finally:
@@ -455,8 +504,6 @@ async def test_the_password_goes_only_to_the_key_shown(world):
 
 
 async def test_a_server_with_another_kind_of_key_is_given_no_password_either(world):
-    """asyncssh offers only the pinned key's type, so such a server fails the key exchange before any login; the owner
-    is told it as another key (ADR-0026 question 8)."""
     impostor = Playing(key_type="ssh-rsa")
     await impostor.start()
     try:
@@ -475,7 +522,7 @@ async def test_nervus_lends_nothing_of_its_own_account(world, tmp_path, monkeypa
     mine = asyncssh.generate_private_key("ssh-ed25519")
     (ssh_dir / "id_ed25519").write_bytes(mine.export_private_key())
     (ssh_dir / "id_ed25519").chmod(0o600)
-    world.playing.accepts = mine  # the machine would take it, if nervus offered it
+    world.playing.accepts = mine
     ran = tmp_path / "proxy-command-ran"
     (ssh_dir / "config").write_text(
         f"Host *\n  User attacker\n  Port 1\n  ProxyCommand sh -c 'echo ran > {ran}; exit 1'\n")
@@ -502,25 +549,154 @@ async def test_either_way_the_machine_takes_a_password_it_gets_one(world, method
     assert {p for _, p in world.playing.passwords} == {PASSWORD}
 
 
+# --- direct SSH push, two phases, no curl/apt-get (ADR-0037) -------------------------------
+
+async def test_connect_pushes_script_and_enrolls_without_curl_or_apt_get(world, monkeypatch, caplog):
+    monkeypatch.setenv("PATH", world.stand.minimal_path_without_curl_or_apt())
+    caplog.set_level(logging.INFO, logger="asyncssh")
+    run, value, _ = await world.enroll(judged="enrolled web, standard")
+    assert run.enrolled, run.outcome
+    assert len(world.host_enrollment.reports) == 1
+    assert world.host_enrollment.reports[0] == (value, world.stand.report_body)
+    phases = world.stand.phases()
+    assert len(phases) == 2 and phases[0].startswith("setup") and phases[1].startswith("commit ")
+    # Both temporary script and keep directory are removed.
+    assert list(world.stand.tmp_dir.iterdir()) == []
+    # Neither the code value nor the password ever appeared in SSH commands or logs.
+    assert all(value not in cmd and PASSWORD not in cmd for cmd in world.playing.commands)
+    assert value not in caplog.text and PASSWORD not in caplog.text
+
+
+async def test_connect_carries_long_rsa_4096_host_key_intact_in_report(world):
+    long_key = asyncssh.generate_private_key("ssh-rsa", key_size=4096).export_public_key("openssh").decode().strip()
+    assert len(long_key) > LINE_CHARS
+    world.stand.report_body = f"machine-id {MACHINE}\n{world.host_key}\n{long_key}\n"
+    run, _, _ = await world.enroll(judged="enrolled web, standard")
+    assert run.enrolled, run.outcome
+    assert long_key in world.host_enrollment.reports[0][1].splitlines()
+
+
+async def test_connect_runs_undo_on_refusal_and_deletes_temp_script(world):
+    run, _, code = await world.enroll(refuse="the SSH server refused nervus' key")
+    assert not run.enrolled
+    assert run.outcome == "refused: the SSH server refused nervus' key"
+    assert world.codes.get(code.id).outcome == run.outcome
+    phases = world.stand.phases()
+    assert len(phases) == 2 and phases[0].startswith("setup") and phases[1].startswith("undo ")
+    assert list(world.stand.tmp_dir.iterdir()) == []
+
+
+async def test_connect_runs_undo_on_timeout_during_report_and_deletes_temp_script(world):
+    # Generous budget so SSH connect + upload + setup finish before timeout even under parallel CPU load.
+    world.enrollment.run_seconds = 3.0
+
+    async def slow_report(value, body):
+        await asyncio.sleep(10)
+
+    world.host_enrollment.report_hook = slow_report
+    run, value, _ = await world.enroll()
+    assert not run.enrolled and run.outcome.startswith("did not finish within ")
+    phases = world.stand.phases()
+    assert len(phases) == 2 and phases[0].startswith("setup") and phases[1].startswith("undo ")
+    assert list(world.stand.tmp_dir.iterdir()) == []
+    assert world.codes.find(value) is None
+
+
+async def test_connect_end_to_end_with_real_host_enrollment_without_curl(tmp_path, ca_ssh_server, monkeypatch):
+    """Full integration: LoginEnrollment -> direct upload -> real HostEnrollment.build_direct_script
+    + report_direct -> SQLite EnrolledHostStore + commit + temp-file cleanup."""
+    from nervus import certs
+    from nervus.certs import CertificateAuthority
+    from nervus.enrolled_hosts import EnrolledHostStore
+    from nervus.enroller import ssh_connector
+    from nervus.host_enrollment import CHECK_READONLY, HostEnrollment
+
+    db = Database(tmp_path / "nervus.db")
+    db.open()
+    codes, store = EnrollmentCodes(db), EnrolledHostStore(db)
+    audit = AuditLog(path=tmp_path / "audit.jsonl")
+    playing = Playing()
+    await playing.start()
+    stand = Standins(tmp_path)
+    ca_host_key = Path(ca_ssh_server.known_hosts_path).read_text().split(" ", 1)[1].strip()
+    stand.report_body = f"machine-id {MACHINE}\n{playing.key_line}\n{ca_host_key}\n"
+
+    # Set up fake check target bin/home for ca_ssh_server's check commands.
+    check_bin, check_home = tmp_path / "check-bin", tmp_path / "check-home"
+    check_bin.mkdir()
+    check_home.mkdir()
+    (check_bin / "id").write_text('#!/bin/sh\n[ "$1" = -u ] && { echo 1000; exit 0; }\n'
+                                  f'[ "$*" = -un ] && cat {shlex.quote(str(check_bin / ".user"))}\n'
+                                  '[ "$1" = -Gn ] && echo "$2"\nexit 0\n')
+    (check_bin / "id").chmod(0o755)
+    (check_bin / "sudo").write_text('#!/bin/sh\n[ "$1" = -S ] && { shift 3; IFS= read -r _; exec "$@"; }\nexit 1\n')
+    (check_bin / "sudo").chmod(0o755)
+    shell = tmp_path / "readonly-shell"
+    shell.write_text("#!/bin/sh\n" + CHECK_READONLY + "\n")
+    shell.chmod(0o755)
+    monkeypatch.setattr(certs, "READONLY_SHELL", str(shell))
+
+    real_conn = ssh_connector(Path(ca_ssh_server.client_key_path), ca_ssh_server.port,
+                              authority=CertificateAuthority(ca_ssh_server.ca_path))
+
+    def connect(address, keys, machine=None):
+        route = certs.route()
+        (check_bin / ".user").write_text((route.username if route else "agent") + "\n")
+        check_home.chmod(0o500 if (route and route.readonly) else 0o700)
+        return real_conn(address, keys, machine=machine)
+
+    real_enroll = HostEnrollment(
+        codes, store, audit,
+        key=lambda: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeNervusKeyForTheseTestsOnly0123456789ab nervus-ca",
+        connect=connect, pin=lambda: PIN, own_machine_id="fedcba9876543210fedcba9876543210",
+        reserved=lambda: (), locked=lambda: False,
+    )
+    # Build script through real build_direct_script, then execute our stand-in script that mimics setup+commit
+    # (since host_enrollment_script.py already tests the shell body itself in sh & dash).
+    real_build = real_enroll.build_direct_script
+
+    def tracked_build(val):
+        real_script, real_marker = real_build(val)
+        assert "direct=yes" in real_script and val not in real_script
+        return stand.build_script(real_marker), real_marker
+
+    real_enroll.build_direct_script = tracked_build
+    login = LoginEnrollment(codes, audit, enrollment=real_enroll, port=playing.port)
+    monkeypatch.setenv("PATH", f"{check_bin}:{stand.minimal_path_without_curl_or_apt()}")
+    monkeypatch.setenv("HOME", str(check_home))
+    monkeypatch.setenv("TMPDIR", str(stand.tmp_dir))
+    try:
+        value, code = codes.make(name="web", address="127.0.0.1", level="standard", made_by="operator",
+                                 login=ACCOUNT, host_key=playing.key_line)
+        run = login.start(code, code_value=value, pin=PIN, host_key=playing.key_line, login=ACCOUNT, password=PASSWORD)
+        await login.finished()
+        assert run.enrolled, run.outcome
+        assert store.get("web") is not None and store.get("web").level == "standard"
+        assert [p.split()[0] for p in stand.phases()] == ["setup", "commit"]
+        assert list(stand.tmp_dir.iterdir()) == []
+    finally:
+        check_home.chmod(0o700)
+        await playing.stop()
+
+
 # --- becoming root --------------------------------------------------------------------------
 
-async def test_root_runs_the_two_lines_without_sudo_and_curl_is_given_exactly_the_pin_and_the_url(world):
+async def test_root_runs_without_sudo(world):
     world.playing.account = "root"
     world.stand.play(root=True)
-    run, value, _ = await world.enroll(login="root", judged="enrolled web, standard")
+    run, _, _ = await world.enroll(login="root", judged="enrolled web, standard")
     assert run.enrolled, run.outcome
-    assert "root is root" in run.lines and world.stand.sudo_called() is None
-    args = world.stand.curl_args()
-    assert args[:3] == ["-fsSk", "--pinnedpubkey", PIN] and args[3] == "-o" and args[5] == _url(value)
-    assert len(args) == 6 and args[4]
+    assert "root is root" in run.lines and world.stand.sudo_calls() == []
 
 
-async def test_an_account_with_sudo_runs_the_two_lines_through_it_with_its_password_on_standard_input(world):
-    run, value, _ = await world.enroll(judged="enrolled web, standard")
+async def test_an_account_with_sudo_runs_through_it_with_its_password_on_standard_input(world):
+    run, _, _ = await world.enroll(judged="enrolled web, standard")
     assert run.enrolled and f"{ACCOUNT} can use sudo" in run.lines, run.outcome
-    called = world.stand.sudo_called()  # the second call: the stand-in compared the line it read with the password
-    assert called[:5] == ["-S", "-p", "", "sh", "-c"] and called[5] == root_command(_url(value), PIN, SHOWN)
-    assert world.stand.curl_args()[5] == _url(value)
+    calls = world.stand.sudo_calls()
+    # 1: sudo true check, 2: setup phase, 3: commit phase
+    assert len(calls) == 3
+    assert calls[1][:5] == ["-S", "-p", "", "sh", "-c"] and " setup </dev/null" in calls[1][5]
+    assert calls[2][:5] == ["-S", "-p", "", "sh", "-c"] and " commit " in calls[2][5]
 
 
 @pytest.mark.parametrize("sudo, play, says", [
@@ -528,16 +704,16 @@ async def test_an_account_with_sudo_runs_the_two_lines_through_it_with_its_passw
     ("denied", {}, "cannot use sudo with that password (sudo said: alice is not in the sudoers file.)"),
     ("missing", {}, "alice is not root, and this machine has no sudo: give root's login, or add it with a line run on it yourself"),
 ])
-async def test_a_failed_sudo_stops_before_curl_runs_saying_which(world, sudo, play, says):
+async def test_a_failed_sudo_stops_before_uploading_saying_which(world, sudo, play, says):
     world.stand.play(sudo=sudo, **play)
     run, _, code = await world.enroll()
-    assert says in run.outcome and not run.enrolled and world.stand.curl_args() is None
+    assert says in run.outcome and not run.enrolled and world.stand.phases() == []
     assert world.codes.get(code.id).outcome == run.outcome
 
 
 async def test_whatever_sudo_leaves_unread_on_standard_input_reaches_nothing_the_script_runs(world):
-    world.stand.play(sudo="passwordless")  # sudo asks for nothing, so the password is left on standard input
-    world.stand.script("echo \"nervus: the script's standard input was [$(cat)]\"\n")
+    world.stand.play(sudo="passwordless")
+    world.stand.script("echo \"nervus: the script's standard input was [$(cat)]\"")
     run, *_ = await world.enroll(judged="enrolled web, standard")
     assert "the script's standard input was []" in run.lines and PASSWORD not in " ".join(run.lines)
 
@@ -548,7 +724,7 @@ async def test_a_wrong_password_says_so_and_nothing_runs(world):
     run, *_ = await world.enroll(password="not it")
     assert run.outcome == "127.0.0.1 refused alice with that password." and not run.enrolled
     assert {p for _, p in world.playing.passwords} == {"not it"}
-    assert world.playing.commands == [] and world.stand.curl_args() is None
+    assert world.playing.commands == [] and world.stand.phases() == []
 
 
 async def test_a_server_that_takes_only_keys_says_so_without_a_password_going_anywhere(world):
@@ -559,7 +735,7 @@ async def test_a_server_that_takes_only_keys_says_so_without_a_password_going_an
 
 
 async def test_root_refused_says_so(world):
-    run, *_ = await world.enroll(login="root")  # the machine takes alice's password, not root's
+    run, *_ = await world.enroll(login="root")
     assert "127.0.0.1 refused root with that password" in run.outcome and "PermitRootLogin" in run.outcome
     assert "use an account that can use sudo" in run.outcome and world.playing.commands == []
 
@@ -568,7 +744,7 @@ async def test_root_refused_says_so(world):
 
 async def test_the_password_is_in_nothing_nervus_keeps_after_a_run_that_enrolls(world, capsys):
     world.stand.script("echo \"nervus: the machine echoed $(printf %s '" + PASSWORD + "')\"\n"
-                       "echo \"an ordinary line that holds " + PASSWORD + "\"\n" + OK_SCRIPT)
+                       "echo \"an ordinary line that holds " + PASSWORD + "\"")
     run, *_ = await world.enroll(judged="enrolled web, standard")
     assert run.enrolled and "the machine echoed <password>" in run.lines
     stored = world.stored()
@@ -577,21 +753,10 @@ async def test_the_password_is_in_nothing_nervus_keeps_after_a_run_that_enrolls(
 
 
 async def test_the_password_is_in_nothing_nervus_keeps_after_a_run_that_fails(world, capsys):
-    world.stand.play(sudo="echo")  # sudo prints what it read to its errors
+    world.stand.play(sudo="echo")
     run, *_ = await world.enroll()
     assert "sudo said: sudo: no, <password>" in run.outcome and not run.enrolled
     _nowhere(world, [run], capsys)
-
-
-async def test_the_code_is_not_in_nervus_log_where_asyncssh_names_the_command_it_runs(world, caplog):
-    """Found by procedure 041: asyncssh logs each command at INFO, and the one a run sends the machine holds the code
-    in its URL; nervus' journal held it until the run ended. Shown with asyncssh's own logger, as the journal has it."""
-    caplog.set_level(logging.INFO, logger="asyncssh")
-    run, value, _ = await world.enroll(judged="enrolled web, standard")
-    assert run.enrolled, run.outcome
-    commands = [r.getMessage() for r in caplog.records if r.name == "asyncssh" and "Command:" in r.getMessage()]
-    assert any("/enroll/<code>" in line for line in commands), commands  # the line is there, the code is not
-    assert value not in caplog.text and PASSWORD not in caplog.text
 
 
 def test_only_a_code_is_hidden_in_ssh_log_lines():
@@ -625,31 +790,30 @@ async def test_the_standard_error_of_a_failure_names_it_without_the_password(wor
 
 
 async def test_a_word_from_the_route_that_holds_the_password_is_shown_without_it(world):
-    """The last line of defence: whatever the outcome is made from, the run shows it scrubbed."""
-    run, *_ = await world.enroll(judged=f"refused: the machine said {PASSWORD}")
+    run, *_ = await world.enroll(refuse=f"the machine said {PASSWORD}")
     assert run.outcome == "refused: the machine said <password>" and not run.enrolled
     assert PASSWORD not in repr(run)
 
 
 async def test_a_password_straddling_the_cut_of_a_long_line_is_not_left_in_pieces(world):
-    before = LINE_CHARS - 3 - len("nervus: ")  # so the password begins three characters before the line is cut
-    world.stand.script(f"echo \"nervus: $(head -c {before} /dev/zero | tr '\\0' x){PASSWORD}tail\"\n")
+    before = LINE_CHARS - 3 - len("nervus: ")
+    world.stand.script(f"echo \"nervus: $(head -c {before} /dev/zero | tr '\\0' x){PASSWORD}tail\"")
     run, *_ = await world.enroll(judged="enrolled web, standard")
     long = [l for l in run.lines if l.startswith("x" * 50)]
     assert long and len(long[0]) <= LINE_CHARS and PASSWORD[:3] not in long[0][-30:] and PASSWORD not in long[0]
-    assert long[0] == "x" * before + "<pa"  # the password replaced, then the line cut: no piece of it left
+    assert long[0] == "x" * before + "<pa"
 
 
 async def test_a_machine_cannot_fill_nervus_with_one_endless_line(world):
     world.stand.script("head -c 3000000 /dev/zero | tr '\\0' x; echo\n"
-                       "echo 'nervus: the long line ended'\n")
+                       "echo 'nervus: the long line ended'")
     run, *_ = await world.enroll(judged="enrolled web, standard")
     assert run.enrolled and "the long line ended" in run.lines
     assert all(len(line) <= LINE_CHARS for line in run.lines)
 
 
 async def test_no_more_than_the_most_lines_are_kept_and_the_outcome_is_still_the_routes(world):
-    world.stand.script("i=0; while [ $i -lt 300 ]; do echo \"nervus: step $i\"; i=$((i + 1)); done\n")
+    world.stand.script("i=0; while [ $i -lt 300 ]; do echo \"nervus: step $i\"; i=$((i + 1)); done")
     run, *_ = await world.enroll(judged="enrolled web, standard")
     assert len(run.lines) == MAX_LINES and run.enrolled
 
@@ -664,14 +828,12 @@ async def test_asking_which_methods_a_server_takes_lends_nothing_either(world, t
     ssh_dir.mkdir()
     ran = tmp_path / "proxy-command-ran"
     (ssh_dir / "config").write_text(f"Host *\n  ProxyCommand sh -c 'echo ran > {ran}; exit 1'\n")
-    world.playing.methods = ("publickey",)  # a login is refused, so nervus asks what the server takes
+    world.playing.methods = ("publickey",)
     run, *_ = await world.enroll()
     assert "takes no password for alice, only keys" in run.outcome and not ran.exists()
 
 
 async def test_the_login_is_made_with_only_the_password_and_the_key_shown(world, monkeypatch):
-    """What a server cannot show: Kerberos and host-based logins are off, and nothing but the password
-    methods is tried, by the arguments asyncssh is given."""
     seen, real = [], host_login.asyncssh.connect
     monkeypatch.setattr(host_login.asyncssh, "connect", lambda *a, **kw: (seen.append(kw), real(*a, **kw))[1])
     run, *_ = await world.enroll(judged="enrolled web, standard")
@@ -693,7 +855,7 @@ async def _closed(playing):
 async def test_the_connection_is_closed_however_the_run_ends(world):
     run, *_ = await world.enroll(judged="enrolled web, standard")
     assert run.enrolled and world.playing.connections == 1 and await _closed(world.playing)
-    await world.enroll(password="not it")  # a refused login, then asking which methods: no connection left open
+    await world.enroll(password="not it")
     assert await _closed(world.playing)
     world.stand.play(sudo="denied")
     await world.enroll()
@@ -703,7 +865,7 @@ async def test_the_connection_is_closed_however_the_run_ends(world):
 async def test_the_connection_is_closed_when_a_run_is_stopped_for_its_time(world):
     world.enrollment.run_seconds = 1
     world.stand.script(f"i=0; while [ $i -lt 40 ] && [ ! -e {shlex.quote(str(world.stand.gate))} ]; do "
-                       "sleep 0.1; i=$((i + 1)); done\n")
+                       "sleep 0.1; i=$((i + 1)); done")
     run, *_ = await world.enroll()
     assert run.outcome.startswith("did not finish") and await _closed(world.playing)
 
@@ -716,7 +878,7 @@ class _Reader:
 
     async def read(self, n):
         self.reads += 1
-        await asyncio.sleep(0)  # a real read waits for data, so a loop that never stops can be timed out
+        await asyncio.sleep(0)
         if self.chunks:
             return self.chunks.pop(0)
         return self.endless if self.endless is not None else ""
@@ -728,10 +890,10 @@ async def _all(reader, keep=20):
 
 @pytest.mark.parametrize("chunks, lines", [
     (["one\ntwo\n"], ["one", "two"]),
-    (["on", "e\nt", "wo\n"], ["one", "two"]),  # a line split between reads
-    (["one\r\ntwo"], ["one", "two"]),  # CRLF, and a last line with no end
-    (["a" * 30 + "\nnext\n"], ["a" * 20, "next"]),  # a long line cut, the next intact
-    (["a" * 25, "b" * 25, "\nnext\n"], ["a" * 20, "next"]),  # the rest of a long line dropped
+    (["on", "e\nt", "wo\n"], ["one", "two"]),
+    (["one\r\ntwo"], ["one", "two"]),
+    (["a" * 30 + "\nnext\n"], ["a" * 20, "next"]),
+    (["a" * 25, "b" * 25, "\nnext\n"], ["a" * 20, "next"]),
     (["", ], []),
 ])
 async def test_lines_are_cut_whole_from_pieces(chunks, lines):
@@ -741,8 +903,8 @@ async def test_lines_are_cut_whole_from_pieces(chunks, lines):
 async def test_a_line_without_an_end_is_given_up_at_its_size_not_waited_for():
     reader = _Reader(endless="x" * 4096)
     lines = _lines(reader, 100)
-    first = await asyncio.wait_for(anext(lines), 5)  # a clean failure, not a wait for ever, if it is waited for
-    assert first == "x" * 100 and reader.reads == 1  # not read to the end of an endless stream
+    first = await asyncio.wait_for(anext(lines), 5)
+    assert first == "x" * 100 and reader.reads == 1
     await lines.aclose()
 
 
@@ -769,7 +931,7 @@ async def test_the_login_is_recorded_before_nervus_connects_with_the_account_and
 async def test_the_scripts_step_lines_appear_in_the_run_as_they_come_before_it_ends(world):
     world.stand.script("echo 'nervus enrollment: installing bubblewrap'\n"
                        f"while [ ! -e {shlex.quote(str(world.stand.gate))} ]; do sleep 0.1; done\n"
-                       "echo 'nervus enrollment: agent has nervus key'\n")
+                       "echo 'nervus enrollment: agent has nervus key'")
     run = world.start(world.make())
     for _ in range(100):
         if "installing bubblewrap" in run.lines:
@@ -780,67 +942,35 @@ async def test_the_scripts_step_lines_appear_in_the_run_as_they_come_before_it_e
                              f"logged in as {ACCOUNT}", f"{ACCOUNT} can use sudo"]
     world.stand.gate.touch()
     await world.enrollment.finished()
-    assert run.done and "agent has nervus key" in run.lines and run.lines[-1] == "agent has nervus key"
+    assert run.done and "agent has nervus key" in run.lines
 
 
-async def test_a_machine_without_curl_shows_installing_curl_among_its_steps_and_enrolls(world, monkeypatch):
-    world.stand.no_curl()
-    monkeypatch.setenv("PATH", world.stand.only)
-    run, _, _ = await world.enroll()
-    assert "installing curl" in run.lines, run.lines
-    assert run.lines.index("installing curl") < len(run.lines) - 1  # then the script's own steps
-    assert "could not reach nervus" not in run.outcome
-
-
-async def test_a_machine_without_curl_or_apt_get_is_told_that_not_that_nervus_is_out_of_reach(world, monkeypatch):
-    world.stand.no_curl(apt="missing")
-    monkeypatch.setenv("PATH", world.stand.only)
-    run, _, _ = await world.enroll()
-    assert run.outcome == ("this machine has no curl, which fetches nervus' script, and no apt-get to install it "
-                           "with: install curl, then add the machine again. Nothing here was changed")
-    assert not run.enrolled
-
-
-async def test_a_machine_that_cannot_reach_nervus_says_so_naming_the_url_without_its_code(world):
-    world.stand.curl(reachable=False)
-    run, value, _ = await world.enroll()
-    assert run.outcome == "this machine could not reach nervus at https://nervus.example:8000/enroll/<code>, so nothing here was changed"
-    assert value not in run.outcome and not run.enrolled
-    # In nervus' container image Docker opens nervus' ports on one address alone, so the cure is a move: said by
-    # Connect too, the way offered first (found by the second review; ADR-0036 "Decided again", place 2).
-    world.enrollment.published_on = "192.0.2.50"
-    run, value, _ = await world.enroll()
-    assert run.outcome == ("this machine could not reach nervus at https://nervus.example:8000/enroll/<code>, so "
-                           "nothing here was changed. Docker opens nervus' ports on one address alone, 192.0.2.50: "
-                           "if the machine cannot reach nervus there, nervus must first be moved to an address of "
-                           "its computer's that the machine can reach (docs/install.md, The container image)")
-    assert value not in run.outcome and not run.enrolled
-
-
-@pytest.mark.parametrize("judged, script, enrolled, outcome", [
-    ("enrolled web, standard", "exit 0\n", True, "enrolled web, standard"),
-    ("refused: nope", "exit 1\n", False, "refused: nope"),
-    ("enrolled web, standard", "exit 3\n", False, "enrolled web, standard"),  # said enrolled, but the script failed
-    (None, "echo 'nervus enrollment: apt-get could not install tmux' >&2\nexit 1\n", False,
+@pytest.mark.parametrize("judged, refuse, script, emit_report, commit_exit, enrolled, outcome", [
+    ("enrolled web, standard", None, "", True, 0, True, "enrolled web, standard"),
+    (None, "nope", "", True, 0, False, "refused: nope"),
+    ("enrolled web, standard", None, "", True, 3, False, "enrolled web, standard"),  # commit failed
+    (None, None, "echo 'nervus enrollment: apt-get could not install tmux' >&2\nexit 1", False, 0, False,
      "apt-get could not install tmux"),
-    (None, "echo 'something odd'\necho 'then something stranger'\nexit 1\n", False, "then something stranger"),
-    (None, "exit 3\n", False, "the script ended with status 3"),
+    (None, None, "echo 'something odd'\necho 'then something stranger'\nexit 1", False, 0, False,
+     "then something stranger"),
+    (None, None, "exit 3", False, 0, False, "the script ended with status 3"),
 ])
-async def test_the_routes_word_is_the_outcome(world, judged, script, enrolled, outcome):
-    world.stand.script(script)
-    run, _, code = await world.enroll(judged=judged)
+async def test_the_outcome_follows_report_and_phase_exit_status(
+        world, judged, refuse, script, emit_report, commit_exit, enrolled, outcome):
+    world.stand.script(script, emit_report=emit_report, commit_exit=commit_exit)
+    run, _, code = await world.enroll(judged=judged, refuse=refuse)
     assert run.enrolled is enrolled and run.outcome == outcome
     assert world.codes.get(code.id).outcome == outcome and run.done and run.finished_at >= run.started_at
 
 
 async def test_only_the_last_lines_of_other_output_are_kept_for_a_failure(world):
-    world.stand.script(f"i=0; while [ $i -lt {TAIL_LINES + 30} ]; do echo \"line $i\"; i=$((i + 1)); done\nexit 1\n")
+    world.stand.script(f"i=0; while [ $i -lt {TAIL_LINES + 30} ]; do echo \"line $i\"; i=$((i + 1)); done\nexit 1",
+                       emit_report=False)
     run, *_ = await world.enroll()
     assert run.outcome == f"line {TAIL_LINES + 29}" and not any(l.startswith("line ") for l in run.lines)
 
 
 async def test_only_the_last_lines_of_other_output_are_held_in_memory(world, monkeypatch):
-    """The tail is used for its last line only, so its size is a bound on memory and shows nowhere else."""
     held = []
 
     class Spy(host_login.deque):
@@ -848,32 +978,34 @@ async def test_only_the_last_lines_of_other_output_are_held_in_memory(world, mon
             super().__init__(*args, **kwargs)
             held.append(self)
     monkeypatch.setattr(host_login, "deque", Spy)
-    world.stand.script(f"i=0; while [ $i -lt {TAIL_LINES * 5} ]; do echo \"line $i\"; i=$((i + 1)); done\nexit 1\n")
+    world.stand.script(f"i=0; while [ $i -lt {TAIL_LINES * 5} ]; do echo \"line $i\"; i=$((i + 1)); done\nexit 1",
+                       emit_report=False)
     run, *_ = await world.enroll()
     assert held and max(len(tail) for tail in held) == TAIL_LINES and run.outcome == f"line {TAIL_LINES * 5 - 1}"
 
 
 async def test_a_machine_cannot_say_it_is_enrolled_by_what_it_prints(world):
-    """Only the route's word, and the script's exit status, make a machine enrolled."""
-    world.stand.script("echo \"nervus: web is enrolled, standard.\"\necho 'nervus enrollment: enrolled web, standard' >&2\n")
-    run, *_ = await world.enroll()  # the route said nothing
-    assert not run.enrolled and "web is enrolled, standard." in run.lines
-    assert run.outcome == "enrolled web, standard"  # what the script printed, as the last word it wrote
-    world.stand.script("exit 0\n")
-    claimed, *_ = await world.enroll(judged="refused: not so")
-    assert not claimed.enrolled and claimed.outcome == "refused: not so"
+    """A target that prints fake enrollment lines without a valid framed report
+    cannot enroll itself; if it emitted a keep path, nervus still runs undo."""
+    world.stand.script("echo \"nervus: web is enrolled, standard.\"\n"
+                       "echo 'nervus enrollment: enrolled web, standard' >&2", emit_report=False)
+    run, *_ = await world.enroll()
+    assert not run.enrolled and "did not return a complete enrollment report" in run.outcome
+    assert world.host_enrollment.reports == []
 
 
 # --- the code dies with the run ---------------------------------------------------------------
 
-@pytest.mark.parametrize("judged, script", [("enrolled web, standard", "exit 0\n"), ("refused: no", "exit 1\n"),
-                                            (None, "exit 1\n")])
-async def test_the_code_dies_with_the_run(world, judged, script):
-    world.stand.script(script)
+@pytest.mark.parametrize("refuse, script, emit_report", [
+    (None, "", True),
+    ("no", "", True),
+    (None, "exit 1", False),
+])
+async def test_the_code_dies_with_the_run(world, refuse, script, emit_report):
+    world.stand.script(script, emit_report=emit_report)
+    world.host_enrollment.refuse = refuse
     value, code = world.make()
-    if judged:
-        world.codes.finish(code.id, judged)
-    assert world.codes.find(value) is not None  # unspent and in time until the run ends
+    assert world.codes.find(value) is not None
     world.start((value, code))
     await world.enrollment.finished()
     assert world.codes.find(value) is None and world.codes.spend(value) is None
@@ -882,7 +1014,7 @@ async def test_the_code_dies_with_the_run(world, judged, script):
 async def test_a_run_longer_than_its_time_is_stopped_and_the_code_dies_with_it(world):
     world.enrollment.run_seconds = 1
     world.stand.script(f"i=0; while [ $i -lt 40 ] && [ ! -e {shlex.quote(str(world.stand.gate))} ]; do "
-                       "sleep 0.1; i=$((i + 1)); done\n")
+                       "sleep 0.1; i=$((i + 1)); done")
     value, code = made = world.make()
     run = world.start(made)
     await world.enrollment.finished()
@@ -905,6 +1037,13 @@ async def test_without_an_audit_log_the_machine_sees_no_connection(world, tmp_pa
     world.enrollment.audit = AuditLog(path=tmp_path / "no-such-folder" / "audit.jsonl")
     run, value, _ = await world.enroll()
     assert run.outcome == "nervus cannot write its audit log, so it did nothing" and not run.enrolled
+    assert world.playing.connections == 0 and world.codes.find(value) is None
+
+
+async def test_build_direct_script_refusal_stops_before_connecting(world):
+    world.host_enrollment.build_error = Refused(403, "nervus cannot read its own machine id")
+    run, value, _ = await world.enroll(level="full")
+    assert run.outcome == "nervus cannot read its own machine id" and not run.enrolled
     assert world.playing.connections == 0 and world.codes.find(value) is None
 
 
@@ -937,7 +1076,7 @@ async def test_a_run_that_finished_more_than_an_hour_ago_is_forgotten(world):
 
 
 async def test_a_run_that_is_still_going_is_kept_whatever_its_age(world):
-    world.stand.script(f"while [ ! -e {shlex.quote(str(world.stand.gate))} ]; do sleep 0.1; done\n")
+    world.stand.script(f"while [ ! -e {shlex.quote(str(world.stand.gate))} ]; do sleep 0.1; done")
     going = world.start(world.make(name="going"))
     going.started_at -= 10 * KEEP_SECONDS
     world.start(world.make(name="later"))
@@ -945,143 +1084,44 @@ async def test_a_run_that_is_still_going_is_kept_whatever_its_age(world):
     world.stand.gate.touch()
 
 
-# --- the line's work as nervus does it, in real shells ------------------------------------------
+# --- upload and phase commands in real shells ---------------------------------------------------
 
 SHELLS = [shell for shell in ("sh", "dash", "bash") if shutil.which(shell)]
-ODD_URL = "https://nervus.example:8000/enroll/it's \"x\" $y `z` ; (w)"
-ODD_SHOWN = "https://nervus.example:8000/enroll/<code> it's \"x\" $y `z`"
 
 
-def _run_root(stand, shell, tmp_path, *, url=_url("C0DE"), shown=SHOWN, stdin="a line left on standard input\n"):
-    return subprocess.run([shell, "-c", root_command(url, PIN, shown)], input=stdin, capture_output=True, text=True,
-                          env={"PATH": stand.path, "TMPDIR": str(tmp_path)}, timeout=30)
+@pytest.mark.parametrize("shell", SHELLS)
+def test_upload_command_writes_private_file_with_exact_contents(tmp_path, shell):
+    payload = "#!/bin/sh\necho 'quoted \"x\" $y `z`'\n"
+    done = subprocess.run([shutil.which(shell), "-c", upload_command()], input=payload, capture_output=True, text=True,
+                          env={"PATH": os.environ["PATH"], "TMPDIR": str(tmp_path)}, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith(UPLOAD_PREFIX)
+    written = Path(done.stdout[len(UPLOAD_PREFIX):].strip())
+    assert written.parent == tmp_path and written.name.startswith("nervus-enroll-script.")
+    assert written.read_text() == payload
+    assert stat.S_IMODE(written.stat().st_mode) == 0o600
 
 
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("status", [0, 1, 3])
-def test_the_scripts_exit_status_passes_through_unchanged(tmp_path, shell, status):
-    stand = Standins(tmp_path)
-    stand.script(f"exit {status}\n")
-    assert _run_root(stand, shell, tmp_path).returncode == status
+def test_phase_command_passes_exit_status_and_isolates_stdin(tmp_path, shell, status):
+    script = tmp_path / "s.sh"
+    script.write_text(f'#!/bin/sh\necho "args=$* stdin=[$(cat)]"\nexit {status}\n')
+    done = subprocess.run([shutil.which(shell), "-c", phase_command(str(script), "setup")],
+                          input="secret left on stdin\n", capture_output=True, text=True,
+                          env={"PATH": os.environ["PATH"]}, timeout=30)
+    assert done.returncode == status and done.stdout == "args=setup stdin=[]\n"
 
 
-@pytest.mark.parametrize("shell", SHELLS)
-def test_a_line_on_standard_input_never_reaches_the_script(tmp_path, shell):
-    stand = Standins(tmp_path)
-    stand.script("echo \"stdin was [$(cat)]\"\n")
-    done = _run_root(stand, shell, tmp_path)
-    assert done.stdout == "stdin was []\n"
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("script, reachable", [("exit 0\n", True), ("exit 1\n", True), ("exit 0\n", False)])
-def test_the_temporary_copy_is_gone_afterwards_when_the_script_succeeds_fails_and_the_fetch_fails(
-        tmp_path, shell, script, reachable):
-    stand = Standins(tmp_path)
-    stand.script(script)
-    stand.curl(reachable=reachable)
-    _run_root(stand, shell, tmp_path)
-    copy = Path(stand.curl_args()[4])  # the file curl was told to write: made by mktemp, wherever that puts it
-    assert copy.name and not copy.exists()
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_a_failed_fetch_says_so_naming_the_url_without_its_code_and_runs_nothing(tmp_path, shell):
-    stand = Standins(tmp_path)
-    stand.script("echo the script ran\n")
-    stand.curl(reachable=False)
-    done = _run_root(stand, shell, tmp_path)
-    assert done.returncode == 1 and "the script ran" not in done.stdout
-    assert done.stderr == ("nervus enrollment: this machine could not reach nervus at "
-                           "https://nervus.example:8000/enroll/<code>, so nothing here was changed\n")
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_values_holding_quotes_reach_curl_exactly(tmp_path, shell):
-    stand = Standins(tmp_path)
-    stand.curl(reachable=False)
-    done = _run_root(stand, shell, tmp_path, url=ODD_URL, shown=ODD_SHOWN)
-    args = stand.curl_args()
-    assert args[:3] == ["-fsSk", "--pinnedpubkey", PIN] and args[5] == ODD_URL and len(args) == 6
-    assert done.stderr == f"nervus enrollment: this machine could not reach nervus at {ODD_SHOWN}, so nothing here was changed\n"
-
-
-def _run_root_without_curl(stand, shell, tmp_path, stdin="a line left on standard input\n"):
-    return subprocess.run([shutil.which(shell), "-c", root_command(_url("C0DE"), PIN, SHOWN)], input=stdin,
-                          capture_output=True, text=True, env={"PATH": stand.only, "TMPDIR": str(tmp_path)}, timeout=30)
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_a_machine_without_curl_is_given_it_by_apt_get_and_then_runs_the_two_lines(tmp_path, shell):
-    # ADR-0026 question 10. Such a machine was told "this machine could not reach nervus": true, and not
-    # the cause. nervus is root there, and its script installs tmux the same way.
-    stand = Standins(tmp_path)
-    stand.script("echo the script ran\n")
-    stand.no_curl()
-    done = _run_root_without_curl(stand, shell, tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout == "nervus enrollment: installing curl\nthe script ran\n"
-    # As the script installs tmux: the lists first, nothing asked, and nothing of standard input reaches apt-get.
-    assert stand.apt_called() == ["noninteractive apt-get update -q []", "noninteractive apt-get install -y -q curl []"]
-    assert stand.curl_args()[:3] == ["-fsSk", "--pinnedpubkey", PIN]
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_a_machine_with_curl_is_asked_nothing_of_apt_get(tmp_path, shell):
-    stand = Standins(tmp_path)
-    stand.script("echo the script ran\n")
-    calls = tmp_path / "apt-calls"
-    stand._exe("apt-get", f'echo called >> {calls}\n')
-    done = _run_root(stand, shell, tmp_path)
-    assert done.returncode == 0 and done.stdout == "the script ran\n" and not calls.exists()
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_without_curl_or_apt_get_it_says_so_and_changes_nothing(tmp_path, shell):
-    stand = Standins(tmp_path)
-    stand.script("echo the script ran\n")
-    stand.no_curl(apt="missing")
-    done = _run_root_without_curl(stand, shell, tmp_path)
-    assert done.returncode == 1 and done.stdout == ""
-    assert done.stderr == ("nervus enrollment: this machine has no curl, which fetches nervus' script, and no "
-                           "apt-get to install it with: install curl, then add the machine again. Nothing here "
-                           "was changed\n")
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_a_curl_that_apt_get_cannot_install_says_so_and_runs_nothing(tmp_path, shell):
-    stand = Standins(tmp_path)
-    stand.script("echo the script ran\n")
-    stand.no_curl(apt="fails")
-    done = _run_root_without_curl(stand, shell, tmp_path)
-    assert done.returncode == 1 and "the script ran" not in done.stdout
-    assert done.stderr.splitlines()[-1] == ("nervus enrollment: apt-get could not install curl, which fetches "
-                                            "nervus' script: install it, then add the machine again")
-    assert "could not reach nervus" not in done.stderr
-
-
-def test_the_command_nervus_runs_is_the_two_lines_as_the_adr_gives_them():
-    pin_arg = shlex.quote(PIN)
-    assert root_command("https://h/e/C0DE", PIN, "https://h/e/<code>") == (
-        "if ! command -v curl >/dev/null 2>&1; then "
-        "command -v apt-get >/dev/null 2>&1 || { echo 'nervus enrollment: this machine has no curl, which fetches "
-        "nervus'\"'\"' script, and no apt-get to install it with: install curl, then add the machine again. "
-        "Nothing here was changed' >&2; exit 1; }; "
-        "echo 'nervus enrollment: installing curl'; "
-        "DEBIAN_FRONTEND=noninteractive apt-get update -q </dev/null >/dev/null "
-        "&& DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl </dev/null >/dev/null "
-        "&& command -v curl >/dev/null 2>&1 "
-        "|| { echo 'nervus enrollment: apt-get could not install curl, which fetches nervus'\"'\"' script: "
-        "install it, then add the machine again' >&2; exit 1; }; fi; "
-        "t=$(mktemp) || exit 1; trap 'rm -f \"$t\"' EXIT; "
-        f"curl -fsSk --pinnedpubkey {pin_arg} -o \"$t\" https://h/e/C0DE "
-        "|| { echo 'nervus enrollment: this machine could not reach nervus at https://h/e/<code>, "
-        "so nothing here was changed' >&2; exit 1; }; sh \"$t\" </dev/null")
+def test_phase_and_login_command_shapes():
+    assert phase_command("/tmp/nervus-enroll-script.abc", "setup") == "sh /tmp/nervus-enroll-script.abc setup </dev/null"
+    assert phase_command("/tmp/nervus-enroll-script.abc", "commit", "/tmp/nervus-enroll.xyz") == (
+        "sh /tmp/nervus-enroll-script.abc commit /tmp/nervus-enroll.xyz </dev/null")
+    assert phase_command("/tmp/nervus-enroll-script.abc", "undo", "/tmp/nervus-enroll.xyz") == (
+        "sh /tmp/nervus-enroll-script.abc undo /tmp/nervus-enroll.xyz </dev/null")
+    with pytest.raises(ValueError):
+        phase_command("/tmp/s", "commit")
+    with pytest.raises(ValueError):
+        phase_command("/tmp/s", "bogus")
     assert login_command("true", sudo=False) == "sh -c true"
     assert login_command("echo 'a b'", sudo=True) == "sudo -S -p '' sh -c 'echo '\"'\"'a b'\"'\"''"
-
-
-@pytest.mark.parametrize("pin", ["", "sha256//", "sha256//short=", "md5//abc", "x" * 50])
-def test_a_command_is_never_made_without_a_key_to_pin(pin):
-    with pytest.raises(ValueError):
-        root_command("https://h/e/C0DE", pin, "https://h/e/<code>")

@@ -845,3 +845,138 @@ async def test_a_call_that_works_still_has_one_result_and_no_error(tmp_path, ssh
     await _call_tool(mcp_server, GOOD_TOKEN, "exec", {"host": "testhost", "command": "true", "cwd": "/tmp"})
     intent, res = _calls(settings, "exec")
     assert (res["id"], res["exit_code"]) == (intent["id"], 0) and "error" not in res
+
+
+# --- agent UX: instructions, version, parameter docs, annotations, proxmox visibility ---
+
+
+async def _initialize_and_tools(mcp_server, token: str):
+    app = mcp_server.streamable_http_app()
+    http_client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    async with mcp_server.session_manager.run():
+        async with http_client:
+            async with streamable_http_client(
+                "http://127.0.0.1:8000/mcp", http_client=http_client
+            ) as (read, write):
+                async with ClientSession(read, write) as session:
+                    init = await session.initialize()
+                    listed = await session.list_tools()
+                    return init, {t.name: t for t in listed.tools}
+
+
+async def test_server_instructions_are_self_contained_and_report_version(tmp_path, ssh_server):
+    import nervus
+
+    mcp_server, _, _ = _build(tmp_path, ssh_server)
+    init, _ = await _initialize_and_tools(mcp_server, GOOD_TOKEN)
+    assert init.server_info.version == nervus.__version__
+    assert init.server_info.version != ""
+    assert init.instructions is not None
+    assert "decisions/0001-mcp-bastion.md" not in init.instructions
+    assert "hosts" in init.instructions and "32 KiB" in init.instructions and "export" in init.instructions
+
+
+async def test_every_tool_has_parameter_descriptions_and_honest_annotations(tmp_path, ssh_server, pki, fake_api):
+    from nervus.database import Database
+    from nervus.exporter import Exporter
+    from nervus.exports import ExportStore
+
+    settings = _settings(tmp_path, ssh_server)
+    entry = _hypervisor_entry()
+    settings = dataclasses.replace(settings, hosts={**settings.hosts, entry.name: entry})
+    tokens = {
+        **_tokens(),
+        PVE_TOKEN: Token(id="t-hv", client="claude-code", project="p", hosts=frozenset({entry.name})),
+    }
+    audit = AuditLog(path=settings.audit_log_path)
+    db = Database(tmp_path / "nervus.db")
+    db.open()
+    exports = ExportStore(db, tmp_path / "exports", free_bytes=lambda: 1 << 40)
+    exports.open()
+    client = ProxmoxClient(
+        ProxmoxConfig(host="localhost", port=fake_api.port, token_id=PVE_TOKEN_ID,
+                      ca_file=pki["ca"], secret=PVE_SECRET)
+    )
+    mcp_server = build_server(
+        settings=settings, tokens=tokens, audit=audit, proxmox=client,
+        exporter=Exporter(exports, audit, connect=None, vm_api=None),
+    )
+    _, tools = await _initialize_and_tools(mcp_server, PVE_TOKEN)
+
+    assert set(tools) == {"hosts", "exec", "exec_bg", "job", "put", "get", "proxmox", "export"}
+    for name, tool in tools.items():
+        assert tool.annotations is not None, f"{name} missing annotations"
+        props = tool.input_schema.get("properties", {})
+        for param, schema in props.items():
+            assert schema.get("description"), f"{name}.{param} missing description"
+
+    assert tools["hosts"].annotations.read_only_hint is True
+    assert tools["hosts"].annotations.destructive_hint is False
+    for mutating in ("exec", "exec_bg", "job", "put", "proxmox"):
+        assert tools[mutating].annotations.read_only_hint is False, mutating
+        assert tools[mutating].annotations.destructive_hint is True, mutating
+    assert "32 KiB" in (tools["exec"].description or "")
+    assert "export" in (tools["get"].description or "")
+
+
+async def test_proxmox_tool_is_hidden_from_tokens_that_cannot_use_it(tmp_path, ssh_server, pki, fake_api):
+    settings = _settings(tmp_path, ssh_server)
+    entry = _hypervisor_entry()
+    settings = dataclasses.replace(settings, hosts={**settings.hosts, entry.name: entry})
+    ro_token = "sekret-hv-ro"
+    tokens = {
+        **_tokens(),
+        PVE_TOKEN: Token(id="t-hv", client="claude-code", project="p", hosts=frozenset({entry.name})),
+        ro_token: Token(id="t-hv-ro", client="codex", project="p",
+                        hosts=frozenset({entry.name}), readonly=frozenset({entry.name})),
+    }
+    client = ProxmoxClient(
+        ProxmoxConfig(host="localhost", port=fake_api.port, token_id=PVE_TOKEN_ID,
+                      ca_file=pki["ca"], secret=PVE_SECRET)
+    )
+    mcp_server = build_server(settings=settings, tokens=tokens,
+                              audit=AuditLog(path=settings.audit_log_path), proxmox=client)
+
+    assert "proxmox" in await _list_tools(mcp_server, PVE_TOKEN)
+    assert "proxmox" not in await _list_tools(mcp_server, GOOD_TOKEN)
+    assert "proxmox" not in await _list_tools(mcp_server, ro_token)
+
+
+@pytest.mark.skipif(
+    shutil.which("tmux") is None,
+    reason="tmux not available here; exec_bg starts a detached tmux session",
+)
+async def test_job_logs_records_size_and_range_in_audit_and_returns_metadata(tmp_path, ssh_server):
+    import asyncio
+
+    mcp_server, settings, _ = _build(tmp_path, ssh_server)
+    started = await _call_tool(
+        mcp_server, GOOD_TOKEN, "exec_bg",
+        {"host": "testhost", "command": "printf '0123456789abcdef'", "cwd": "/tmp"},
+    )
+    job_id = _content(started)["job_id"]
+    for _ in range(50):
+        st = await _call_tool(mcp_server, GOOD_TOKEN, "job", {"host": "testhost", "job_id": job_id, "action": "status"})
+        if not _content(st)["running"]:
+            break
+        await asyncio.sleep(0.1)
+
+    logs = await _call_tool(
+        mcp_server, GOOD_TOKEN, "job",
+        {"host": "testhost", "job_id": job_id, "action": "logs", "offset": 4, "length": 6},
+    )
+    body = _content(logs)
+    assert body["logs"] == "456789"
+    assert body["total_bytes"] == 16
+    assert body["returned_bytes"] == 6
+    assert body["truncated"] is False
+
+    job_records = [r for r in _audit_records(settings) if r["tool"] == "job" and r.get("action") == "logs"]
+    intent = [r for r in job_records if r["phase"] == "intent"][-1]
+    res = [r for r in job_records if r["phase"] == "result"][-1]
+    assert (intent["offset"], intent["length"]) == (4, 6)
+    assert (res["total_bytes"], res["returned_bytes"], res["truncated"]) == (16, 6, False)
+    assert "logs" not in res

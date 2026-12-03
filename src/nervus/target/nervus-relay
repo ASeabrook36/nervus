@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""nervus-relay -- carry one client's MCP messages to nervus, holding the token itself.
+
+ADR-0038 (and ADR-0009 decision 5, amended 2026-11-29): the client starts this program and talks to
+it over standard input and output; it talks to nervus over HTTPS, pinning nervus' root alone and
+keeping the token out of client settings and environment variables.
+
+    nervus-relay <url> --cacert <nervus' root> -- <command that prints the headers> [argument...]
+
+At the client's first message it runs the command, which prints {"Authorization": "Bearer <token>"}
+as nervus-headers does, and keeps that in its own memory only: never in a file, an argument, an
+environment variable or its error output. If the command fails, a Keychain prompt refused for one,
+it does not ask again: restart the server in the client to be asked.
+
+It trusts the root it is given and no other. A call is never sent twice, but for one nervus turned
+away unread because it had ended the session, as after a restart: the relay then begins a new
+session and sends that call again.
+
+Not carried: messages nervus would send unasked, on a stream of their own (nervus sends none), and
+a client on MCP 2026-07-28 giving up a call, which nervus then finishes anyway.
+
+Standard library only (Python 3.9+), so that the Python macOS, Linux or Windows carries can run it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import http.client
+import json
+import re
+import ssl
+import subprocess
+import sys
+import threading
+from urllib.parse import urlsplit
+
+CONNECT_SECONDS = 15
+ANSWER_SECONDS = 900  # a call that runs longer belongs in exec_bg
+HEADER_SECONDS = 240  # for the person to answer the prompt
+VERSION_KEY = "io.modelcontextprotocol/protocolVersion"  # in each request since MCP 2026-07-28
+# MCP 2026-07-28: the part of a request's params that its Mcp-Name header repeats.
+NAMED = {"tools/call": "name", "prompts/get": "name", "resources/read": "uri"}
+PLAIN_HEADER = re.compile(r"[\x20-\x7e]*")
+SENTINEL = re.compile(r"=\?base64\?.*\?=")
+
+
+class RelayError(Exception):
+    """Why a message did not get its answer, in words a client can show."""
+
+
+def from_command(argv: list[str]):
+    """The headers a command prints, as nervus-headers does."""
+    def headers() -> dict[str, str]:
+        try:
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  timeout=HEADER_SECONDS)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RelayError(f"the command for the token did not run: {type(exc).__name__}") from None
+        if done.returncode != 0:
+            said = done.stderr.strip().splitlines()
+            raise RelayError(said[-1] if said else f"the command for the token failed ({done.returncode})")
+        try:
+            printed = json.loads(done.stdout)
+            value = printed["Authorization"]
+            if not isinstance(value, str) or not PLAIN_HEADER.fullmatch(value):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            # What it printed is not shown: it may be the token.
+            raise RelayError("the command for the token did not print an Authorization header") from None
+        return {"Authorization": value}
+    return headers
+
+
+def header_value(text: str) -> str:
+    """A name as an HTTP header can carry it (MCP 2026-07-28)."""
+    if PLAIN_HEADER.fullmatch(text) and text == text.strip() and not SENTINEL.fullmatch(text):
+        return text
+    return f"=?base64?{base64.b64encode(text.encode()).decode()}?="
+
+
+class Relay:
+    def __init__(self, url: str, cacert: str, headers, emit):
+        """`headers` is called once, for the headers every request carries; `emit` with each
+        message for the client."""
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname:
+            raise RelayError(f"not an https address: {url}")
+        self.host, self.port, self.path = parts.hostname, parts.port or 443, parts.path or "/"
+        # With a file given, nothing else is trusted: not the system's roots.
+        self.tls = ssl.create_default_context(cafile=cacert)
+        self.emit = emit
+        self._ask, self._headers, self._refused = headers, None, None
+        self._asking = threading.Lock()
+        self._renewing = threading.Lock()
+        self.session = None  # of a handshake (MCP before 2026-07-28)
+        self.negotiated = None
+        self.modern = None  # the version a 2026-07-28 request last named
+        self._initialize = self._pending_answer = None
+
+    def headers(self) -> dict[str, str]:
+        with self._asking:
+            if self._refused is not None:
+                raise RelayError(self._refused)
+            if self._headers is None:
+                try:
+                    self._headers = self._ask()
+                except RelayError as exc:
+                    self._refused = f"{exc} (restart the server in the client to be asked again)"
+                    raise RelayError(self._refused) from None
+            return dict(self._headers)
+
+    def _request_headers(self, message: dict) -> dict[str, str]:
+        headers = self.headers()
+        headers["Content-Type"] = "application/json"
+        headers["Accept"] = "application/json, text/event-stream"
+        method = message.get("method")
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+        version = meta.get(VERSION_KEY)
+        if isinstance(version, str):
+            self.modern = version
+        if method == "initialize":
+            return headers
+        if self.session is not None and not isinstance(version, str):
+            headers["Mcp-Session-Id"] = self.session
+            if self.negotiated:
+                headers["MCP-Protocol-Version"] = self.negotiated
+            return headers
+        version = version if isinstance(version, str) else self.modern or self.negotiated
+        if version:
+            headers["MCP-Protocol-Version"] = version
+        if self.modern and isinstance(method, str):
+            headers["Mcp-Method"] = method
+            name = params.get(NAMED.get(method, ""))
+            if isinstance(name, str):
+                headers["Mcp-Name"] = header_value(name)
+        return headers
+
+    def _connect(self):
+        connection = http.client.HTTPSConnection(self.host, self.port, context=self.tls, timeout=CONNECT_SECONDS)
+        try:
+            connection.connect()
+        except (OSError, http.client.HTTPException) as exc:
+            connection.close()
+            raise RelayError(f"cannot reach nervus at {self.host}:{self.port}, so nothing was sent: {exc}") from None
+        connection.sock.settimeout(ANSWER_SECONDS)
+        return connection
+
+    def _post(self, message: dict, deliver) -> tuple[int, str | None]:
+        """POST one message and hand each message of the answer to `deliver`. Returns the HTTP
+        status and the session id the answer named."""
+        headers = self._request_headers(message)
+        body = json.dumps(message).encode()
+        wanted = message.get("id") if "method" in message else None
+        connection = self._connect()
+        try:
+            try:
+                connection.request("POST", self.path, body=body, headers=headers)
+                response = connection.getresponse()
+                session = response.headers.get("Mcp-Session-Id")
+                if response.status == 404 and "Mcp-Session-Id" in headers:
+                    return 404, None
+                answered = False
+                if "text/event-stream" in response.headers.get("Content-Type", ""):
+                    for received in events(response):
+                        deliver(received)
+                        if wanted is not None and received.get("id") == wanted and "method" not in received:
+                            answered = True
+                            break
+                else:
+                    text = response.read()
+                    received = None
+                    if text.strip():
+                        try:
+                            received = json.loads(text)
+                        except ValueError:
+                            pass
+                    if isinstance(received, dict) and "jsonrpc" in received:
+                        if wanted is not None:
+                            received["id"] = wanted  # a refusal before the id was read names none
+                            deliver(received)
+                        answered = True
+                if wanted is not None and not answered:
+                    raise RelayError(f"nervus answered HTTP {response.status} without an answer to the call, "
+                                     "which may have run: read the audit log before sending it again")
+                return response.status, session
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                raise RelayError("the connection to nervus ended before an answer, so the call may have run: "
+                                 f"read the audit log before sending it again ({type(exc).__name__})") from None
+        finally:
+            connection.close()
+
+    def _renew(self, ended: str) -> None:
+        """Begin a new session in place of `ended`, as the client began the first."""
+        with self._renewing:
+            if self.session != ended:
+                return
+            self.session = None
+            hello = dict(self._initialize, id="nervus-relay-renew")
+            received = []
+            _, session = self._post(hello, received.append)
+            if not any("result" in r for r in received):
+                raise RelayError("nervus ended the session, and refused a new one")
+            self.session = session
+            self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, lambda _: None)
+
+    def send(self, message: dict) -> None:
+        """One message from the client: send it, and emit what comes back."""
+        method = message.get("method")
+        wanted = message.get("id") if method is not None else None
+        try:
+            if method == "initialize":
+                self.session, self.modern, self._initialize = None, None, message
+
+                def deliver(received):
+                    result = received.get("result")
+                    if isinstance(result, dict):
+                        self.negotiated = result.get("protocolVersion")
+                    self._pending_answer = received
+
+                self._pending_answer = None
+                _, session = self._post(message, deliver)
+                self.session = session
+                # Handed on only now: the client's next message must find the session set.
+                if self._pending_answer is not None:
+                    self.emit(self._pending_answer)
+                return
+            ended = self.session
+            status, _ = self._post(message, self.emit)
+            if status == 404 and ended is not None and self._initialize is not None:
+                # nervus did not know the session, so it read nothing of this message.
+                self._renew(ended)
+                status, _ = self._post(message, self.emit)
+                if status == 404:
+                    raise RelayError("nervus ended the new session too")
+        except RelayError as exc:
+            if wanted is not None:
+                self.emit({"jsonrpc": "2.0", "id": wanted,
+                           "error": {"code": -32000, "message": f"nervus-relay: {exc}"}})
+            else:
+                print(f"nervus-relay: {exc}", file=sys.stderr, flush=True)
+
+    def close(self) -> None:
+        """End the session, as a client does when it leaves."""
+        if self.session is None or self._headers is None:
+            return
+        try:
+            connection = self._connect()
+            connection.sock.settimeout(5)
+            headers = dict(self._headers, **{"Mcp-Session-Id": self.session})
+            if self.negotiated:
+                headers["MCP-Protocol-Version"] = self.negotiated
+            connection.request("DELETE", self.path, headers=headers)
+            connection.getresponse().read()
+            connection.close()
+        except (RelayError, OSError, http.client.HTTPException):
+            pass
+
+
+def events(response):
+    """The messages of a server-sent event stream, as they arrive."""
+    data = []
+    while True:
+        line = response.readline()
+        if not line:
+            return
+        line = line.decode("utf-8").rstrip("\r\n")
+        if line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif not line and data:
+            text, data = "\n".join(data), []
+            if text.strip():
+                yield json.loads(text)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="nervus-relay", usage="%(prog)s <url> --cacert <file> -- <command>...")
+    parser.add_argument("url")
+    parser.add_argument("--cacert", required=True)
+    parser.add_argument("command", nargs="+")
+    args = parser.parse_args(argv)
+
+    out, writing = sys.stdout.buffer, threading.Lock()
+
+    def emit(message: dict) -> None:
+        with writing:
+            out.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
+            out.flush()
+
+    try:
+        relay = Relay(args.url, args.cacert, from_command(args.command), emit)
+    except (RelayError, OSError, ssl.SSLError) as exc:
+        print(f"nervus-relay: {exc}", file=sys.stderr)
+        return 1
+    running = []
+    for line in sys.stdin.buffer:
+        if not line.strip():
+            continue
+        try:
+            message = json.loads(line)
+            if not isinstance(message, dict):
+                raise ValueError
+        except ValueError:
+            emit({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "not a JSON-RPC message"}})
+            continue
+        if message.get("method") in ("initialize", "notifications/initialized"):
+            relay.send(message)  # in order: what follows depends on it
+            continue
+        thread = threading.Thread(target=relay.send, args=(message,), daemon=True)
+        thread.start()
+        running = [t for t in running if t.is_alive()] + [thread]
+    for thread in running:
+        thread.join(timeout=5)
+    relay.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

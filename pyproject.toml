@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nervus"
-version = "0.6.0"
+version = "0.7.0"
 description = "MCP bastion giving AI agents programmatic SSH access to the operator's home fleet"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -29,6 +29,7 @@ nervus-container = "nervus.container:main"
 dev = [
     "pytest==9.1.1",
     "pytest-asyncio==1.3.0",
+    "pytest-xdist==3.8.0",
     "httpx==0.28.1",
 ]
 

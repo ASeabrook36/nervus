@@ -108,10 +108,12 @@ def _helper(name: str) -> str:
     return (TARGET / name).read_text()
 
 
-def laptop_script(*, origin: str, host: str, url: str, pin: str, root_pem: str, token_id: str, client: str) -> str:
+def laptop_script(*, origin: str, host: str, url: str, pin: str, root_pem: str, token_id: str, client: str,
+                  prompt: bool = True) -> str:
     """The macOS and Linux script for one code: nervus at `origin` (https://<host>:<port>), its
     line's `url`, nervus' key as curl pins it, nervus' root, and the token it hands over, for
-    `client`, one of CLIENTS."""
+    `client`, one of CLIENTS. `prompt` chooses macOS storage (ADR-0038): login Keychain with
+    per-read prompts when true, or a user-only 0600 file when false."""
     if client not in CLIENTS:
         raise ValueError(f"not a client nervus knows: {client!r}")
     if any(c in text for text in (origin, host, url, pin, token_id) for c in "\r\n\0'\""):
@@ -122,7 +124,12 @@ def laptop_script(*, origin: str, host: str, url: str, pin: str, root_pem: str, 
     helper = _helper("nervus-headers")
     if not helper.endswith("\n") or "NERVUS_HELPER" in helper.splitlines():
         raise ValueError("the helper cannot be carried in the script as it is")
+    relay = _helper("nervus-relay")
+    if not relay.endswith("\n") or "NERVUS_RELAY" in relay.splitlines():
+        raise ValueError("the relay cannot be carried in the script as it is")
     words = CLIENTS[client]
+    mac_where = (f"on a Mac in your login keychain, as the item nervus-{name}, which asks you before each read"
+                 if prompt else f"on a Mac and on Linux in the file token-{name}, which only you can read")
     head = f"""#!/bin/sh
 # nervus: set this computer up to reach nervus at {origin}, for {words}, with the token {token_id}.
 #
@@ -134,10 +141,9 @@ def laptop_script(*, origin: str, host: str, url: str, pin: str, root_pem: str, 
 #   2. checks that nervus answers at {host} as its root, carried below, vouches, then saves that
 #      root as root-{safe}.pem and gathers every nervus root saved there into roots.pem, as
 #      tools/nervus-trust does;
-#   3. puts there the helper a client runs for its headers, nervus-headers, carried below;
-#   4. fetches the token, once, with this line's code, and keeps it: on a Mac in your login
-#      keychain, as the item nervus-{name}, which asks you before each read; on Linux in the file
-#      token-{name}, which only you can read. It is never shown and in no command's arguments;
+#   3. puts there nervus-headers and nervus-relay, carried below;
+#   4. fetches the token, once, with this line's code, and keeps it: {mac_where}.
+#      It is never shown and in no command's arguments;
 #   5. prints the commands that tell {words} to use nervus. It runs none of them.
 
 {{
@@ -148,16 +154,17 @@ mcp={shlex.quote(origin + "/mcp")}
 pin={shlex.quote(pin)}
 token={shlex.quote(token_id)} client={shlex.quote(client)}
 safe={shlex.quote(safe)} name={shlex.quote(name)}
+prompt={'yes' if prompt else 'no'}
 root_pem={shlex.quote(root_pem.strip())}
 
 """
-    return head + _helper("laptop.sh").replace("@@HELPER@@", helper)
+    return head + _helper("laptop.sh").replace("@@HELPER@@", helper).replace("@@RELAY@@", relay)
 
 
 def laptop_powershell(*, origin: str, host: str, url: str, pin: str, root_pem: str, token_id: str,
                       client: str) -> str:
-    """The Windows script for one code (question 11 a), the macOS and Linux one's twin, in
-    PowerShell: the token kept in a file encrypted by Windows for this account alone (DPAPI)."""
+    """The Windows script for one code (question 11 a; ADR-0038), the macOS and Linux one's twin,
+    in PowerShell: the token kept in a file encrypted by Windows for this account alone (DPAPI)."""
     if client not in CLIENTS:
         raise ValueError(f"not a client nervus knows: {client!r}")
     if any(c in text for text in (origin, host, url, pin, token_id) for c in "\r\n\0'\"`$"):
@@ -168,6 +175,9 @@ def laptop_powershell(*, origin: str, host: str, url: str, pin: str, root_pem: s
     helper = _helper("nervus-headers.ps1")
     if "'@" in helper:
         raise ValueError("the helper cannot be carried in the script as it is")
+    relay = _helper("nervus-relay")
+    if "'@" in relay:
+        raise ValueError("the relay cannot be carried in the script as it is")
     words = CLIENTS[client]
     head = f"""# nervus: set this computer up to reach nervus at {origin}, for {words}, with the token {token_id}.
 #
@@ -178,7 +188,7 @@ def laptop_powershell(*, origin: str, host: str, url: str, pin: str, root_pem: s
 #   1. asks nervus whether this line's code is still good, before anything else;
 #   2. checks that nervus answers at {host} as its root, carried below, vouches, then saves that root
 #      as root-{safe}.pem and gathers every nervus root saved there into roots.pem;
-#   3. puts there the helper a client runs for its headers, nervus-headers.ps1, carried below;
+#   3. puts there nervus-headers.ps1 and nervus-relay.py, carried below;
 #   4. fetches the token, once, with this line's code, and keeps it in the file token-{name},
 #      encrypted by Windows so that only your Windows account can read it. It is never shown and in
 #      no command's arguments;
@@ -197,6 +207,9 @@ $nervusName = {_ps(name)}
 $nervusRoot = {_ps(root_pem.strip())}
 $nervusHelper = @'
 {helper.rstrip()}
+'@
+$nervusRelay = @'
+{relay.rstrip()}
 '@
 
 """
@@ -236,10 +249,13 @@ class LaptopRoute:
     def script(self, value: str, origin: str, host: str, client: str, windows: bool) -> str:
         code, run_id = self._open(value, "fetch", client)
         url = f"{origin}/laptop/{value}"
-        write = laptop_powershell if windows else laptop_script
         try:
-            text = write(origin=origin, host=host, url=url, pin=self.pin(), root_pem=self.root(),
-                         token_id=code.token_id, client=code.client)
+            if windows:
+                text = laptop_powershell(origin=origin, host=host, url=url, pin=self.pin(), root_pem=self.root(),
+                                         token_id=code.token_id, client=code.client)
+            else:
+                text = laptop_script(origin=origin, host=host, url=url, pin=self.pin(), root_pem=self.root(),
+                                     token_id=code.token_id, client=code.client, prompt=code.prompt)
         except (OSError, ValueError) as exc:
             self.audit.record_result(run_id, TOOL, {"failure_message": str(exc)})
             raise Refused(500, f"nervus could not write the script: {exc}") from exc

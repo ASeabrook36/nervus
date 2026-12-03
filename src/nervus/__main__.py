@@ -1027,11 +1027,11 @@ def main(argv: list[str] | None = None) -> int:
                       # Added from the page, the line naming nervus as --ui-url does (ADR-0024).
                       machines=Machines(codes, enrolled, pin, settings.bind_port, sorted(hosts),
                                         urllib.parse.urlsplit(args.ui_url).hostname or "" if args.ui_url else "",
-                                        # Added by an admin login given once, the machine's key shown first (ADR-0026).
-                                        login=LoginEnrollment(codes, audit, port=settings.ssh_port,
+                                        # Added by an admin login given once, pushed over SSH (ADR-0026, ADR-0037).
+                                        login=LoginEnrollment(codes, audit, enrollment=enrollment,
+                                                              port=settings.ssh_port,
                                                               locked=lambda: locked(settings.switches_path),
-                                                              unreachable=mac_refuses(desktop, ADD_AGAIN),
-                                                              published_on=args.published_on or ""),
+                                                              unreachable=mac_refuses(desktop, ADD_AGAIN)),
                                         # Where Docker opens nervus' ports, in its container image, for the words
                                         # beside a machine's line; and whether a machine's address must be given.
                                         published_on=args.published_on or "", callers_seen=not desktop,

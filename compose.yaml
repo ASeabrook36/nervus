@@ -7,9 +7,9 @@
 #   docker compose run --rm setup          (--this-computer: on this computer alone)
 #   docker compose up -d --wait
 #
-# In Docker Desktop, on a Mac or Windows, the release page's line does it, and finds the computer's address on
-# its home network, which it gives setup: setup --desktop --offer=<that address> (ADR-0036).
-# docs/install.md, The container image, gives each command for Windows PowerShell too.
+# In Docker Desktop, on a Mac or Windows, the release page's line runs `setup --desktop`, which opens nervus'
+# ports on this computer alone, 127.0.0.1, by default (ADR-0037); `--address <address>` opens them on a
+# home-network address instead. docs/install.md, The container image, gives each command for Windows PowerShell too.
 #
 # To upgrade, put the next release's compose.yaml here, then, on Linux or a Mac:
 #
@@ -41,7 +41,7 @@
 
 name: nervus
 
-x-image: &image "${NERVUS_IMAGE:?give NERVUS_IMAGE, the image's registry path, as the release page's line does}:${NERVUS_VERSION:-0.6.0}"
+x-image: &image "${NERVUS_IMAGE:?give NERVUS_IMAGE, the image's registry path, as the release page's line does}:${NERVUS_VERSION:-0.7.0}"
 
 # nervus' own log is Docker's (ADR-0028), kept in Docker's rotating store: its health check answers twice a
 # minute, and Docker's default log never stops growing (found by the first trial, procedure 074).

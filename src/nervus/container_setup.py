@@ -3,7 +3,7 @@ question 2).
 
     docker compose run --rm setup [--this-computer | --address <address> [--name <name>]...]
                                   [--client-port <port>] [--ui-port <port>] [--restore <backup>] [--yes]
-    docker compose run --rm setup --desktop [--offer <address>] [--address <address> [--name <name>]...]
+    docker compose run --rm setup --desktop [--this-computer | --address <address> [--name <name>]...]
                                   [--client-port <port>] [--ui-port <port>] [--restore <backup>] [--yes]
     docker compose run --rm setup --new-address <address> [--yes]
     docker compose run --rm setup --ports [--client-port <port>] [--ui-port <port>] [--yes]
@@ -32,19 +32,17 @@ machine's own addresses and hostname, as the installer does.
   address, 127.0.0.1, and nothing asked.
 - `--desktop` is Docker Desktop, on a Mac or a Windows computer, which has no machine id for nervus
   to read (ADR-0024 question 6): nervus there finds none, and so gives no machine full access, the
-  rule where none can be read. `.env` then mounts an empty file in its place. Setup there runs in
-  Docker Desktop's own virtual machine and cannot see the computer's addresses, so the release page's
-  line finds the computer's address on its home network and gives it, `--offer <address>`. Setup takes
-  it, asking nothing, and its plan names it and says who reaches nervus there, and how to give another
-  where it is the wrong one, `--address <address> [--name <name>]...` (ADR-0036, "Decided again").
-  Where the line found none, setup stops before anything is made, and says to connect the computer and
-  run the line again. "This computer alone" goes there: `--this-computer` and a loopback address are
-  refused, at setup and at `--new-address`, since no machine could then reach nervus to be added.
+  rule where none can be read. `.env` then mounts an empty file in its place. By default it opens
+  nervus' ports on this computer alone, 127.0.0.1, asking no address (ADR-0037): Connect pushes
+  enrollment over SSH, so machines never need to reach back to this computer, and nervus survives
+  Wi-Fi and IP changes. `--address <address> [--name <name>]...` remains available when clients on
+  other computers or the manual Advanced line need to reach nervus on the home network, and
+  `--new-address <address>` moves freely between 127.0.0.1 and a network address.
 - `--restore <backup>` makes no keys: it puts back the backup's keys, database and audit log, from the
   backups folder (nervus-ctl restore, given the recovery key setup asked for), and nervus starts in lockdown
   (ADR-0027 question 5). It asks for one address, the one Docker opens the ports on, and takes one name
-  at most, which sign-in links use: the certificate is the backup's. In Docker Desktop it asks neither:
-  it takes the address the line found, as setup does there, and a name is given with `--name`.
+  at most, which sign-in links use: the certificate is the backup's. In Docker Desktop it defaults to
+  127.0.0.1 with no address prompt, or takes `--address` (and optionally `--name`).
 - It is refused on storage already set up. What an earlier setup left, unfinished, is removed first,
   as part of the plan: nervus never starts before setup's last step, so nothing of it ever ran.
 - `--new-address <address>`, on storage set up, is setup run again for a machine whose address has
@@ -111,25 +109,23 @@ DOCKER_INTERFACE = re.compile(r"docker[0-9]*|docker_gwbridge|br-[0-9a-f]{12}|vet
 # on the computer's own loopback answers there (ADR-0035).
 DESKTOP_HOST = "host.docker.internal"
 # "This computer alone": the computer's own loopback address, which no other machine reaches. On Linux the
-# machine nervus runs on can still be added to itself there. In Docker Desktop it goes (ADR-0036 "Decided again",
-# after procedure 077's third trial): a machine being added reaches nervus where clients do, and the computer
-# itself is no machine for nervus, so nothing could be added. Every loopback address, then, not 127.0.0.1 alone.
+# machine nervus runs on can still be added to itself there; in Docker Desktop it is the default (ADR-0037),
+# since Connect pushes setup over SSH without needing target machines to call back to nervus.
 THIS_COMPUTER = "127.0.0.1"
-NOT_ALONE = ("in Docker Desktop nervus cannot be on this computer alone: no machine could reach nervus there to be "
-             "added, and this computer is not one nervus reaches, so nervus would have nothing to do")
 # What a Mac may ask the first time nervus reaches a machine, and refuses Docker until it is answered: seen at
-# procedure 077's third trial, where the first machine's line failed meanwhile. By Connect it is nervus' first
-# look at the machine that fails. Written in ASCII, for a Windows PowerShell 5.1 console. A restored nervus first
-# reaches a machine at a client's command, which nervus fails with the connection's own error, not yet seen.
+# procedure 077's third trial. By Connect it is nervus' first look at the machine that fails. Written in ASCII,
+# for a Windows PowerShell 5.1 console. A restored nervus first reaches a machine at a client's command.
 _MAC_ASKS = ("On a Mac, the first time nervus reaches a machine, macOS may ask: Allow \"Docker\" to find devices on "
              "local networks? Allow it. Until you do, the Mac refuses Docker, ")
 _MAC_KEEPS = " The Mac keeps your answer in System Settings, Privacy & Security, Local Network."
 MAC_ASKS = (_MAC_ASKS + "nervus cannot reach the machine, and adding it fails, nervus saying that nothing answers SSH "
-            "there, or that the machine has no SSH. Then add the machine again; a line run on the machine works "
-            "once, so make a new one." + _MAC_KEEPS)
+            "there, or that the machine has no SSH. Then add the machine again." + _MAC_KEEPS)
 MAC_ASKS_RESTORED = (_MAC_ASKS + "nervus cannot reach any machine, and a client's command there fails with a "
                      "connection error." + _MAC_KEEPS)
-# Who reaches nervus at its address in Docker Desktop: the operator's words for it.
+# Who reaches nervus at its address in Docker Desktop.
+WHO_REACHES_LOCAL = ("Clients on this computer reach nervus there, and it stays working across Wi-Fi and IP changes. "
+                     "On the Machines page, Connect adds Linux machines over SSH without needing them to reach back "
+                     "to this computer.")
 WHO_REACHES = ("Clients on this computer and on others on your network reach nervus there, and so do the machines "
                "you add.")
 # Starts nervus again in Docker Desktop, whether it was not started or still runs but cannot be reached: a nervus left
@@ -191,15 +187,8 @@ def loopback(text: str) -> bool:
         return False
 
 
-def desktop_address(text: str, what: str) -> str:
-    """An address given in Docker Desktop: refused if it is a loopback address, this computer alone."""
-    if loopback(text):
-        raise Refused(f"{what} will not do: {NOT_ALONE}. Give this computer's address on its home network")
-    return text
-
-
 def given_in_desktop(restore: Path | None) -> list[str]:
-    """Setup's command with an address given, in Docker Desktop, and the start after it: each alone on its line,
+    """Setup's command with a network address given, in Docker Desktop, and the start after it: each alone on its line,
     as written in any shell."""
     if restore:
         return [f"docker compose run --rm setup --restore {restore.name} --desktop --address <this computer's "
@@ -211,16 +200,6 @@ def given_in_desktop(restore: Path | None) -> list[str]:
 # A restore asked for the name the backup's nervus had, which sign-in links and passkeys use; in Docker Desktop
 # nothing is asked, so the command that gives an address says where the name goes (found by the review).
 NAME_TOO = "Leave --name and the name out if the backup's nervus had none"
-
-
-def no_address(why_none: str, restore: Path | None) -> str:
-    """Why setup in Docker Desktop stops with no address to set nervus up on, and what to do (ADR-0036 "Decided
-    again", place 3)."""
-    return (f"{why_none}. Nothing was made. In Docker Desktop nervus is set up on this computer's address on its home "
-            "network, where its clients and the machines you add reach it, so this computer must be on that network "
-            "when nervus is set up: connect it, then run the line again. If it is connected, give its address "
-            "yourself (a Mac's Wi-Fi settings show it, under Details; on Windows, ipconfig does), in this folder, "
-            f"then start nervus{'. ' + NAME_TOO if restore else ''}:\n  " + "\n  ".join(given_in_desktop(restore)))
 
 
 def paragraph(out, text: str, indent: str = "") -> None:
@@ -465,24 +444,6 @@ def ask_address(out, ask, restore: bool) -> Answers:
             say(out, f"  {exc}. Try again.")
 
 
-# --- Docker Desktop's address (ADR-0036) ----------------------------------------------------------
-
-def offered_address(given: str | None) -> tuple[str, str]:
-    """--offer, the address the release page's line found on the computer: (it, "") if it will do as the
-    computer's address on its home network; ("", why none is offered) if not."""
-    if given is None:
-        return "", ("setup cannot see this computer's addresses from inside Docker Desktop, and was given none (the "
-                    "release page's Docker Desktop lines and the guide's give it, with --offer)")
-    text = given.strip()
-    if not text:
-        return "", ("the line that ran setup found none where it looks: an IPv4 address on a connected network "
-                    "adapter that this computer's default route uses")
-    kind, why = kind_of(text)
-    if kind != "address":
-        return "", f"the line that ran setup found {text}, which will not do: {why or 'it is not an IP address'}"
-    return canonical(text), ""
-
-
 # --- the setup -----------------------------------------------------------------------------------
 
 @dataclass
@@ -690,7 +651,7 @@ class Setup:
     # --- the plan ---
 
     def plan(self, answers: Answers, ui_host: str, restore: Path | None, desktop: bool, leftovers: list[Path],
-             ports: Ports, found: bool = False) -> None:
+             ports: Ports) -> None:
         number = self.release.split("-", 1)[0]
         say(self.out)
         say(self.out, f"It will set nervus {number} up on its storage, the volume nervus-data, from this image ({self.release}):")
@@ -713,7 +674,7 @@ class Setup:
                       + (" (this computer alone)" if ipaddress.ip_address(answers.address).is_loopback else "")
                       + f"; sign-in links at https://{ui_host}:{ports.ui}")
         if desktop:
-            self.desktop_words(answers.address, found, restore)
+            self.desktop_words(answers.address, restore)
         # Written again where setup wrote it before, as an unfinished setup did; not the release page's line's,
         # which names the image alone.
         env = self.place.here / ".env"
@@ -728,36 +689,25 @@ class Setup:
         say(self.out, "Then the line's next command starts nervus: docker compose up -d --wait")
         say(self.out)
 
-    def desktop_words(self, address: str, found: bool, restore: Path | None) -> None:
-        """What nervus' address in Docker Desktop means, in the plan, read before yes (ADR-0036 "Decided again",
-        places 1, 2 and 4): whose it is, who reaches nervus there, how to give another where the line found the
-        wrong one, and that nervus stays on it. `found`: it is the one the line found, taken unasked; one given
-        with --address is the person's own, and is not second-guessed. A restore, which asked for the name the
-        backup's nervus had, says there where the name is given."""
-        if found and restore:
-            paragraph(self.out, "That is this computer's address on its home network, as the line that ran setup found "
-                                f"it. {WHO_REACHES} Sign-in links will use that address. If it is not the address of "
-                                "this computer's that your machines can reach, as on a computer on two networks or on "
-                                "a VPN, or if the backup's nervus had a name, which sign-in links and passkeys use, "
-                                f"type no, and run setup with the address and the name, then start nervus. {NAME_TOO}:",
-                      "    ")
-        elif found:
-            paragraph(self.out, "That is this computer's address on its home network, as the line that ran setup found "
-                                f"it. {WHO_REACHES} If it is not the address of this computer's that your machines can "
-                                "reach, as on a computer on two networks or on a VPN, type no, and run setup with the "
-                                "right one, then start nervus:", "    ")
-        if found:
+    def desktop_words(self, address: str, restore: Path | None) -> None:
+        """What nervus' address in Docker Desktop means, in the plan, read before yes (ADR-0037)."""
+        if loopback(address):
+            extra = (f" If you want clients on other computers, or the manual Advanced line on a key-only machine, "
+                     "to reach nervus, or if the backup's nervus had a name for sign-in links and passkeys, run "
+                     f"setup with --address (and --name) instead, or move nervus later with setup --new-address. "
+                     f"{NAME_TOO}:" if restore else
+                     " If you want clients on other computers, or the manual Advanced line on a key-only machine, "
+                     "to reach nervus, run setup with --address instead, or move nervus later with setup --new-address:")
+            paragraph(self.out, f"{WHO_REACHES_LOCAL}{extra}", "    ")
             for line in given_in_desktop(restore):
                 say(self.out, f"      {line}")
-        else:
-            paragraph(self.out, "Docker Desktop opens them there only if it is one of this computer's own addresses. "
-                                f"{WHO_REACHES}", "    ")
+            return
+        paragraph(self.out, "Docker Desktop opens them there only if it is one of this computer's own addresses. "
+                            f"{WHO_REACHES}", "    ")
         paragraph(self.out, "nervus stays on that address: away from home it cannot be reached; back home with the "
                             f"same address nothing needs moving, and if clients cannot reach it, {START_AGAIN} starts "
-                            "it again; only if the home network gives this computer a new address, or if this turns "
-                            "out to be the wrong one of its addresses, does setup --new-address move it. So nervus is "
-                            "better on a computer that stays on one network than on a laptop carried between them",
-                  "    ")
+                            "it again; if this computer's address changes, or to move back to 127.0.0.1, "
+                            "setup --new-address moves it.", "    ")
 
     def confirm(self, yes: bool) -> None:
         if yes:
@@ -969,39 +919,41 @@ class Setup:
             say(out, "     printed above.")
         say(out)
         if desktop:
-            # A Mac's own question, on the way to the first machine (ADR-0036 "Decided again", place 5); a
-            # restored nervus has its machines already, and meets it at a client's command.
+            # A Mac's own question, on the way to the first machine (ADR-0036); a restored nervus meets it at a
+            # client's command.
             paragraph(out, MAC_ASKS_RESTORED if restored else MAC_ASKS)
             say(out)
-            # Only what is known (found by the reviews of ADR-0036's build): Docker's words at `docker compose up` are
-            # a Mac's, as procedure 077 saw them; whether nervus left running away from home answers again back home
-            # is untried, so one command starts it again either way; nervus is never moved to whatever network the
-            # computer is on (question 4); and the words are ASCII, for a Windows PowerShell 5.1 console's code page.
-            for line in textwrap.wrap(
-                    f"nervus is on {address}, and stays there. Away from home, clients and machines cannot reach it. "
-                    "Back home with the same address, nothing needs moving; if clients cannot reach nervus, start it "
-                    "again, as written in any shell, in the folder its compose file is in:", width=100):
-                say(out, line)
-            say(out, f"  {START_AGAIN}")
-            for line in textwrap.wrap(
-                    "Started while this computer lacks that address, nervus does not start: at docker compose up, Docker "
-                    "Desktop says why, on a Mac in these words, \"ports are not available: ... can't assign requested "
-                    "address\" (Windows' are not yet seen); started by Docker Desktop or this computer restarting, it is "
-                    "simply not started, and clients cannot reach it until it is started again. Move it only when the "
-                    "home network gives this computer a new address, or if it was set up on the wrong one of this "
-                    "computer's addresses, and then start it there:", width=100):
-                say(out, line)
-            say(out, "  docker compose run --rm setup --new-address <this computer's new address>")
-            say(out, "  docker compose up -d --wait")
-            # The cost of a move, and the computer nervus is better on, said plainly (place 4).
-            paragraph(out, "Each client that reaches nervus by its address must then be given the new one, as the move "
-                           "says. Have your router keep this computer's address, and nervus need never be moved "
-                           "(docs/install.md, The container image). nervus is better on a computer that stays on one "
-                           "network than on a laptop carried between them: away from home it cannot be reached.")
-            say(out)
+            if loopback(address):
+                paragraph(out, f"nervus is on {address} (this computer alone), so it stays working across Wi-Fi and "
+                               "IP changes. Add Linux machines with Connect on the Machines page. To expose nervus "
+                               "on your home network later (for clients on other computers, or the manual Advanced "
+                               "line on a key-only machine), run:")
+                say(out, "  docker compose run --rm setup --new-address <this computer's address>")
+                say(out, "  docker compose up -d --wait")
+                say(out)
+            else:
+                for line in textwrap.wrap(
+                        f"nervus is on {address}, and stays there. Away from home, clients and machines cannot reach it. "
+                        "Back home with the same address, nothing needs moving; if clients cannot reach nervus, start it "
+                        "again, as written in any shell, in the folder its compose file is in:", width=100):
+                    say(out, line)
+                say(out, f"  {START_AGAIN}")
+                for line in textwrap.wrap(
+                        "Started while this computer lacks that address, nervus does not start: at docker compose up, Docker "
+                        "Desktop says why, on a Mac in these words, \"ports are not available: ... can't assign requested "
+                        "address\" (Windows' are not yet seen); started by Docker Desktop or this computer restarting, it is "
+                        "simply not started, and clients cannot reach it until it is started again. Move it when this "
+                        "computer's address changes, or back to 127.0.0.1:", width=100):
+                    say(out, line)
+                say(out, "  docker compose run --rm setup --new-address <this computer's new address>")
+                say(out, "  docker compose up -d --wait")
+                paragraph(out, "Each client that reaches nervus by its address must then be given the new one, as the move "
+                               "says. Have your router keep this computer's address, and nervus need never be moved "
+                               "(docs/install.md, The container image).")
+                say(out)
         if desktop:
             say(out, "In Docker Desktop nervus cannot read which computer it runs on, so it gives no machine full")
-            say(out, "access; read-only works (docs/install.md, The container image).")
+            say(out, "access; read-only and standard work (docs/install.md, The container image).")
         else:
             say(out, "Never give nervus full access to this machine (it refuses): an agent could then read nervus'")
             say(out, "own key and tokens through nervus (docs/install.md, Where nervus may run).")
@@ -1012,8 +964,6 @@ class Setup:
         if not self.place.set_up.exists():
             raise Refused("nervus is not set up on this storage, so it has no address to change: run setup")
         address = given_address(opts.new_address)
-        if self.in_desktop():
-            desktop_address(address, f"--new-address {opts.new_address}")
         flags = instance_flags(self.place.drop_in)
         old = flags.get("--published-on", "")
         if address == old:
@@ -1022,10 +972,7 @@ class Setup:
         url_new = f"[{address}]" if ":" in address else address
         now, desktop = self.ports_now(flags), self.in_desktop()
         # Its ports checked on the new address before anything changes, and others asked for where one is taken
-        # there, as at setup (the operator's word on As built item 11). In Docker Desktop too: there they are asked
-        # at the new address itself, where nervus, opened on its old one, does not answer (ADR-0036 "As built" item
-        # 7, found by the review of its build; ADR-0035's item 11 said nervus answered on them there, as it did when
-        # every check went to host.docker.internal).
+        # there, as at setup (ADR-0035, ADR-0037).
         ports = self.choose_ports(opts, address, desktop, own=now)
         ui_url = flags.get("--ui-url", f"https://{url_new}:{ports.ui}").replace(f"https://{url_old}:", f"https://{url_new}:", 1)
         ui_url = moved_port(ui_url, now.ui, ports.ui) or ui_url
@@ -1035,16 +982,20 @@ class Setup:
         say(self.out, "    it saved, and a browser asks once more")
         say(self.out, f"  - nervus' ports opened on {address} alone, by the drop-in and .env; sign-in links at {ui_url}")
         if desktop:
-            say(self.out, "  - clients on this computer and on others on your network reach nervus there, and so do the")
-            say(self.out, "    machines you add; Docker Desktop opens the ports there only if it is one of this computer's")
-            say(self.out, "    own addresses")
+            if loopback(address):
+                say(self.out, "  - clients on this computer reach nervus there; Connect adds Linux machines over SSH")
+                say(self.out, "    without needing them to reach back to this computer")
+            else:
+                say(self.out, "  - clients on this computer and on others on your network reach nervus there, and so do the")
+                say(self.out, "    machines you add; Docker Desktop opens the ports there only if it is one of this computer's")
+                say(self.out, "    own addresses")
         for which in (CLIENT, UI):
             if ports.of(which) != now.of(which):
                 say(self.out, f"  - the port {FOR[which]}: from {now.of(which)} to {ports.of(which)}")
         say(self.out, "Then `docker compose up -d --wait` opens them there. Clients that reach nervus by its address")
         say(self.out, "change it in their URL; clients that use a name need nothing, once the name points there.")
-        if desktop:
-            say(self.out, "Machines added keep nothing that names nervus' address, but must reach it at the new one.")
+        if desktop and not loopback(address):
+            say(self.out, "Machines added keep nothing that names nervus' address.")
         say(self.out)
         self.confirm(opts.yes)
         self.as_nervus([self.nervus(), "tls-reissue", "--name", address], "adding the address to nervus' certificate")
@@ -1141,38 +1092,27 @@ class Setup:
     def run(self, opts: argparse.Namespace) -> int:
         say(self.out, "nervus setup: reading nervus' storage; nothing changes until you say yes.")
         self.preflight()
-        offer = opts.offer is not None
         if opts.new_address:
-            if opts.address or opts.name or opts.restore or opts.this_computer or opts.desktop or offer or opts.ports:
+            if opts.address or opts.name or opts.restore or opts.this_computer or opts.desktop or opts.ports:
                 raise Refused("--new-address takes only --client-port, --ui-port and --yes, on storage set up: nervus "
                               "keeps all else")
             return self.move(opts)
         if opts.ports:
-            if opts.address or opts.name or opts.restore or opts.this_computer or opts.desktop or offer:
+            if opts.address or opts.name or opts.restore or opts.this_computer or opts.desktop:
                 raise Refused("--ports takes only --client-port, --ui-port and --yes, on storage set up: nervus keeps "
                               "all else")
             return self.move_ports(opts)
         desktop = opts.desktop
-        if offer and not desktop:
-            raise Refused("--offer is Docker Desktop's: the address of this computer's that the release page's line "
-                          "found, for setup to take. Give it with --desktop")
         self.release = image_release(self.place)
         leftovers = self.leftovers()
         restored = self.backup_file(opts.restore) if opts.restore else None
-        # In Docker Desktop, the address the line found on the computer (ADR-0036 question 3), if it will do.
-        offered, why_none = offered_address(opts.offer) if desktop else ("", "")
         if opts.this_computer:
             if opts.address or opts.name:
                 raise Refused("--this-computer is this computer's own address, 127.0.0.1: give no --address or --name "
                               "with it")
-            if desktop:
-                raise Refused(f"--this-computer will not do with --desktop: {NOT_ALONE}. Give --address with this "
-                              "computer's address on its home network")
             answers = Answers(THIS_COMPUTER, [])
         elif opts.address:
             answers = Answers(given_address(opts.address), [])
-            if desktop:
-                desktop_address(answers.address, f"--address {opts.address}")
             for name in opts.name or []:
                 kind, why = kind_of(name)
                 if kind != "name":
@@ -1184,21 +1124,12 @@ class Setup:
         elif opts.name:
             raise Refused("--name needs --address: give both" + (
                 "" if desktop else ", or neither and setup asks for them"))
-        elif desktop and not offered:
-            # Nowhere a machine could reach nervus: nothing is made (ADR-0036 "Decided again", place 3).
-            raise Refused(no_address(why_none, restored))
-        elif opts.yes and desktop:
-            # As on Linux, and as a taken port with --yes (ADR-0035 "As built" item 1): no address taken that no
-            # one saw. Without --yes the plan shows it, and yes is the person's word for it.
-            raise Refused(f"give --address {offered}, this computer's address on its home network as the line found "
-                          "it: without it setup takes that address and shows it in its plan, and with --yes no one is "
-                          "there to read it")
+        elif desktop:
+            # ADR-0037: Docker Desktop defaults cleanly to this computer alone (127.0.0.1).
+            answers = Answers(THIS_COMPUTER, [])
         elif opts.yes:
             raise Refused("give --address, or --this-computer: without them setup asks, and with --yes no one is "
                           "there to answer")
-        elif desktop:
-            # No question (ADR-0036 question 2, decided again: c): the address the line found, named in the plan.
-            answers = Answers(offered, [])
         else:
             answers = ask_address(self.out, self.ask, restored is not None)
         address = answers.address
@@ -1212,8 +1143,7 @@ class Setup:
             identity = self.recovery_identity()
             backup_ports = self.ports_of_backup(restored, identity)
         ports = self.choose_ports(opts, address, desktop, own=backup_ports)
-        self.plan(answers, ui_host, restored, desktop, leftovers, ports,
-                  found=desktop and not opts.address and address == offered)
+        self.plan(answers, ui_host, restored, desktop, leftovers, ports)
         self.confirm(opts.yes)
         try:
             self.make_storage(leftovers)
@@ -1251,11 +1181,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--this-computer", action="store_true",
                    help="nervus' ports on this computer's own address, 127.0.0.1: try it on this computer")
     p.add_argument("--desktop", action="store_true",
-                   help="in Docker Desktop on a Mac or Windows computer, which has no machine id; nervus is set up on "
-                        "--offer's address, or --address', and never on this computer alone (ADR-0036)")
-    p.add_argument("--offer", metavar="ADDRESS",
-                   help="with --desktop: this computer's address on its home network, as the release page's line finds "
-                        "it, which setup takes and names in its plan; empty where it found none, and setup stops")
+                   help="in Docker Desktop on a Mac or Windows computer, which has no machine id; opens nervus' ports "
+                        "on 127.0.0.1 by default, or on --address when given (ADR-0037)")
     p.add_argument("--address", help="the address your clients and machines reach this machine at")
     p.add_argument("--name", action="append", help="a DNS name clients reach nervus by; repeat for more")
     p.add_argument("--restore", metavar="BACKUP", help="a backup in the backups folder to restore, in place of new keys")

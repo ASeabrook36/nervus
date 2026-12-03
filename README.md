@@ -39,7 +39,7 @@ Two ways to run nervus, both using one line from the **[latest release](../../re
 
 * **On a separate Linux box on your network (recommended, tier 1).** A small always-on machine of its own: a Proxmox container or VM, a mini PC, or a Raspberry Pi / single-board computer. Install it straight onto Linux with systemd, or run the **container image** on Docker Engine 28+. Nothing on your everyday computer can get into nervus there (`docs/install.md`, "Where nervus may run").
 * **Try it on your everyday computer (less safe).**
-  * **Mac or Windows:** run the **container image in Docker Desktop** (tier 3, reached on your home network; gives no machine full access—read-only and standard work). Windows Docker Desktop passes its tests and has not yet been tried on a real Windows computer.
+  * **Mac or Windows:** run the **container image in Docker Desktop** (tier 3, on this computer alone—`127.0.0.1`—by default, or on your home network with `--address`; gives no machine full access—read-only and standard work). Windows Docker Desktop passes its tests and has not yet been tried on a real Windows computer.
   * **Linux:** the same systemd install line installs nervus under its own account (tier 2), or run the container image in Docker.
 
 ```mermaid
@@ -108,7 +108,7 @@ sequenceDiagram
 
 ## What works, and what does not yet
 
-**Works:** everything in the table, running as a **container image** on Linux (Docker Engine 28+, Intel/AMD and 64-bit ARM) or in Docker Desktop on a Mac (ADR-0034, ADR-0036), a backup of nervus once a day that only you can open, restored with
+**Works:** everything in the table, running as a **container image** on Linux (Docker Engine 28+, Intel/AMD and 64-bit ARM) or in Docker Desktop on a Mac (ADR-0034, ADR-0037), a backup of nervus once a day that only you can open, restored with
 one command (ADR-0027; shown by tests and on throwaway machines), the web UI with passkey or link sign-in (ADR-0033) and first-run setup (ADR-0015), the off
 switch, client tokens issued from the UI, downloads and uploads (ADR-0016, ADR-0020), VMs made from a template on Proxmox and
 used by their id, enrolled by nervus on the first call (ADR-0022), machines added from the web UI

@@ -164,3 +164,90 @@ async def test_job_works_with_the_default_cwd(ssh_server):
 
     assert status.exit_code == 0
     assert logs.strip().endswith(os.path.expanduser("~"))
+
+
+async def test_unknown_job_raises_job_error_for_status_logs_and_kill(ssh_server):
+    """A typo or wrong host must error clearly, never look like a finished or killed job."""
+    conn = await _connect(ssh_server)
+    try:
+        with pytest.raises(JobError, match="unknown job"):
+            await job_status(conn, "no-such-job-id")
+        with pytest.raises(JobError, match="unknown job"):
+            await job_logs(conn, "no-such-job-id")
+        with pytest.raises(JobError, match="unknown job"):
+            await kill_job(conn, "no-such-job-id")
+    finally:
+        conn.close()
+
+
+async def test_job_logs_caps_default_output_at_32_kib_with_marker(ssh_server):
+    """Without an explicit tail or offset/length, job_logs bounds output like exec does."""
+    from nervus.jobs import DEFAULT_LOG_BYTES, read_job_logs
+
+    conn = await _connect(ssh_server)
+    try:
+        # Write 50 KiB of 'A' followed by a distinctive tail.
+        handle = await start_job(
+            conn,
+            cwd="/tmp",
+            command="python3 -c \"import sys; sys.stdout.write('A' * 50000 + 'TAIL-END')\"",
+        )
+        await _wait_until_finished(conn, handle.job_id)
+
+        result = await read_job_logs(conn, handle.job_id)
+        full_slice = await read_job_logs(conn, handle.job_id, offset=0, length=60000)
+    finally:
+        conn.close()
+
+    assert result.truncated is True
+    assert result.total_bytes == 50008
+    assert result.returned_bytes == DEFAULT_LOG_BYTES
+    assert result.text.startswith(f"[... truncated, showing last {DEFAULT_LOG_BYTES} of 50008 bytes")
+    assert result.text.endswith("TAIL-END")
+    assert full_slice.truncated is False
+    assert full_slice.returned_bytes == 50008
+    assert len(full_slice.text) == 50008
+
+
+async def test_job_logs_offset_without_length_starts_at_offset_and_caps(ssh_server):
+    from nervus.jobs import DEFAULT_LOG_BYTES, read_job_logs
+
+    conn = await _connect(ssh_server)
+    try:
+        handle = await start_job(
+            conn,
+            cwd="/tmp",
+            command="python3 -c \"import sys; sys.stdout.write('0123456789' + 'B' * 40000)\"",
+        )
+        await _wait_until_finished(conn, handle.job_id)
+
+        result = await read_job_logs(conn, handle.job_id, offset=5)
+    finally:
+        conn.close()
+
+    assert result.truncated is True
+    assert result.returned_bytes == DEFAULT_LOG_BYTES
+    assert "from offset 5 of 40010 bytes" in result.text
+    assert "\n56789BBBBB" in result.text
+
+
+async def test_job_logs_rejects_conflicting_or_negative_range_arguments(ssh_server):
+    conn = await _connect(ssh_server)
+    try:
+        handle = await start_job(conn, cwd="/tmp", command="echo hi")
+        await _wait_until_finished(conn, handle.job_id)
+
+        with pytest.raises(JobError, match="not both"):
+            await job_logs(conn, handle.job_id, tail=10, length=5)
+        with pytest.raises(JobError, match="not both"):
+            await job_logs(conn, handle.job_id, tail=10, offset=2)
+        with pytest.raises(JobError, match="zero or positive"):
+            await job_logs(conn, handle.job_id, tail=-1)
+        with pytest.raises(JobError, match="zero or positive"):
+            await job_logs(conn, handle.job_id, offset=-1)
+        with pytest.raises(JobError, match="zero or positive"):
+            await job_logs(conn, handle.job_id, length=-1)
+        assert await job_logs(conn, handle.job_id, tail=0) == ""
+        assert await job_logs(conn, handle.job_id, offset=0, length=0) == ""
+    finally:
+        conn.close()

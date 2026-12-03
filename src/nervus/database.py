@@ -242,6 +242,10 @@ CREATE TABLE IF NOT EXISTS passkey_challenge (
     expires_at REAL NOT NULL,
     used_at REAL
 );
+CREATE TABLE IF NOT EXISTS token_code_options (
+    code_id TEXT PRIMARY KEY,
+    prompt INTEGER NOT NULL
+);
 """
 # ADR-0031: what a token may be on one of its machines. Read-write is the
 # machine's own level, as for every token before; read-only is the machine's
@@ -558,6 +562,8 @@ class Database:
         with self._transaction() as db:
             gone = db.execute("DELETE FROM issued_token WHERE id = ?", (id,)).rowcount
             gone += db.execute("DELETE FROM assigned_token WHERE id = ?", (id,)).rowcount
+            db.execute("DELETE FROM token_code_options WHERE code_id IN "
+                       "(SELECT id FROM token_code WHERE token_id = ?)", (id,))
             db.execute("DELETE FROM token_code WHERE token_id = ?", (id,))
             return gone > 0
 

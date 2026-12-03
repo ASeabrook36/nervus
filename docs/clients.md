@@ -1,18 +1,20 @@
 # Connecting a client to nervus
 
-How an AI client (Claude Code, Codex, Cursor) reaches your machines through nervus: setting up the
-computer it runs on, checking it, saving a file from a host or VM onto your own machine, and making
-a VM to work in. Replace `<nervus>` with the name your clients reach nervus by. 8000 is nervus' port for
-clients unless the installer or the image's setup found it taken and another was chosen (ADR-0035): then
-use that one where this guide says 8000. The lines nervus' web UI gives carry it already. Each section
-says which decision record (`decisions/`) explains why it works this way.
+How an AI client (Antigravity, Claude Code, Codex, Cursor, or another MCP client) reaches your
+machines through nervus: setting up the computer it runs on, checking it, saving a file from a host
+or VM onto your own machine, and making a VM to work in. Replace `<nervus>` with the name your
+clients reach nervus by. 8000 is nervus' port for clients unless the installer or the image's setup
+found it taken and another was chosen (ADR-0035): then use that one where this guide says 8000. The
+lines nervus' web UI gives carry it already. Each section says which decision record (`decisions/`)
+explains why it works this way.
 
-## Set up the computer your client runs on, with one line (ADR-0032)
+## Set up the computer your client runs on, with one line (ADR-0032, ADR-0038)
 
 Nothing to install first, and no copy of this repository: the line nervus gives you does it.
 
-1. **Issue a token** on nervus' Clients page: an id, the client it is for (Claude Code, Codex, or
-   another, by its name), a project, and the machines it may reach.
+1. **Issue a token** on nervus' Clients page: an id, the client it is for (Antigravity, Claude
+   Code, Codex, Cursor, or another, by its name), a project, the macOS Keychain prompt choice
+   (Automatic by default), and the machines it may reach.
 2. **Check nervus' key.** The next page shows it first, as `sha256//…`. The installer printed it
    when it installed nervus, and `nervus tls-fingerprint` prints it on nervus' machine. If they
    differ, stop: something other than your nervus may have sent you that page. The lines carry
@@ -48,26 +50,42 @@ line's `curl` part, which prints the script and spends nothing.
 - It checks that nervus answers at the address in the line as nervus' root vouches, then saves
   that root as `root-<nervus>.pem` and gathers every nervus root saved there into `roots.pem`: the
   files `tools/nervus-trust` writes (below).
-- It puts there `nervus-headers` (`nervus-headers.ps1` on Windows), the helper a client runs as it
-  connects, which prints the header that carries the token.
-- It fetches the token, once, and keeps it where only you can read it: on a Mac in your login
-  keychain, as the item `nervus-<nervus>-<token id>`, which asks you before every read; on Linux in
-  the file `token-<nervus>-<token id>` there, `0600`; on Windows in that file, encrypted by Windows
-  for your account alone. The token is never on the screen, in a clipboard, in a command's
-  arguments, or in your client's environment.
-- It prints the commands that tell your client to use nervus:
+- It puts there `nervus-headers` (`nervus-headers.ps1` on Windows), the helper that reads the token
+  and prints the authorization header, and `nervus-relay` (`nervus-relay.py` on Windows), a small
+  pure-Python local stdio bridge that talks to nervus over HTTPS, pins this nervus' root alone, and
+  automatically renews the MCP session if nervus restarts (ADR-0038).
+- It fetches the token, once, and keeps it where only you can read it:
+  - **On a Mac:** by default (**Automatic** on the Clients page), tokens that grant read-write
+    access to a `full` (root) machine or a hand-configured `hosts.yaml` machine go into your login
+    keychain as `nervus-<nervus>-<token id>`, which asks you before every read; `read-only` and
+    `standard` tokens go silently into the user-only `0600` file `token-<nervus>-<token id>` beside
+    `nervus-headers` (you can override this to **Always** or **Never** when issuing the token).
+  - **On Linux:** in the user-only `0600` file `token-<nervus>-<token id>`.
+  - **On Windows:** in `token-<nervus>-<token id>`, encrypted by Windows (DPAPI) for your account
+    alone.
+  The token is never on the screen, in a clipboard, in a command's arguments, or in your client's
+  environment.
+- It prints the commands that tell your client to use nervus. Whenever Python 3.9 or newer is found
+  on `PATH` (including macOS' built-in `/usr/bin/python3`), every client uses `nervus-relay` over
+  stdio—so no `NODE_EXTRA_CA_CERTS`, `CODEX_CA_CERTIFICATE`, or `launchctl setenv` variables are
+  needed, and sessions survive nervus restarts cleanly:
 
-  | client | what it prints |
-  |---|---|
-  | Claude Code | `claude mcp add-json --scope user nervus '{…, "headersHelper": "…/nervus-headers <name>"}'`, and a command that sets `NODE_EXTRA_CA_CERTS` in `~/.claude/settings.json` to `roots.pem` |
-  | Codex | a command that adds `[mcp_servers.nervus]` to `~/.codex/config.toml` with its `url` and `http_headers_helper` (`codex mcp add` has no flag for the helper), and one that sets `CODEX_CA_CERTIFICATE` to `roots.pem` |
-  | another client | nervus' address, the helper, and the roots, for that client's own settings |
+  | client | what it prints (with Python 3.9+, default) | fallback without Python 3.9+ |
+  |---|---|---|
+  | Antigravity | one command that adds `mcpServers.nervus` (`nervus-relay`, `timeoutSeconds: 600`) to `~/.gemini/config/mcp_config.json` | saves files/token and prints the JSON entry to add once Python 3 is installed |
+  | Claude Code | one `claude mcp add-json --scope user nervus '{"type":"stdio",…}'` command running `nervus-relay` | `headersHelper` over direct HTTPS + `NODE_EXTRA_CA_CERTS` in `~/.claude/settings.json` |
+  | Codex | one command adding stdio `[mcp_servers.nervus]` (`command` + `args` for `nervus-relay`) to `~/.codex/config.toml` | `http_headers_helper` over direct HTTPS + `CODEX_CA_CERTIFICATE` |
+  | Cursor | one command that adds `mcpServers.nervus` (`nervus-relay`) to `~/.cursor/mcp.json` | saves files/token and prints the JSON entry to add once Python 3 is installed |
+  | another client | the stdio `nervus-relay` command and args, plus direct HTTPS address, helper, and roots | direct HTTPS address, helper, and roots |
 
 Nothing in the script runs until all of it has arrived, so a download cut partway changes nothing.
 
-**On a Mac**, each time your client connects, macOS asks whether `security` may use the token's
-item: choose Allow, never Always Allow, which would let anything read the token silently. Claude
-Code gives its helper about 10 seconds; if the question waits longer, reconnect nervus.
+**On a Mac**, for tokens stored in the login keychain (root / `full` tokens by default, or any
+token issued with **Always prompt**), macOS asks whether `security` may use the token's item when
+`nervus-relay` or the client starts: choose Allow, never Always Allow, which would let anything
+read the token silently. With `nervus-relay`, one Allow covers the relay process for as long as it
+stays running—even across nervus restarts. Tokens stored in `token-<name>` (`0600`) connect
+silently with no prompt.
 
 ## What a client needs
 
@@ -131,12 +149,16 @@ use `http://` in the examples below, and leave out the root.
 **Never in a repository.** The client's configuration names a helper or an environment variable,
 and the token is supplied from outside.
 
-- **A helper, which reads it from where only you can read it, as the client connects.** What the
-  line sets up: the helper is `~/.config/nervus/nervus-headers`, the token in the macOS keychain, a
-  `0600` file on Linux, or a file Windows encrypts for your account. The token is never in any
-  process's environment. On a Mac every read asks you first: on every new session and every
-  reconnect. Worth it for a token that reaches a lot (ADR-0009 decision 5). By hand, from a clone,
-  `tools/nervus-headers` is the same for the macOS keychain alone (below).
+- **A helper and `nervus-relay`, which read the token from where only you can read it.** What the
+  line sets up: the helper is `~/.config/nervus/nervus-headers` (`nervus-headers.ps1` on Windows),
+  and `nervus-relay` (`nervus-relay.py` on Windows) runs it once on startup and holds the token
+  solely in its own memory—never in client settings or environment variables. On a Mac, `full`
+  (root) and unverified by-hand tokens live in the login keychain (asking you before each read),
+  while `read-only` and `standard` tokens live silently in a `0600` file beside `nervus-headers`
+  (matching Linux; `nervus-headers` checks the file first and falls back to the keychain, so
+  existing keychain tokens keep working unchanged). On Windows, tokens live in a file Windows
+  encrypts for your account (DPAPI). By hand, from a clone, `tools/nervus-headers` is the same for
+  the macOS keychain alone (below).
 - **An environment variable**, by hand. The simplest. But it is readable by every process running
   as the same user (`ps -E` on macOS shows another process's environment), so a token delivered that
   way is delivered to everything on that machine (ADR-0006). **GUI apps on macOS inherit nothing
@@ -151,13 +173,30 @@ and the token is supplied from outside.
 To see whether a variable is set, print its length, never its value:
 `printenv NERVUS_CODEX | wc -c`.
 
+## Antigravity and Cursor (ADR-0038)
+
+**Set up by the line**, both Antigravity (`~/.gemini/config/mcp_config.json`) and Cursor
+(`~/.cursor/mcp.json`) connect to nervus over stdio through `~/.config/nervus/nervus-relay`
+(`nervus-relay.py` on Windows). The line prints a single command that merges `mcpServers.nervus`
+into your client's config file without touching your other MCP servers:
+
+- **Antigravity:** writes `command`, `args` (pointing `nervus-relay` at this nervus' URL, its
+  single root certificate `root-<nervus>.pem`, and `nervus-headers`), and `"timeoutSeconds": 600`.
+- **Cursor:** writes the same `command` and `args` into `~/.cursor/mcp.json`.
+
+Neither client needs `NODE_EXTRA_CA_CERTS` or any system trust-store change to reach nervus, and
+both survive nervus restarts without manual reconnection.
+
 ## Claude Code
 
-**Set up by the line**, Claude Code has nervus at user scope, in every project: `claude mcp
-add-json --scope user nervus '{"type": "http", "url": "https://<nervus>:8000/mcp", "headersHelper":
-"<your home>/.config/nervus/nervus-headers <name>"}'`, as the line prints it. If Claude Code has a
-server named `nervus` already, `claude mcp remove --scope user nervus` first; one in a project's own
-`.mcp.json` wins there.
+**Set up by the line**, when Python 3.9+ is present (the default on macOS and Linux), Claude Code
+gets a single user-scope stdio command using `nervus-relay` (`claude mcp add-json --scope user
+nervus '{"type":"stdio","command":"…","args":["…/nervus-relay",…]}'`)—no `NODE_EXTRA_CA_CERTS`
+edit is needed, and sessions automatically renew after a nervus restart (ADR-0038). Without Python
+3.9+, the line falls back to direct HTTPS (`"type": "http"`, `"headersHelper":
+"<your home>/.config/nervus/nervus-headers <name>"`) and `NODE_EXTRA_CA_CERTS` in
+`~/.claude/settings.json`. If Claude Code has a server named `nervus` already, run
+`claude mcp remove --scope user nervus` first; one in a project's own `.mcp.json` wins there.
 
 **By hand**, a project-scoped `.mcp.json`, committed in the project that uses nervus.
 
@@ -228,11 +267,20 @@ about.
 
 ## Codex
 
-**Set up by the line**, Codex has nervus in its global `~/.codex/config.toml`, its token given by
-`http_headers_helper`, the same helper Claude Code runs, so the token is never in Codex's
-environment. Codex runs it as it connects, and sends what it prints on every request to nervus.
-Seen with Codex 0.171 against a server on the network, not on `localhost` (ADR-0032 verification 8).
-The table the line's command appends:
+**Set up by the line**, when Python 3.9+ is present (the default), Codex gets a stdio
+`[mcp_servers.nervus]` table in its global `~/.codex/config.toml` running `nervus-relay`, so no
+`CODEX_CA_CERTIFICATE` shell export or `launchctl setenv` step is needed (in either the CLI or the
+ChatGPT desktop app), and sessions renew automatically after a nervus restart (ADR-0038):
+
+```toml
+[mcp_servers.nervus]
+command = "<path to python3>"
+args = ["<your home>/.config/nervus/nervus-relay", "https://<nervus>:8000/mcp", "--cacert", "<your home>/.config/nervus/root-<nervus>.pem", "--", "<your home>/.config/nervus/nervus-headers", "<name>"]
+```
+
+Without Python 3.9+, the line falls back to direct HTTPS with `http_headers_helper` and
+`CODEX_CA_CERTIFICATE` (seen with Codex 0.171 against a server on the network, not on `localhost`,
+ADR-0032 verification 8):
 
 ```toml
 [mcp_servers.nervus]
@@ -240,9 +288,7 @@ url = "https://<nervus>:8000/mcp"
 http_headers_helper = "<your home>/.config/nervus/nervus-headers <name>"
 ```
 
-`codex mcp add` puts a server among the others in the file and has no flag for the helper, so the
-line's command appends the table whole; if Codex has a server named `nervus` already, the line
-prints `codex mcp remove nervus` first.
+If Codex has a server named `nervus` already, the line prints `codex mcp remove nervus` first.
 
 **Codex's desktop app ignores MCP servers in a project's `.codex/config.toml`**, silently (openai/
 codex issue 13025, open), so nervus is in the global file and applies in every project. That fits

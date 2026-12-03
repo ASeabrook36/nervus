@@ -585,13 +585,14 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
     def laptop_page(request: Request, token_id: str, code, code_value: str, session: Session, value: str,
                     standing: Standing) -> Markup:
         """The lines that hand a token to its laptop, and nervus' key to check first (ADR-0032 questions 4,
-        5 and 11), shown this once: nervus keeps only the code's hash."""
+        5 and 11; ADR-0038), shown this once: nervus keeps only the code's hash."""
         pin = management.pin()
         host = management.nervus_host or request.url.hostname or ""
         return page_token_issued(token_id=token_id, client=CLIENTS[code.client], pin=pin, host=host,
                                  line=laptop_line(laptop_url(host, management.port, code_value), pin),
                                  windows_line=powershell_line(laptop_url(host, management.port, code_value, True), pin),
-                                 until=session.expires_at, form_token=form_token(value), standing=standing)
+                                 until=session.expires_at, form_token=form_token(value), standing=standing,
+                                 prompt=code.prompt)
 
     async def clients(request: Request) -> Response:
         found = await signed_in(request)
@@ -701,10 +702,12 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
                                    f"read-only or read-write.")
                 readonly = sorted(h for h, level in picked.items() if level == "read-only")
                 hosts += [h for h, level in picked.items() if level in ("read-only", "read-write")]
-                # ADR-0032 question 5: the client from a list, so the laptop's script can rely on it; "other" by name.
+                # ADR-0032 question 5 and ADR-0038: the client from a list, so the laptop's script can rely on it;
+                # "other" by name.
                 kind, project = str(form.get("client", "")), str(form.get("project", ""))
                 if kind not in CLIENTS:
-                    raise _Refused("Not issued: choose the client it is for: Claude Code, Codex, or another.")
+                    raise _Refused("Not issued: choose the client it is for: Antigravity, Claude Code, Codex, "
+                                   "Cursor, or another.")
                 client = kind if kind != "other" else str(form.get("client-name", "")).strip()
                 if not client:
                     raise _Refused("Not issued: give the other client's name.")
@@ -726,10 +729,28 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
                         return await clients_page(request, value, session, failed, 500)
                     return page(page_token_shown(token_id=token_id, value=issued, until=session.expires_at,
                                                  form_token=form_token(value), standing=standing))
+                # ADR-0038 question 2: macOS Keychain per-reconnect prompting defaults to full (root) or
+                # unverified by-hand read-write access; standard and read-only tokens store silently in 0600 files.
+                prompt_mode = str(form.get("macos-prompt", "auto") or "auto")
+                if prompt_mode not in ("auto", "always", "never"):
+                    raise _Refused("Not issued: choose when macOS prompts before reading the token: automatic, "
+                                   "always, or never.")
+                if prompt_mode == "always":
+                    prompt = True
+                elif prompt_mode == "never":
+                    prompt = False
+                else:
+                    enrolled_levels = (
+                        {} if machines is None
+                        else {row.name: row.level for row in await anyio.to_thread.run_sync(machines.store.all)
+                              if row.name not in management.hosts}
+                    )
+                    rw = set(hosts) - set(readonly)
+                    prompt = any(enrolled_levels.get(h) in (None, "full") for h in rw)
                 try:
                     code_value, code = await anyio.to_thread.run_sync(lambda: management.codes.issue(
                         token_id, kind, client, project, hosts, taken=management.tokens.file_ids(),
-                        never_issued=management.never_issued, readonly=readonly))
+                        never_issued=management.never_issued, readonly=readonly, prompt=prompt))
                 except TokenRefused as exc:
                     raise _Refused(f"Not issued: {exc}.") from exc
 
@@ -738,7 +759,8 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
                 failed = await recorded("issue_token", {"target": token_id, "client": client.strip(),
                                                         "client_kind": kind, "project": project.strip(),
                                                         "hosts": sorted(set(hosts)), "read_only": readonly,
-                                                        "code_id": code.id, **where}, undo=unissue)
+                                                        "macos_prompt": prompt, "code_id": code.id, **where},
+                                        undo=unissue)
                 if failed:
                     return await clients_page(request, value, session, failed, 500)
                 return page(laptop_page(request, token_id, code, code_value, session, value, standing))
@@ -1134,9 +1156,7 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
             **where}, undo=lambda: machines.codes.cancel(code.id))
         if failed:
             return await machines_page(value, session, failed, 500)
-        host = machines.nervus_host or request.url.hostname or ""
-        login.start(code, url=enroll_url(host, machines.port, code_value), pin=pin, host_key=key, login=account,
-                    password=password, shown=enroll_url(host, machines.port, "<code>"))
+        login.start(code, code_value=code_value, pin=pin, host_key=key, login=account, password=password)
         return RedirectResponse(f"enrolling?id={code.id}", status_code=303)
 
     async def enrolling_view(request: Request) -> Response:

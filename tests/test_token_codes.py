@@ -156,8 +156,35 @@ def test_issuing_refuses_what_the_database_refuses_and_keeps_no_code(codes, db):
 
 def test_a_client_not_on_the_list_is_refused(codes, db):
     with pytest.raises(ValueError):
-        codes.issue("laptop", "cursor", "cursor", "p", ["node-a"], now=T0)
+        codes.issue("laptop", "unknown-client", "unknown-client", "p", ["node-a"], now=T0)
     assert db.issued_tokens() == []
+
+
+@pytest.mark.parametrize("kind", ["antigravity", "claude-code", "codex", "cursor", "other"])
+def test_every_supported_client_kind_is_accepted(codes, kind):
+    value, code = codes.issue(f"tok-{kind}", kind, kind, "p", ["node-a"], now=T0)
+    assert code.client == kind and codes.find(value, now=T0 + 1).client == kind
+
+
+def test_prompt_flag_persists_survives_again_defaults_true_and_cleans_on_revoke(codes, db):
+    from nervus.database import SCHEMA_VERSION
+    with db.transaction(write=False) as raw:
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 1
+    value, code = _issue(codes, token_id="silent", prompt=False)
+    assert code.prompt is False
+    assert codes.find(value, now=T0 + 1).prompt is False
+    # Re-issuing an expired code keeps the operator's prompt choice.
+    again, second = codes.again("silent", now=T0 + CODE_SECONDS + 1)
+    assert second.prompt is False and codes.find(again, now=T0 + CODE_SECONDS + 2).prompt is False
+    # Revoking cleans token_code_options alongside token_code.
+    db.revoke_token("silent")
+    with db.transaction(write=False) as raw:
+        assert raw.execute("SELECT COUNT(*) FROM token_code_options").fetchone()[0] == 0
+    # A pre-0.7.0 token_code row with no token_code_options entry defaults to prompt=True.
+    first, _ = _issue(codes, token_id="legacy-row", prompt=True)
+    with db.transaction() as raw:
+        raw.execute("DELETE FROM token_code_options")
+    assert codes.find(first, now=T0 + 1).prompt is True
 
 
 def test_read_only_on_a_host_waits_as_the_rest_do(codes, db):

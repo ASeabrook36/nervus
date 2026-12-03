@@ -170,7 +170,7 @@ def test_an_account_name_that_is_not_one_is_refused_and_nothing_is_made(codes, l
     asyncssh.generate_private_key("ssh-ed25519").export_private_key().decode(),
     KEY + "\n" + OTHER,  # host_keys alone keeps the first and drops the rest
     "\n" + KEY + "\n" + OTHER + "\n",
-])
+], ids=["empty", "not-a-key", "int", "private-key", "two-keys", "two-keys-padded"])
 def test_a_host_key_that_is_not_exactly_one_key_is_refused_and_nothing_is_made(codes, key):
     with pytest.raises(HostRefused) as exc:
         _make(codes, login="alice", host_key=key)

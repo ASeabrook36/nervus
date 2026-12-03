@@ -6,12 +6,15 @@ import functools
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 import asyncssh
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
 
+import nervus
 from nervus import accounts, certs, jobs, sftp, ssh
 from nervus.proxmox import ProxmoxClient, ProxmoxError, check_request
 from nervus.audit import AuditError, AuditLog
@@ -23,6 +26,7 @@ from nervus.auth import (
     attribution,
     require_host_allowed,
     require_token,
+    resolve_token,
 )
 from nervus.config import Host, Settings, hypervisor_host
 from nervus.download import download_endpoint
@@ -278,6 +282,67 @@ def export_response(status: Status, request_key: str, run_id: str, route: str | 
     return result
 
 
+SERVER_INSTRUCTIONS = (
+    "nervus is an SSH bastion to the operator's machines. Every call is audited before and after it runs.\n"
+    "- Start with `hosts` to see which machines and VMs your token may reach and your access level on each "
+    "(read-only, standard, or full).\n"
+    "- Use `exec` for short commands (returns the last 32 KiB; full output is saved at `remote_output_path`, "
+    "a shell expression such as `$HOME/.nervus/runs/<id>/output` readable via `exec`, not raw SFTP).\n"
+    "- Use `exec_bg` + `job` for work longer than ~60s; jobs survive disconnects and restarts. `job` logs "
+    "return the last 32 KiB by default; pass `tail` or `offset`/`length` (in bytes, mutually exclusive) to read more.\n"
+    "- Commands run as nervus' agent account, not root. Use `sudo -n` on `full` machines where root is needed.\n"
+    "- Moving files: `export` copies a file from a machine/VM so you can download it straight to your own "
+    "computer; `PUT /uploads` sends a file from your computer to a machine/VM; `get` and `put` transfer "
+    "only between a target machine and nervus' own transfer folder."
+)
+
+
+def _tool_name(entry: Any) -> str | None:
+    if isinstance(entry, dict):
+        return entry.get("name")
+    return getattr(entry, "name", None)
+
+
+class _ToolVisibilityMiddleware:
+    """Hide tools from tools/list that the caller's token can never use.
+
+    Tidyness, not security: every tool still checks and audits refusals on
+    each call. Only `proxmox` varies by token today: it is shown only when the
+    caller's token reaches the Proxmox host read-write.
+    """
+
+    def __init__(self, tokens: Tokens | dict[str, Token], proxmox_host: str | None) -> None:
+        self._tokens = tokens
+        self._proxmox_host = proxmox_host
+
+    async def __call__(self, ctx: Any, call_next: Any) -> Any:
+        result = await call_next(ctx)
+        if getattr(ctx, "method", None) != "tools/list" or not isinstance(result, dict):
+            return result
+        tools_list = result.get("tools")
+        if not isinstance(tools_list, list):
+            return result
+        headers = getattr(ctx.request, "headers", None)
+        token = resolve_token(headers, self._tokens)
+        if token is None:
+            return result
+        can_proxmox = (
+            self._proxmox_host is not None
+            and self._proxmox_host in token.hosts
+            and self._proxmox_host not in token.readonly
+        )
+        if can_proxmox:
+            return result
+        return {**result, "tools": [t for t in tools_list if _tool_name(t) != "proxmox"]}
+
+
+_READ_ONLY_TOOL = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+_STAGING_TOOL = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+_WRITE_TARGET_TOOL = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
+_MUTATING_LOCAL_TOOL = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+_OPEN_MUTATING_TOOL = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
+
+
 def build_server(
     *,
     settings: Settings,
@@ -310,11 +375,12 @@ def build_server(
 
     mcp_server: MCPServer = MCPServer(
         name="nervus",
-        instructions=(
-            "MCP bastion giving programmatic SSH access to the operator's "
-            "home fleet. See decisions/0001-mcp-bastion.md."
-        ),
-        middleware=[BearerAuthMiddleware(tokens, settings.switches_path, audit)],
+        version=nervus.__version__,
+        instructions=SERVER_INSTRUCTIONS,
+        middleware=[
+            BearerAuthMiddleware(tokens, settings.switches_path, audit),
+            _ToolVisibilityMiddleware(tokens, proxmox_host),
+        ],
     )
 
     def tool(**kwargs):
@@ -409,11 +475,12 @@ def build_server(
                                                     **certs.vm_note(), **certs.ssh_ports()})
             raise
 
-    @tool()
+    @tool(annotations=_READ_ONLY_TOOL)
     async def hosts(ctx: Context) -> dict:
-        """List the hosts this token is allowed to reach, and, for a token
-        that reaches the Proxmox host, the VMs nervus has enrolled: each by
-        `vmid`, which every tool that takes `host` also takes."""
+        """List the hosts this token is allowed to reach (with each machine's
+        access level: read-only, standard, full, or read-write), and, for a
+        token that reaches the Proxmox host read-write, the VMs nervus has
+        enrolled by `vmid`."""
         token = require_token(ctx.headers, tokens)
         run_id = audit.record_intent(
             "hosts",
@@ -446,18 +513,20 @@ def build_server(
         audit.record_result(run_id, "hosts", recorded)
         return answer
 
-    @tool()
+    @tool(annotations=_OPEN_MUTATING_TOOL)
     async def exec(  # noqa: A001 - tool name is fixed by ADR-0001 section 9
         ctx: Context,
-        command: str,
-        host: str | None = None,
-        vmid: int | None = None,
-        cwd: str = "~",
-        timeout: float = 60.0,
+        command: Annotated[str, Field(description="Shell command to run in bash on the target machine")],
+        host: Annotated[str | None, Field(description="Target host name from `hosts`; give either `host` or `vmid`, not both")] = None,
+        vmid: Annotated[int | None, Field(description="Proxmox VM numeric ID; give either `vmid` or `host`, not both")] = None,
+        cwd: Annotated[str, Field(description="Working directory on the target machine (default '~')")] = "~",
+        timeout: Annotated[float, Field(description="Maximum runtime in seconds before returning partial output (default 60)")] = 60.0,
     ) -> dict:
         """Run a command on a host, or in a VM given as `vmid`. Returns exit
-        code and bounded output; the full output is always written to the
-        target's disk.
+        code and the last 32 KiB of combined stdout/stderr; the full output is
+        always written to the target's disk at `remote_output_path` (a shell
+        expression like `$HOME/.nervus/runs/<id>/output` meant for a later
+        `exec` read such as `sed`/`tail`, not a literal SFTP path).
 
         A VM made through the proxmox tool needs nothing set up: the first
         call naming it enrolls it through its guest agent, which takes a few
@@ -520,12 +589,17 @@ def build_server(
             "remote_output_path": result.remote_output_path,
         }
 
-    @tool()
-    async def exec_bg(ctx: Context, command: str, host: str | None = None, vmid: int | None = None,
-                      cwd: str = "~") -> dict:
+    @tool(annotations=_OPEN_MUTATING_TOOL)
+    async def exec_bg(
+        ctx: Context,
+        command: Annotated[str, Field(description="Shell command to start inside a detached tmux session")],
+        host: Annotated[str | None, Field(description="Target host name from `hosts`; give either `host` or `vmid`, not both")] = None,
+        vmid: Annotated[int | None, Field(description="Proxmox VM numeric ID; give either `vmid` or `host`, not both")] = None,
+        cwd: Annotated[str, Field(description="Working directory on the target machine (default '~')")] = "~",
+    ) -> dict:
         """Start a detached job on a host, or in a VM given as `vmid`.
         Survives client disconnects and nervus restarts; check on it later
-        with the job tool, naming the same host or vmid.
+        with the `job` tool, naming the same host or vmid.
 
         Runs as the host's agent account, not as root; privileged commands
         need `sudo -n`, as with exec."""
@@ -565,32 +639,43 @@ def build_server(
             "log_path": handle.log_path,
         }
 
-    @tool()
+    @tool(annotations=_MUTATING_LOCAL_TOOL)
     async def job(
         ctx: Context,
-        job_id: str,
-        action: Literal["status", "logs", "kill"],
-        host: str | None = None,
-        vmid: int | None = None,
-        tail: int | None = None,
-        offset: int = 0,
-        length: int | None = None,
+        job_id: Annotated[str, Field(description="Job ID returned by `exec_bg`")],
+        action: Annotated[Literal["status", "logs", "kill"], Field(description="'status' to check if running and exit code, 'logs' to read output, or 'kill' to stop the job")],
+        host: Annotated[str | None, Field(description="Target host name where the job was started; give either `host` or `vmid`, not both")] = None,
+        vmid: Annotated[int | None, Field(description="Proxmox VM numeric ID where the job was started; give either `vmid` or `host`, not both")] = None,
+        tail: Annotated[int | None, Field(description="For action='logs': return the last N bytes; mutually exclusive with `offset` and `length`")] = None,
+        offset: Annotated[int, Field(description="For action='logs': byte offset from the start of the log (default 0); mutually exclusive with `tail`")] = 0,
+        length: Annotated[int | None, Field(description="For action='logs': number of bytes to read starting from `offset`; mutually exclusive with `tail`")] = None,
     ) -> dict:
-        """Check status, read logs, or kill a job started by exec_bg, on the
-        host or in the VM (`vmid`) it was started on."""
+        """Check status, read logs, or kill a job started by `exec_bg`, on the
+        host or in the VM (`vmid`) it was started on. Returns an error if
+        `job_id` does not exist on that target.
+
+        For `action='logs'`, `tail` (last N bytes) and `offset`/`length` (byte
+        range from start) are mutually exclusive. With neither, returns the
+        last 32 KiB with a truncation marker plus `total_bytes`,
+        `returned_bytes`, and `truncated`."""
         token = require_token(ctx.headers, tokens)
         host_record, named, route = _target("job", token, host, vmid)
 
-        run_id = audit.record_intent(
-            "job",
-            {
-                **attribution(token),
-                **named,
-                **_as(route),
-                "job_id": job_id,
-                "action": action,
-            },
-        )
+        intent_fields: dict[str, Any] = {
+            **attribution(token),
+            **named,
+            **_as(route),
+            "job_id": job_id,
+            "action": action,
+        }
+        if action == "logs":
+            if tail is not None:
+                intent_fields["tail"] = tail
+            if offset != 0 or length is not None:
+                intent_fields["offset"] = offset
+            if length is not None:
+                intent_fields["length"] = length
+        run_id = audit.record_intent("job", intent_fields)
 
         with _failure_recorded(run_id, "job"):
             conn, note = await _open(host_record, vmid, token, run_id, route)
@@ -603,8 +688,14 @@ def build_server(
                         "exit_code": status.exit_code,
                     }
                 elif action == "logs":
-                    text = await jobs.job_logs(conn, job_id, tail=tail, offset=offset, length=length)
-                    result = {"job_id": job_id, "logs": text}
+                    log = await jobs.read_job_logs(conn, job_id, tail=tail, offset=offset, length=length)
+                    result = {
+                        "job_id": job_id,
+                        "logs": log.text,
+                        "total_bytes": log.total_bytes,
+                        "returned_bytes": log.returned_bytes,
+                        "truncated": log.truncated,
+                    }
                 else:
                     await jobs.kill_job(conn, job_id)
                     result = {"job_id": job_id, "killed": True}
@@ -617,19 +708,22 @@ def build_server(
         )
         return result
 
-    @tool()
-    async def put(ctx: Context, local_path: str, remote_path: str, host: str | None = None,
-                  vmid: int | None = None) -> dict:
+    @tool(annotations=_WRITE_TARGET_TOOL)
+    async def put(
+        ctx: Context,
+        local_path: Annotated[str, Field(description="Path inside nervus' own transfer directory (where `get` wrote a file)")],
+        remote_path: Annotated[str, Field(description="Destination path on the target host or VM")],
+        host: Annotated[str | None, Field(description="Target host name from `hosts`; give either `host` or `vmid`, not both")] = None,
+        vmid: Annotated[int | None, Field(description="Proxmox VM numeric ID; give either `vmid` or `host`, not both")] = None,
+    ) -> dict:
         """Copy a file from nervus' transfer directory, where `get` left it,
-        to a host, or a VM given as `vmid`, over SFTP. It is written beside `remote_path`, then renamed
-        into place.
+        to a host, or a VM given as `vmid`, over SFTP. It is written beside
+        `remote_path`, then renamed into place.
 
         To send a file from your own machine to a host or a VM, do not paste
         it into `exec`: send it from your shell in one command, `curl -T` to
         PUT /uploads on this server with your own token, the destination and
-        the file's SHA-256. The bytes never pass through the model. The
-        command is in nervus' client instructions, "Send a file from your
-        machine"."""
+        the file's SHA-256. The bytes never pass through the model."""
         token = require_token(ctx.headers, tokens)
         host_record, named, route = _target("put", token, host, vmid)
         if route.readonly:
@@ -666,11 +760,20 @@ def build_server(
         audit.record_result(run_id, "put", {"ok": True, **_noted(note), **certs.ssh_ports()})
         return {"ok": True, **_noted(note)}
 
-    @tool()
-    async def get(ctx: Context, remote_path: str, local_path: str, host: str | None = None,
-                  vmid: int | None = None) -> dict:
+    @tool(annotations=_STAGING_TOOL)
+    async def get(
+        ctx: Context,
+        remote_path: Annotated[str, Field(description="Source path on the target host or VM")],
+        local_path: Annotated[str, Field(description="Destination path inside nervus' own transfer directory (for a later `put`)")],
+        host: Annotated[str | None, Field(description="Target host name from `hosts`; give either `host` or `vmid`, not both")] = None,
+        vmid: Annotated[int | None, Field(description="Proxmox VM numeric ID; give either `vmid` or `host`, not both")] = None,
+    ) -> dict:
         """Copy a file from a host, or a VM given as `vmid`, to nervus' own
-        filesystem over SFTP."""
+        transfer directory over SFTP (for staging a copy to send elsewhere
+        with `put`).
+
+        To download a file onto your own computer instead of nervus' disk,
+        use the `export` tool."""
         token = require_token(ctx.headers, tokens)
         host_record, named, route = _target("get", token, host, vmid)
         _no_nul("get", token, named, remote_path=remote_path, local_path=local_path)
@@ -707,13 +810,13 @@ def build_server(
     if proxmox is not None:
         api = proxmox
 
-        @tool(name="proxmox")
+        @tool(name="proxmox", annotations=_OPEN_MUTATING_TOOL)
         async def proxmox_call(
             ctx: Context,
-            method: Literal["GET", "POST", "PUT", "DELETE"],
-            path: str,
-            params: dict[str, str | int | float | bool] | None = None,
-            timeout: float = 60.0,
+            method: Annotated[Literal["GET", "POST", "PUT", "DELETE"], Field(description="HTTP method for the Proxmox API call")],
+            path: Annotated[str, Field(description="Proxmox API path relative to /api2/json, e.g. '/cluster/resources' or '/nodes/{node}/qemu'")],
+            params: Annotated[dict[str, str | int | float | bool] | None, Field(description="Flat key-value parameters (query string for GET/DELETE, form body for POST/PUT)")] = None,
+            timeout: Annotated[float, Field(description="Request timeout in seconds (default 60)")] = 60.0,
         ) -> dict:
             """Call the Proxmox VE API on nervus' Proxmox host. `path` is
             relative to /api2/json, e.g. "/cluster/resources" or
@@ -817,17 +920,17 @@ def build_server(
             download_endpoint(exporter.store, tokens, audit, settings.switches_path)
         )
 
-        @tool(name="export")
+        @tool(name="export", annotations=_STAGING_TOOL)
         async def export_tool(
             ctx: Context,
-            request_key: str,
-            host: str | None = None,
-            remote_path: str | None = None,
-            vmid: int | None = None,
-            path: str | None = None,
-            wait: float = DEFAULT_WAIT_SECONDS,
-            action: Literal["create", "delete"] = "create",
-            export_id: str | None = None,
+            request_key: Annotated[str, Field(description="Caller-chosen idempotency key (letters, digits, '.', '_', ':', '-'); reuse the same key to poll or retry")],
+            host: Annotated[str | None, Field(description="Target host name from `hosts` (pair with `remote_path`)")] = None,
+            remote_path: Annotated[str | None, Field(description="File path on `host` to export (at most 256 MiB)")] = None,
+            vmid: Annotated[int | None, Field(description="Proxmox VM numeric ID (pair with `path`)")] = None,
+            path: Annotated[str | None, Field(description="File path inside VM `vmid` to export (at most 256 MiB)")] = None,
+            wait: Annotated[float, Field(description="Seconds to wait for staging before returning current state (max 55)")] = DEFAULT_WAIT_SECONDS,
+            action: Annotated[Literal["create", "delete"], Field(description="'create' to stage or poll an export (default), or 'delete' to remove one early")] = "create",
+            export_id: Annotated[str | None, Field(description="Export ID to remove when action='delete'")] = None,
         ) -> dict:
             """Copy one file from a host or a VM into nervus, for you to download
             to your own machine. Give either `host` and `remote_path` (read over

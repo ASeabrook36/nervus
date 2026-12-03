@@ -118,6 +118,22 @@ class Machine:
         (tmp / "log").touch()
         for name in REAL:
             (self.bin / name).symlink_to(shutil.which(name))
+        # Keep the script's /tmp/nervus-enroll.* temp files inside this test's own TMPDIR so
+        # parallel test workers cannot race on global /tmp.
+        real_mktemp = shlex.quote(shutil.which("mktemp"))
+        (self.bin / "mktemp").unlink()
+        _command(
+            self.bin / "mktemp",
+            'first=1\n'
+            'for a in "$@"; do\n'
+            '  if [ "$first" = 1 ]; then set --; first=0; fi\n'
+            '  case "$a" in\n'
+            '    /tmp/*) set -- "$@" "${TMPDIR:-/tmp}/${a#/tmp/}" ;;\n'
+            '    *) set -- "$@" "$a" ;;\n'
+            '  esac\n'
+            'done\n'
+            f'exec {real_mktemp} "$@"',
+        )
         for name, body in STANDINS.items():
             _command(self.store / name, body)
             if name not in ("bwrap", "sudo", "visudo", "tmux") or name in installed:
@@ -776,7 +792,6 @@ def test_a_download_cut_partway_runs_nothing_and_changes_nothing(machine, shell,
     script = machine.script(level)
     (machine.w / "tmp").mkdir()
     before = _snapshot(machine.w)
-    temporary = sorted(Path("/tmp").glob("nervus-enroll.*"))  # the script makes its own in /tmp itself
     cuts = _cuts(script)
     assert len(cuts) > 600
     for at in cuts:
@@ -789,6 +804,142 @@ def test_a_download_cut_partway_runs_nothing_and_changes_nothing(machine, shell,
         assert not any(line.startswith("nervus enrollment:") for line in done.stderr.splitlines()), (at, done.stderr)
     (machine.w / "nervus-enroll.sh").unlink()
     assert _snapshot(machine.w) == before
-    assert sorted(Path("/tmp").glob("nervus-enroll.*")) == temporary
     # And the whole of it, which does run.
     assert machine.run(level, shell=shell, piped=True).returncode == 0 and machine.log
+
+
+# --- Direct push mode (ADR-0037) ----------------------------------------------
+
+DIRECT_MARKER = "aabbccddeeff00112233445566778899"
+DIRECT_SALT = "11223344556677889900aabbccddeeff"
+
+
+def _direct_script(level="standard", nervus_machine=ELSEWHERE, **extra):
+    own = own_hash(DIRECT_SALT, nervus_machine) if level == "full" else None
+    return enroll_script(
+        name="web", level=level, key=KEY, own_hash=own,
+        direct=True, direct_marker=DIRECT_MARKER,
+        own_salt=DIRECT_SALT if level == "full" else None,
+        **extra,
+    )
+
+
+def _run_direct(machine, script_text, *args, shell="sh", **env):
+    path = machine.w / "nervus-enroll-direct.sh"
+    path.write_text(script_text)
+    (machine.w / "tmp").mkdir(exist_ok=True)
+    base = {"PATH": str(machine.bin), "W": str(machine.w), "NERVUS_ENROLL_ROOT": str(machine.root), "LANG": "C",
+            "TMPDIR": str(machine.w / "tmp")}
+    return subprocess.run([shutil.which(shell), str(path), *args], capture_output=True, text=True,
+                          env={**base, **env}, timeout=30)
+
+
+def _extract_direct(stdout: str, marker: str = DIRECT_MARKER):
+    keep = None
+    in_report = False
+    report_lines = []
+    ended = False
+    for line in stdout.splitlines():
+        if line.startswith(f"nervus-direct-keep {marker} "):
+            keep = line.split(" ", 2)[2]
+        elif line == f"nervus-direct-begin {marker}":
+            in_report = True
+        elif line == f"nervus-direct-end {marker}":
+            in_report = False
+            ended = True
+        elif in_report:
+            report_lines.append(line)
+    return keep, "\n".join(report_lines) + ("\n" if report_lines else ""), ended
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_direct_setup_runs_without_curl_and_emits_framed_report_and_keep(machine, shell):
+    machine.without("curl")
+    script = _direct_script("standard")
+    done = _run_direct(machine, script, "setup", shell=shell)
+    assert done.returncode == 0, done.stderr
+    keep, report, ended = _extract_direct(done.stdout)
+    assert ended and keep is not None and Path(keep).is_dir()
+    assert f"machine-id {MACHINE}" in report
+    assert f"nervus-made {RW}" in report and f"nervus-made {RO}" in report
+    assert HOST_KEY in report
+    assert KEY in machine.keys_of(RW) and KEY in machine.keys_of(RO)
+    assert not any(entry.startswith("curl ") for entry in machine.log)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_direct_commit_cleans_off_accounts_and_deletes_keep(machine, shell):
+    machine.without("curl")
+    other_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherUserKeyNotNervus0123456789abcdefghijk owner@laptop\n"
+    machine.add_user("oldagent", keys=f"cert-authority {KEY}\n{other_key}")
+    old_sudo = machine.root / "etc/sudoers.d/nervus-oldagent"
+    old_sudo.write_text("oldagent ALL=(ALL) NOPASSWD: ALL\n")
+
+    script = _direct_script("standard", off=("oldagent",))
+    setup = _run_direct(machine, script, "setup", shell=shell)
+    assert setup.returncode == 0, setup.stderr
+    keep, _, ended = _extract_direct(setup.stdout)
+    assert ended and Path(keep).is_dir()
+    # ADR-0031 Q11: old account is still untouched before commit.
+    assert KEY in machine.keys_of("oldagent") and old_sudo.exists()
+
+    commit = _run_direct(machine, script, "commit", keep, shell=shell)
+    assert commit.returncode == 0, commit.stderr
+    assert not Path(keep).exists()
+    assert not old_sudo.exists()
+    assert KEY not in machine.keys_of("oldagent") and other_key.strip() in machine.keys_of("oldagent")
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_direct_undo_restores_everything_and_deletes_new_accounts_and_keep(tmp_path, shell):
+    machine = Machine(tmp_path, restricted=True)
+    machine.without("curl")
+    prior_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPriorKeyForExistingUser0123456789abcdefgh prior@box\n"
+    machine.add_user(RW, keys=prior_key)
+    machine.sudoers.write_text("# pre-existing sudoers\n")
+
+    script = _direct_script("full")
+    setup = _run_direct(machine, script, "setup", shell=shell, USERNS_RESTRICTED="1")
+    assert setup.returncode == 0, setup.stderr
+    keep, _, ended = _extract_direct(setup.stdout)
+    assert ended and Path(keep).is_dir()
+    assert machine.exists(RO) and KEY in machine.keys_of(RW) and machine.copy.exists() and machine.profile.exists()
+
+    undone = _run_direct(machine, script, "undo", keep, shell=shell, USERNS_RESTRICTED="1")
+    assert undone.returncode == 0, undone.stderr
+    assert not Path(keep).exists()
+    assert not machine.exists(RO)
+    assert machine.exists(RW) and machine.keys_of(RW) == prior_key
+    assert machine.sudoers.read_text() == "# pre-existing sudoers\n"
+    assert not machine.copy.exists() and not machine.profile.exists() and not machine.hook.exists()
+    assert not machine.shell.exists() and not machine.shell.parent.exists()
+
+
+def test_direct_full_refuses_nervus_own_machine_via_own_salt(machine):
+    machine.without("curl")
+    script = _direct_script("full", nervus_machine=MACHINE)
+    assert MACHINE not in script
+    done = _run_direct(machine, script, "setup")
+    assert done.returncode != 0
+    assert "nervus never holds root there" in done.stderr
+    assert not machine.exists(RW) and not machine.exists(RO)
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
+
+
+def test_direct_setup_failure_rolls_back_and_deletes_keep(machine):
+    machine.without("curl")
+    script = _direct_script("read-only")
+    done = _run_direct(machine, script, "setup", SU_FAILS="1")
+    assert done.returncode != 0
+    assert not machine.exists(RO)
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
+
+
+def test_direct_rejects_bad_subcommand_or_missing_keep(machine):
+    machine.without("curl")
+    script = _direct_script("standard")
+    bad = _run_direct(machine, script, "bogus")
+    assert bad.returncode != 0
+    missing = _run_direct(machine, script, "undo", str(machine.w / "tmp" / "nervus-enroll.missing"))
+    assert missing.returncode != 0
+

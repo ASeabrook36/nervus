@@ -211,17 +211,17 @@ download, another way onto it. Where it may run is as the table above says:
   Engine 28, other machines on the network could route to a container's own address, past nervus'
   ports opened on one address alone; the Linux lines ask Docker its version first, and stop below 28.
   Whoever can run `docker` there is root there, as the installer's root is.
-- **On your everyday computer, tier 3**: Docker Desktop on a Mac or a Windows computer. nervus' ports
-  are opened on one address of that computer's (ADR-0036): its address on its home network, where
-  clients on that computer and on others on the network reach nervus, and so do the machines you add.
-  Never on that computer alone, 127.0.0.1: no machine could then reach nervus to be added, and the
-  computer itself is not one nervus reaches. What keeps a client on another computer from using nervus
-  is its token, there as everywhere. nervus there is better on a computer that stays on one network
-  than on a laptop carried between them: away from home it cannot be reached, and when the computer's
-  address changes it does not answer until it is moved ("If the machine's address changes", below).
+- **On your everyday computer, tier 3**: Docker Desktop on a Mac or a Windows computer. By default
+  `setup --desktop` opens nervus' ports on this computer alone, `127.0.0.1` (ADR-0037): clients on
+  this computer reach nervus there, **Connect** adds Linux machines over SSH without needing them to
+  reach back to this computer, and nervus stays working across Wi-Fi and IP changes. If you want
+  clients on other computers—or the manual Advanced line on a key-only machine—to reach nervus on
+  your home network, pass `--address <this computer's address>` at setup or move it later with
+  `setup --new-address <address>` ("If the machine's address changes", below); what keeps a client on
+  another computer from using nervus is its token, there as everywhere.
   Docker Desktop has no machine id to give nervus, so nervus there cannot tell which computer it runs
-  on, and gives no machine full access (ADR-0024 question 6); read-only works. For full access, run
-  nervus on a separate computer.
+  on, and gives no machine full access (ADR-0024 question 6); read-only and standard work. For full
+  access, run nervus on a separate computer.
 - Podman, Docker's main alternative, is not tried. A nervus that makes VMs on a Proxmox host is the
   installer's ("A Proxmox host").
 
@@ -251,40 +251,30 @@ and a sign-in link. Then `docker compose up -d --wait` starts nervus and waits u
 clients. Started before setup, nervus refuses, saying to run it.
 
 Where `docker` needs `sudo`, the release page gives the same line with it. On a Mac, in Docker
-Desktop, the line checks the file with `shasum`, then finds this computer's address on its home
-network, the address of the network interface its default route uses (`route -n get default`, then
-`ipconfig getifaddr`), and runs `setup --desktop`, handing it that address with `--offer`:
+Desktop, the line checks the file with `shasum` and runs `setup --desktop`, which opens nervus'
+ports on this computer alone (`127.0.0.1`) with no address prompt:
 
 <!-- install:docker-mac -->
 ```bash
-mkdir -p ~/nervus && cd ~/nervus && curl -fsSLO '<the release's download folder>/nervus-<number>.tar.gz' && echo '<its SHA-256>  nervus-<number>.tar.gz' | shasum -a 256 -c - && tar -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml && rm nervus-<number>.tar.gz && { [ -e .env ] || printf 'NERVUS_IMAGE=%s\n' '<the image>' > .env; } && docker volume create nervus-data && nervus_address=$(ipconfig getifaddr "$(route -n get default 2>/dev/null | awk '/interface:/ {print $2; exit}')" 2>/dev/null || true) && docker compose run --rm setup --desktop --offer="$nervus_address" && docker compose up -d --wait
+mkdir -p ~/nervus && cd ~/nervus && curl -fsSLO '<the release's download folder>/nervus-<number>.tar.gz' && echo '<its SHA-256>  nervus-<number>.tar.gz' | shasum -a 256 -c - && tar -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml && rm nervus-<number>.tar.gz && { [ -e .env ] || printf 'NERVUS_IMAGE=%s\n' '<the image>' > .env; } && docker volume create nervus-data && docker compose run --rm setup --desktop && docker compose up -d --wait
 ```
 
-On Windows, in Docker Desktop, the page gives it for PowerShell, in the folder `$HOME\nervus`. It
-finds this computer's address on its home network as the IPv4 address of the interface its default
-route uses: of the IPv4 default routes (`Get-NetRoute`), the one with the lowest metric, its route's
-and its interface's (`Get-NetIPInterface`) together, as Windows chooses, on a network adapter that is
-connected (`Get-NetIPConfiguration`):
+On Windows, in Docker Desktop, the page gives it for PowerShell, in the folder `$HOME\nervus`:
 
 <!-- install:docker-windows -->
 ```powershell
-New-Item -ItemType Directory -Force "$HOME\nervus" | Out-Null; Set-Location "$HOME\nervus"; curl.exe -fsSLO '<the release's download folder>/nervus-<number>.tar.gz'; if ($LASTEXITCODE) { throw 'the download failed' }; if ((Get-FileHash nervus-<number>.tar.gz -Algorithm SHA256).Hash -ne '<its SHA-256>') { throw 'nervus-<number>.tar.gz is not the file this page names' }; tar.exe -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml; if ($LASTEXITCODE) { throw 'nervus-<number>.tar.gz could not be unpacked' }; Remove-Item nervus-<number>.tar.gz; if (-not (Test-Path .env)) { Set-Content -Encoding ascii .env 'NERVUS_IMAGE=<the image>' }; docker volume create nervus-data | Out-Null; if ($LASTEXITCODE) { throw 'Docker could not make nervus storage: is Docker Desktop running?' }; $nervusAddress = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).InterfaceMetric } | ForEach-Object { Get-NetIPConfiguration -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | Where-Object { $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1; docker compose run --rm setup --desktop "--offer=$nervusAddress"; if (-not $LASTEXITCODE) { docker compose up -d --wait }
+New-Item -ItemType Directory -Force "$HOME\nervus" | Out-Null; Set-Location "$HOME\nervus"; curl.exe -fsSLO '<the release's download folder>/nervus-<number>.tar.gz'; if ($LASTEXITCODE) { throw 'the download failed' }; if ((Get-FileHash nervus-<number>.tar.gz -Algorithm SHA256).Hash -ne '<its SHA-256>') { throw 'nervus-<number>.tar.gz is not the file this page names' }; tar.exe -xzf nervus-<number>.tar.gz --strip-components=1 nervus-<number>/compose.yaml; if ($LASTEXITCODE) { throw 'nervus-<number>.tar.gz could not be unpacked' }; Remove-Item nervus-<number>.tar.gz; if (-not (Test-Path .env)) { Set-Content -Encoding ascii .env 'NERVUS_IMAGE=<the image>' }; docker volume create nervus-data | Out-Null; if ($LASTEXITCODE) { throw 'Docker could not make nervus storage: is Docker Desktop running?' }; docker compose run --rm setup --desktop; if (-not $LASTEXITCODE) { docker compose up -d --wait }
 ```
 
-**In Docker Desktop**, setup runs in Docker Desktop's own virtual machine, and cannot see the
-computer's addresses. So it asks no address: it takes the one the line found, this computer's address
-on its home network, and its plan names it and says who reaches nervus there, before you type `yes`.
-Each machine is added by a line that reaches nervus at that address, and a client's token needs a
-machine, so the computer must be on its home network when nervus is set up.
+**In Docker Desktop**, `setup --desktop` defaults to `127.0.0.1` (this computer alone) and asks no
+address: clients on this computer reach nervus there, **Connect** adds Linux machines over SSH
+without needing them to reach back, and nervus keeps working across Wi-Fi and IP changes.
 
-**If the plan names the wrong address**, as it may on a computer on two networks, or on a VPN, whose
-address the line can find in place of the home network's: type `no`, which changes nothing, and run
-setup with the right one, `setup --desktop --address <this computer's address>`, then start nervus.
-A Mac's Wi-Fi settings show the address, under Details; on Windows, `ipconfig` does. If you typed `yes`
-to the wrong address, nervus is set up there, where your machines cannot reach it: a machine's line
-fails at `curl`, and Connect says the machine could not reach nervus. Setup is not run again then;
-move nervus to the right address ("If the machine's address changes", below). To give the address at
-setup, on a Mac:
+**If you want clients on other computers—or the manual Advanced line on a key-only machine—to reach
+nervus on your home network**, give this computer's address at setup with
+`setup --desktop --address <this computer's address>` (or move an existing setup later with
+`setup --new-address <this computer's address>`). A Mac's Wi-Fi settings show the address, under
+Details; on Windows, `ipconfig` does. On a Mac:
 
 <!-- install:docker-desktop-address -->
 ```bash
@@ -298,25 +288,18 @@ On Windows, in PowerShell:
 Set-Location "$HOME\nervus"; docker compose run --rm setup --desktop --address <this computer's address>; if (-not $LASTEXITCODE) { docker compose up -d --wait }
 ```
 
-- **If the line found no address** where it looks, an IPv4 address on a connected network adapter
-  that the computer's default route uses, setup makes nothing, and says so: connect the computer to
-  its home network and paste the line again, or, if it is connected, give its address with the
-  command above.
-- **`setup --desktop --this-computer`, and 127.0.0.1 given as its address, are refused**, each saying
-  why: this computer alone is not offered in Docker Desktop.
 - **On a Mac, macOS may ask, the first time nervus reaches a machine:** "Allow "Docker" to find
   devices on local networks?" Allow it. Until you do, the Mac refuses Docker, nervus cannot reach the
   machine, and adding it fails, nervus saying that nothing answers SSH there, or that the machine has
-  no SSH. Then add it again; if you were adding it by a line run on it, make a new line then: a line
-  works once. The Mac keeps your answer in System Settings, Privacy & Security, Local Network, where
-  Docker can be turned on later. A restored nervus meets it at a client's first command, which fails
-  with a connection error until you allow it.
-
-nervus' ports are checked at that address. **Windows' own firewall may ask**, the first
-time nervus starts there, whether Docker Desktop may be reached from the network: allow it on private
-networks, and if Windows has your home network as Public, as it marks a network it has just joined, set
-it to Private in Windows' network settings; never allow it on public ones. This is yet to be seen on a
-Windows computer.
+  no SSH. Then add it again. The Mac keeps your answer in System Settings, Privacy & Security, Local
+  Network, where Docker can be turned on later. A restored nervus meets it at a client's first command,
+  which fails with a connection error until you allow it.
+- **On Windows**, the default `127.0.0.1` install needs no Windows Firewall rule. If you instead bind
+  nervus to your home-network address (`--address` or `--new-address`), **Windows' own firewall may
+  ask**, the first time nervus starts there, whether Docker Desktop may be reached from the network:
+  allow it on private networks, and if Windows has your home network as Public, as it marks a network
+  it has just joined, set it to Private in Windows' network settings; never allow it on public ones.
+  This is yet to be seen on a Windows computer.
 
 On Linux, `setup --this-computer` opens the ports on 127.0.0.1 alone, and `setup --address <nervus'
 address> --name <nervus' name>` skips the question. `--client-port <port>` and `--ui-port <port>` give
@@ -392,26 +375,26 @@ at its plan type `no`. Then, with the backup's name, on Linux:
 cd ~/nervus && docker compose run --rm setup --restore <the backup> && docker compose up -d --wait
 ```
 
-On a Mac, in Docker Desktop, the restore runs setup with `--desktop`, handing it this computer's
-address on its home network as the Docker line finds it:
+On a Mac, in Docker Desktop, the restore runs setup with `--desktop` (defaulting to `127.0.0.1`, or
+pass `--address <this computer's address>` for a home-network address):
 
 <!-- install:docker-restore-mac -->
 ```bash
-cd ~/nervus && nervus_address=$(ipconfig getifaddr "$(route -n get default 2>/dev/null | awk '/interface:/ {print $2; exit}')" 2>/dev/null || true) && docker compose run --rm setup --restore <the backup> --desktop --offer="$nervus_address" && docker compose up -d --wait
+cd ~/nervus && docker compose run --rm setup --restore <the backup> --desktop && docker compose up -d --wait
 ```
 
 On Windows, in PowerShell:
 
 <!-- install:docker-restore-windows -->
 ```powershell
-Set-Location "$HOME\nervus"; $nervusAddress = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).InterfaceMetric } | ForEach-Object { Get-NetIPConfiguration -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | Where-Object { $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1; docker compose run --rm setup --restore <the backup> --desktop "--offer=$nervusAddress"; if (-not $LASTEXITCODE) { docker compose up -d --wait }
+Set-Location "$HOME\nervus"; docker compose run --rm setup --restore <the backup> --desktop; if (-not $LASTEXITCODE) { docker compose up -d --wait }
 ```
 
 On Linux it asks for the address, as at setup, and for the name the backup's nervus had, if it had one;
-in Docker Desktop it takes the address the line found, as at setup, and asks for no name: sign-in links
-then use the address. If the backup's nervus had a name, which sign-in links and passkeys use, type `no`
-at the plan and run the command the plan gives, which carries `--address <this computer's address> --name
-<its name>`; the recovery key is then asked for once more.
+in Docker Desktop it defaults to `127.0.0.1` and asks for no name: sign-in links then use `127.0.0.1`.
+If the backup's nervus had a name, which sign-in links and passkeys use, or you want it on a
+home-network address, pass `--address <this computer's address> --name <its name>` (leaving `--name`
+out if none).
 Then it asks for the recovery key, once, before its plan, and opens the backup with it
 to read the ports the backup's nervus was on, which its clients use: setup starts from those, and asks for
 another only where one is taken. It puts back the backup's keys, database and audit log, and nervus starts
@@ -433,11 +416,11 @@ On Windows, in PowerShell:
 Set-Location "$HOME\nervus"; docker compose run --rm setup --new-address <nervus' new address>; if (-not $LASTEXITCODE) { docker compose up -d --wait }
 ```
 
-**In Docker Desktop, nervus stays on the address it was set up on** (ADR-0036), and is never moved to
-whatever network the computer is on. Away from the home network, as in a café, clients and machines
-cannot reach it. Back on the home network with the same address, nothing needs moving; if clients
-cannot reach nervus, start it again, whether it was not started meanwhile or still runs but cannot be
-reached, on a Mac:
+**In Docker Desktop, if you bound nervus to a home-network address** (via `--address` or
+`--new-address`) rather than the default `127.0.0.1`, nervus stays on that address: away from the
+home network, as in a café, clients and machines cannot reach it. Back on the home network with the
+same address, nothing needs moving; if clients cannot reach nervus, start it again, whether it was
+not started meanwhile or still runs but cannot be reached, on a Mac:
 
 <!-- install:docker-start-again -->
 ```bash
@@ -457,18 +440,14 @@ Desktop says why, on a Mac in these words: `ports are not available: exposing po
 address`; Windows' words are not yet seen. Started by Docker Desktop or the computer restarting, it is
 simply not started, and clients cannot reach it until it is started again, as above.
 
-**Move it only when the home network gives the computer a new address**, or where it was set up on
-the wrong one of the computer's addresses: with the new-address lines
-above, the first on a Mac, the second on Windows. A Mac's Wi-Fi settings show the address, under Details; on Windows,
-`ipconfig` does: the IPv4 Address of the adapter on the home network, Wi-Fi or Ethernet, not a VPN's.
-In Docker Desktop nervus is never moved to 127.0.0.1, this computer alone, which setup refuses there.
-On Linux, the same lines move nervus from this computer alone, 127.0.0.1, to an address of the
-machine's, as when another machine is to be added, or back.
+**Move it with the `--new-address` lines above** whenever this computer's home-network address
+changes, or to switch between `127.0.0.1` (this computer alone) and a home-network address (in Docker
+Desktop as on Linux). A Mac's Wi-Fi settings show the address, under Details; on Windows, `ipconfig`
+does: the IPv4 Address of the adapter on the home network, Wi-Fi or Ethernet, not a VPN's.
 Each client that reaches nervus by its address must then be given the new one, in its own settings
-(`docs/clients.md`); machines added keep nothing that names it, but must reach nervus at its new
-address. So that it never needs moving, have your router keep this computer's address: most routers
-call that a DHCP reservation, in their settings. nervus is better on a computer that stays on one
-network than on a laptop carried between them.
+(`docs/clients.md`); machines added keep nothing that names nervus' address. If you keep nervus on a
+home-network address, have your router keep this computer's address (a DHCP reservation) so it never
+needs moving.
 
 **To move nervus to other ports**, as when another program needs one of them (ADR-0035), setup asks
 for each, Enter keeping the one nervus is on, or takes `--client-port <port>` and `--ui-port <port>`,
@@ -629,13 +608,13 @@ packages it installed. So a failed attempt to change a machine's level leaves ne
 had there (ADR-0031 question 12). At full, on the machine nervus runs on, it refuses before changing
 anything.
 
-**What a machine needs:** Linux with an SSH server. For the line, also `curl`, which fetches
-the script; by Connect, nervus installs `curl` itself where it is missing and the machine has `apt-get`,
-and says so among its steps. For Connect, also a password login
-over SSH for root or for an account that can use `sudo`; most machines refuse root's password over
-SSH (OpenSSH's `PermitRootLogin`), so an account with `sudo` is the usual one. A machine you would
-rather set up yourself is done by hand ("By hand: a machine nervus reaches"); a Mac is not covered
-yet.
+**What a machine needs:** Linux with an SSH server. By **Connect**, nervus pushes its enrollment
+script directly over SSH, so the machine needs neither `curl` nor inbound network access back to
+nervus (ADR-0037). For the manual line (Advanced), the machine also needs `curl` and network access
+to nervus' port. For Connect, also a password login over SSH for root or for an account that can use
+`sudo`; most machines refuse root's password over SSH (OpenSSH's `PermitRootLogin`), so an account
+with `sudo` is the usual one. A machine you would rather set up yourself is done by hand ("By hand: a
+machine nervus reaches"); a Mac is not covered yet.
 
 **This needs nervus over HTTPS**, as the installer sets it up: the machine checks nervus' key
 before it runs anything nervus sends. Over plain HTTP the page says so, and neither connects nor

@@ -131,6 +131,36 @@ def test_the_clients_page_says_where_a_token_is_read_only(world):
     assert "both (read-only), old" in page
 
 
+@pytest.mark.parametrize("fields, expected_prompt", [
+    # Standard enrolled machine only -> silent on macOS by default.
+    ({"hosts": ["old"], "level-both": "none", "level-node-a": "none"}, False),
+    # Read-only on a full enrolled machine + standard enrolled machine -> silent on macOS by default.
+    ({"hosts": ["old"], "level-both": "read-only", "level-node-a": "none"}, False),
+    # Read-only on a by-hand hosts.yaml machine -> silent on macOS by default.
+    ({"level-both": "none", "level-node-a": "read-only"}, False),
+    # Read-write on a full enrolled machine -> Keychain prompt on macOS by default.
+    ({"level-both": "read-write", "level-node-a": "none"}, True),
+    # Read-write on a by-hand hosts.yaml machine -> Keychain prompt on macOS by default (unverified level).
+    ({"level-both": "none", "level-node-a": "read-write"}, True),
+    # Explicit override: always prompt even for standard-only.
+    ({"hosts": ["old"], "level-both": "none", "level-node-a": "none", "macos-prompt": "always"}, True),
+    # Explicit override: never prompt even for full read-write.
+    ({"level-both": "read-write", "level-node-a": "none", "macos-prompt": "never"}, False),
+])
+def test_macos_prompt_follows_full_access_and_explicit_overrides(world, fields, expected_prompt):
+    page = _issue(world, **fields)
+    assert page.status_code == 200, page.text
+    code_value = re.search(r"/laptop/([A-Za-z0-9_-]+)", page.text).group(1)
+    code = TokenCodes(world.db).find(code_value)
+    assert code.prompt is expected_prompt
+    record = world.records("issue_token")[-1]
+    assert record["macos_prompt"] is expected_prompt
+    if expected_prompt:
+        assert "login Keychain" in page.text
+    else:
+        assert "no Keychain prompt on reconnect" in page.text
+
+
 def test_the_machines_page_shows_each_machine_s_accounts(world):
     page = world.browser.get("/machines").text
     assert f"{RW}; {RO}, read-only, in adm" in page

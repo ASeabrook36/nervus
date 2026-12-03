@@ -1503,7 +1503,7 @@ def test_nervus_is_started_knowing_whether_it_is_in_docker_desktop(tmp_path, mon
                  "--ssh-key", str(_write_key(tmp_path)), "--bind-host", "127.0.0.1", "--bind-port", "8123",
                  *(["--published-on", published_on] if published_on else [])]) == 0
     enrollment, login, machines = made["HostEnrollment"], made["LoginEnrollment"], made["Machines"]
-    assert machines.login is login and machines.published_on == login.published_on == published_on
+    assert machines.login is login and login.enrollment is enrollment and machines.published_on == published_on
     assert enrollment.callers_seen is machines.callers_seen is (not desktop)
     if desktop:
         assert enrollment.unreachable.endswith(NEW_LINE) and login.unreachable.endswith(ADD_AGAIN)

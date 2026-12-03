@@ -108,17 +108,17 @@ class Laptop:
         _command(self.bin / "security", SECURITY.format(python=sys.executable))
         self.dir = self.home / ".config" / "nervus"
 
-    def script(self, client="claude-code", token_id="laptop") -> str:
+    def script(self, client="claude-code", token_id="laptop", prompt=True) -> str:
         return laptop_script(origin=ORIGIN, host=HOST, url=URL, pin=PIN, root_pem=ROOT, token_id=token_id,
-                             client=client)
+                             client=client, prompt=prompt)
 
     def env(self, **more):
         # SHELL given: unset, a Mac's sh sets it to the account's own login shell.
         return {"PATH": str(self.bin), "HOME": str(self.home), "W": str(self.w), "LANG": "C", "SHELL": "/bin/bash",
                 "TMPDIR": str(self.w / "tmp"), "NERVUS_SECURITY_BIN": str(self.bin / "security"), **more}
 
-    def run(self, client="claude-code", shell="sh", text=None, **env):
-        done = subprocess.run([shutil.which(shell)], input=self.script(client) if text is None else text,
+    def run(self, client="claude-code", shell="sh", text=None, prompt=True, **env):
+        done = subprocess.run([shutil.which(shell)], input=self.script(client, prompt=prompt) if text is None else text,
                               capture_output=True, text=True, env=self.env(**env), timeout=60)
         # Verification 6, on every run: in no command's arguments, on neither output.
         assert TOKEN not in (self.w / "argv").read_text()
@@ -146,13 +146,15 @@ def laptop(tmp_path):
 # --- what it makes, and where the token goes ------------------------------------------------
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_on_linux_it_saves_the_root_the_helper_and_the_token_and_prints_claude_code_s_commands(laptop, shell):
+def test_on_linux_it_saves_the_root_helper_relay_and_token_and_prints_claude_code_relay_command(laptop, shell):
     done = laptop.run(shell=shell)
     assert done.returncode == 0, done.stderr
     assert (laptop.dir / f"root-{HOST}.pem").read_text() == ROOT + "\n"
     assert (laptop.dir / "roots.pem").read_text() == ROOT + "\n"
     helper = laptop.dir / "nervus-headers"
+    relay = laptop.dir / "nervus-relay"
     assert helper.read_text() == (TARGET / "nervus-headers").read_text() and os.access(helper, os.X_OK)
+    assert relay.read_text() == (TARGET / "nervus-relay").read_text() and os.access(relay, os.X_OK)
     token = laptop.dir / f"token-{HOST}-laptop"
     assert token.read_text() == TOKEN + "\n" and stat.S_IMODE(token.stat().st_mode) == 0o600
     # In no file but the one named (verification 6).
@@ -160,9 +162,44 @@ def test_on_linux_it_saves_the_root_the_helper_and_the_token_and_prints_claude_c
     [add] = laptop.printed(done, "claude mcp add-json")
     words = shlex.split(add)
     assert words[:6] == ["claude", "mcp", "add-json", "--scope", "user", "nervus"]
+    assert json.loads(words[6]) == {
+        "type": "stdio",
+        "command": str(laptop.bin / "python3"),
+        "args": [str(relay), f"{ORIGIN}/mcp", "--cacert", str(laptop.dir / f"root-{HOST}.pem"),
+                 "--", str(helper), f"{HOST}-laptop"],
+    }
+    assert "NODE_EXTRA_CA_CERTS" not in done.stdout
+    assert "It runs none of them." in laptop.script()
+
+
+def test_without_python_claude_code_falls_back_to_direct_https_and_roots(tmp_path):
+    laptop = Laptop(tmp_path, python=False)
+    done = laptop.run()
+    assert done.returncode == 0, done.stderr
+    [add] = laptop.printed(done, "claude mcp add-json")
+    words = shlex.split(add)
     assert json.loads(words[6]) == {"type": "http", "url": f"{ORIGIN}/mcp",
                                     "headersHelper": f"{laptop.dir}/nervus-headers {HOST}-laptop"}
-    assert "It runs none of them." in laptop.script()
+    assert f'set "NODE_EXTRA_CA_CERTS": "{laptop.dir / "roots.pem"}"' in done.stdout
+
+
+def test_a_broken_python3_stub_is_skipped_cleanly(tmp_path):
+    """macOS without Command Line Tools ships a /usr/bin/python3 stub that exits nonzero."""
+    laptop = Laptop(tmp_path, python=False)
+    _command(laptop.bin / "python3", "#!/bin/sh\necho 'xcode-select required' >&2\nexit 1\n")
+    done = laptop.run()
+    assert done.returncode == 0, done.stderr
+    [add] = laptop.printed(done, "claude mcp add-json")
+    assert json.loads(shlex.split(add)[6])["type"] == "http"
+    # If a working python3 sits later on PATH, that one is picked instead of the broken stub.
+    second_bin = tmp_path / "goodbin"
+    second_bin.mkdir()
+    _command(second_bin / "python3", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    done2 = laptop.run(PATH=f"{laptop.bin}:{second_bin}")
+    assert done2.returncode == 0, done2.stderr
+    [add2] = laptop.printed(done2, "claude mcp add-json")
+    cfg = json.loads(shlex.split(add2)[6])
+    assert cfg["type"] == "stdio" and cfg["command"] == str(second_bin / "python3")
 
 
 def test_the_code_is_asked_about_first_then_the_root_checked_then_the_token_fetched(laptop):
@@ -190,41 +227,75 @@ def test_a_different_root_saved_for_the_same_name_is_replaced_by_nervus_s_own_an
     assert "in place of the one saved there before, another nervus' at that name" in done.stdout
 
 
-def test_the_printed_settings_command_on_linux_names_the_roots_for_claude_code(laptop):
-    done = laptop.run()
-    [mkdir] = laptop.printed(done, "mkdir -p")
-    [python] = laptop.printed(done, "python3 -c")
-    env = laptop.env()
-    subprocess.run([SH, "-c", mkdir + " && " + python], env=env, check=True)
-    settings = json.loads((laptop.home / ".claude" / "settings.json").read_text())
-    assert settings == {"env": {"NODE_EXTRA_CA_CERTS": str(laptop.dir / "roots.pem")}}
-
-
-def test_settings_that_name_the_roots_already_need_nothing(laptop):
+def test_settings_that_name_the_roots_already_need_nothing_in_direct_https_fallback(tmp_path):
+    laptop = Laptop(tmp_path, python=False)
     (laptop.home / ".claude").mkdir()
     (laptop.home / ".claude" / "settings.json").write_text(
         json.dumps({"env": {"NODE_EXTRA_CA_CERTS": str(laptop.dir / "roots.pem")}}))
     done = laptop.run()
-    assert laptop.printed(done, "python3 -c") == [] and laptop.printed(done, "plutil") == []
+    assert "NODE_EXTRA_CA_CERTS" not in done.stdout
 
 
-def test_settings_that_name_another_file_are_warned_of_not_overwritten(laptop):
+def test_settings_that_name_another_file_are_warned_of_not_overwritten_in_direct_https_fallback(tmp_path):
+    laptop = Laptop(tmp_path, python=False)
     (laptop.home / ".claude").mkdir()
     (laptop.home / ".claude" / "settings.json").write_text('{"env": {"NODE_EXTRA_CA_CERTS": "/etc/company.pem"}}')
     done = laptop.run()
     assert "name /etc/company.pem as the file of roots it trusts" in done.stdout
     assert f"cat '{laptop.dir / 'roots.pem'}' >> '/etc/company.pem'" in done.stdout
-    assert laptop.printed(done, "python3 -c") == []
 
 
-def test_without_python_the_setting_is_said_in_words(tmp_path):
+@pytest.mark.parametrize("client, rel_path, has_timeout", [
+    ("antigravity", ".gemini/config/mcp_config.json", True),
+    ("cursor", ".cursor/mcp.json", False),
+])
+@pytest.mark.parametrize("shell", SHELLS)
+def test_antigravity_and_cursor_print_an_atomic_merge_command_that_preserves_existing_servers(
+        tmp_path, client, rel_path, has_timeout, shell):
+    laptop = Laptop(tmp_path)
+    done = laptop.run(client=client, shell=shell)
+    assert done.returncode == 0, done.stderr
+    target = laptop.home / rel_path
+    assert not target.exists()  # printed, never run
+    [merge_cmd] = laptop.printed(done, f"'{laptop.bin / 'python3'}' -c")
+    # Pre-populate via a symlink with mode 0600 and another server, to verify symlink + mode + merge preservation.
+    dotfiles = tmp_path / "dotfiles"
+    dotfiles.mkdir()
+    real_cfg = dotfiles / "mcp.json"
+    real_cfg.write_text(json.dumps({"mcpServers": {"other": {"command": "echo"}}}) + "\n")
+    real_cfg.chmod(0o600)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.symlink_to(real_cfg)
+    subprocess.run([SH, "-c", merge_cmd], env=laptop.env(), check=True)
+    assert target.is_symlink()
+    assert stat.S_IMODE(real_cfg.stat().st_mode) == 0o600
+    saved = json.loads(real_cfg.read_text())
+    assert saved["mcpServers"]["other"] == {"command": "echo"}
+    expected = {
+        "command": str(laptop.bin / "python3"),
+        "args": [str(laptop.dir / "nervus-relay"), f"{ORIGIN}/mcp", "--cacert",
+                 str(laptop.dir / f"root-{HOST}.pem"), "--", str(laptop.dir / "nervus-headers"), f"{HOST}-laptop"],
+    }
+    if has_timeout:
+        expected["timeoutSeconds"] = 600
+    assert saved["mcpServers"]["nervus"] == expected
+
+
+@pytest.mark.parametrize("client, rel_path", [
+    ("antigravity", ".gemini/config/mcp_config.json"),
+    ("cursor", ".cursor/mcp.json"),
+])
+def test_antigravity_and_cursor_without_python_keep_files_and_explain_how_to_finish(tmp_path, client, rel_path):
     laptop = Laptop(tmp_path, python=False)
-    done = laptop.run()
-    assert f'set "NODE_EXTRA_CA_CERTS": "{laptop.dir / "roots.pem"}"' in done.stdout
+    done = laptop.run(client=client)
+    assert done.returncode == 0, done.stderr
+    assert (laptop.dir / "nervus-relay").exists() and (laptop.dir / f"token-{HOST}-laptop").exists()
+    assert "needs Python 3.9 or newer" in done.stdout and rel_path in done.stdout
+    assert '"command": "python3"' in done.stdout
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_for_codex_the_printed_commands_add_the_server_whole_with_its_helper(laptop, shell, tmp_path):
+def test_for_codex_the_printed_command_adds_the_stdio_relay_without_ca_env_vars(laptop, shell):
     done = laptop.run(client="codex", shell=shell)
     assert done.returncode == 0, done.stderr
     [append] = laptop.printed(done, "mkdir -p")
@@ -235,11 +306,30 @@ def test_for_codex_the_printed_commands_add_the_server_whole_with_its_helper(lap
     subprocess.run([SH, "-c", append], env=laptop.env(), check=True)
     import tomllib
     config = tomllib.loads((codex_home / "config.toml").read_text())
+    assert config["mcp_servers"]["nervus"] == {
+        "command": str(laptop.bin / "python3"),
+        "args": [str(laptop.dir / "nervus-relay"), f"{ORIGIN}/mcp", "--cacert",
+                 str(laptop.dir / f"root-{HOST}.pem"), "--", str(laptop.dir / "nervus-headers"), f"{HOST}-laptop"],
+    }
+    assert config["tui"] == {"animations": False}
+    assert "CODEX_CA_CERTIFICATE" not in done.stdout and "launchctl" not in done.stdout
+    assert "  codex mcp remove nervus" not in done.stdout
+
+
+def test_for_codex_without_python_it_falls_back_to_direct_https_and_ca_env_var(tmp_path):
+    laptop = Laptop(tmp_path, python=False)
+    done = laptop.run(client="codex")
+    assert done.returncode == 0, done.stderr
+    [append] = laptop.printed(done, "mkdir -p")
+    codex_home = laptop.home / ".codex"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text('model = "x"\n')
+    subprocess.run([SH, "-c", append], env=laptop.env(), check=True)
+    import tomllib
+    config = tomllib.loads((codex_home / "config.toml").read_text())
     assert config["mcp_servers"]["nervus"] == {"url": f"{ORIGIN}/mcp",
                                                "http_headers_helper": f"{laptop.dir}/nervus-headers {HOST}-laptop"}
-    assert config["tui"] == {"animations": False}
     assert f"echo \"export CODEX_CA_CERTIFICATE='{laptop.dir / 'roots.pem'}'\" >> ~/.profile" in done.stdout
-    assert "  codex mcp remove nervus" not in done.stdout
 
 
 def test_for_codex_a_server_named_nervus_already_is_removed_first(laptop):
@@ -264,19 +354,21 @@ def test_codex_itself_reads_the_server_the_printed_command_adds(laptop):
     assert f"url: {ORIGIN}/mcp" in seen.stdout and "http_headers_helper: <redacted>" in seen.stdout
 
 
-def test_another_client_is_told_the_helper_the_address_and_the_roots(laptop):
+def test_another_client_is_told_the_relay_and_direct_https_details(laptop):
     done = laptop.run(client="other")
+    assert f"command: {laptop.bin / 'python3'}" in done.stdout
+    assert str(laptop.dir / "nervus-relay") in done.stdout
     assert f"nervus' MCP address is {ORIGIN}/mcp" in done.stdout
     assert f"{laptop.dir}/nervus-headers {HOST}-laptop prints them" in done.stdout
     assert "claude mcp" not in done.stdout and "codex" not in done.stdout
 
 
-# --- on a Mac: the keychain ------------------------------------------------------------------
+# --- on a Mac: the keychain (prompt=True) and silent file (prompt=False, ADR-0038) -----------
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_on_a_mac_the_token_goes_into_the_keychain_on_its_standard_input_trusting_no_application(tmp_path, shell):
     laptop = Laptop(tmp_path, os_name="Darwin")
-    done = laptop.run(shell=shell)
+    done = laptop.run(shell=shell, prompt=True)
     assert done.returncode == 0, done.stderr
     item = f"nervus-{HOST}-laptop"
     assert (laptop.w / "keychain" / item).read_text() == TOKEN
@@ -290,11 +382,33 @@ def test_on_a_mac_the_token_goes_into_the_keychain_on_its_standard_input_trustin
     assert f"macOS asks whether security may use {item}: Allow, never Always Allow." in done.stdout
 
 
+@pytest.mark.parametrize("shell", SHELLS)
+def test_on_a_mac_with_prompt_false_the_token_goes_into_a_0600_file_even_if_keychain_is_locked(tmp_path, shell):
+    laptop = Laptop(tmp_path, os_name="Darwin")
+    done = laptop.run(shell=shell, prompt=False, LOCKED="1")
+    assert done.returncode == 0, done.stderr
+    token = laptop.dir / f"token-{HOST}-laptop"
+    assert token.read_text() == TOKEN + "\n" and stat.S_IMODE(token.stat().st_mode) == 0o600
+    assert not (laptop.w / "security-input").exists()
+    assert laptop.files_holding_the_token() == [str(token.relative_to(laptop.w))]
+    assert "Allow, never Always Allow" not in done.stdout
+
+
+def test_on_a_mac_with_prompt_true_an_existing_token_file_stops_it_before_the_code_is_used(tmp_path):
+    """A leftover silent token file would shadow the new Keychain item because nervus-headers checks the file first."""
+    laptop = Laptop(tmp_path, os_name="Darwin")
+    laptop.dir.mkdir(parents=True)
+    (laptop.dir / f"token-{HOST}-laptop").write_text("old\n")
+    done = laptop.run(prompt=True)
+    assert done.returncode == 1 and "already exists" in done.stderr and "Remove it first" in done.stderr
+    assert not any(line.startswith("curl") for line in laptop.argv)
+
+
 @pytest.mark.skipif(not Path("/usr/bin/osascript").exists(), reason="no osascript: not a Mac")
 @pytest.mark.parametrize("before", [None, "{}\n", '{\n  "model": "x",\n  "env": {"FOO": "bar"}\n}\n'],
                          ids=["none", "empty", "others"])
-def test_on_a_mac_the_printed_command_names_the_roots_for_claude_code_keeping_the_rest(tmp_path, before):
-    laptop = Laptop(tmp_path, os_name="Darwin")
+def test_on_a_mac_without_python_the_printed_command_names_the_roots_for_claude_code_keeping_the_rest(tmp_path, before):
+    laptop = Laptop(tmp_path, os_name="Darwin", python=False)
     if before is not None:
         (laptop.home / ".claude").mkdir()
         (laptop.home / ".claude" / "settings.json").write_text(before)
@@ -325,8 +439,8 @@ def test_on_a_mac_a_locked_keychain_stops_it_before_the_code_is_used(tmp_path):
 
 
 @pytest.mark.skipif(not Path("/usr/bin/osascript").exists(), reason="no osascript: not a Mac")
-def test_on_a_mac_a_settings_file_that_is_a_link_is_changed_where_it_points_its_mode_kept(tmp_path):
-    laptop = Laptop(tmp_path, os_name="Darwin")
+def test_on_a_mac_without_python_a_settings_file_that_is_a_link_is_changed_where_it_points_its_mode_kept(tmp_path):
+    laptop = Laptop(tmp_path, os_name="Darwin", python=False)
     dotfiles = tmp_path / "dotfiles"
     dotfiles.mkdir()
     (dotfiles / "settings.json").write_text('{"model": "x"}\n')
@@ -376,7 +490,8 @@ def test_for_codex_a_server_named_nervus_in_any_form_is_removed_first(laptop, co
 @pytest.mark.parametrize("shell, files, written", [
     ("/bin/zsh", [], "~/.zprofile"), ("/bin/bash", [], "~/.profile"), ("/bin/bash", [".bash_profile"], "~/.bash_profile"),
     ("/bin/bash", [".bash_login"], "~/.bash_login"), ("", [], "~/.profile")])
-def test_codex_s_root_goes_into_the_login_file_the_person_s_shell_reads(laptop, shell, files, written):
+def test_codex_s_root_goes_into_the_login_file_the_person_s_shell_reads_in_fallback(tmp_path, shell, files, written):
+    laptop = Laptop(tmp_path, python=False)
     for name in files:
         (laptop.home / name).write_text("")
     done = laptop.run(client="codex", SHELL=shell)
@@ -487,11 +602,30 @@ def test_the_helper_prints_the_header_from_the_file_beside_it(laptop):
     assert done.stderr == ""
 
 
-def test_on_a_mac_the_helper_reads_the_keychain(laptop):
+def test_on_a_mac_the_helper_reads_the_keychain_when_no_file_exists(laptop):
     (laptop.w / "keychain").mkdir()
     (laptop.w / "keychain" / "nervus-h-laptop").write_text(TOKEN)
     _, done = _helper(laptop, "h-laptop", os_name="Darwin")
     assert done.returncode == 0 and json.loads(done.stdout) == {"Authorization": f"Bearer {TOKEN}"}
+
+
+def test_on_a_mac_the_helper_reads_a_silent_token_file_without_calling_security(laptop):
+    folder = laptop.w / "installed"
+    folder.mkdir()
+    (folder / "token-h-laptop").write_text(TOKEN + "\n")
+    _, done = _helper(laptop, "h-laptop", os_name="Darwin")
+    assert done.returncode == 0 and json.loads(done.stdout) == {"Authorization": f"Bearer {TOKEN}"}
+    assert not any(line.startswith("security ") for line in laptop.argv)
+
+
+def test_the_helper_refuses_a_symlinked_token_file(laptop):
+    folder = laptop.w / "installed"
+    folder.mkdir()
+    real = laptop.w / "elsewhere"
+    real.write_text(TOKEN + "\n")
+    (folder / "token-h-laptop").symlink_to(real)
+    _, done = _helper(laptop, "h-laptop", os_name="Linux")
+    assert done.returncode != 0 and "no token file" in done.stderr and done.stdout == ""
 
 
 @pytest.mark.parametrize("args, kept, says", [
@@ -517,16 +651,18 @@ def _windows(client="claude-code"):
                              token_id="laptop", client=client)
 
 
-def test_the_windows_script_is_ascii_and_one_block_closed_on_its_last_line():
-    text = _windows()
+@pytest.mark.parametrize("client", ["antigravity", "claude-code", "codex", "cursor", "other"])
+def test_the_windows_script_is_ascii_and_one_block_closed_on_its_last_line(client):
+    text = _windows(client)
     assert text.isascii() and text.rstrip().endswith("}")
     assert "\n& {\n$nervusOrigin = " in text
     assert all(line.startswith("#") or not line for line in text.split("\n& {\n")[0].splitlines())
     assert (TARGET / "nervus-headers.ps1").read_text().rstrip() in text
+    assert (TARGET / "nervus-relay").read_text().rstrip() in text
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="no PowerShell here")
-@pytest.mark.parametrize("client", ["claude-code", "codex", "other"])
+@pytest.mark.parametrize("client", ["antigravity", "claude-code", "codex", "cursor", "other"])
 def test_the_windows_script_and_its_helper_parse_and_any_cut_does_not(tmp_path, client):
     text = _windows(client)
     (tmp_path / "laptop.ps1").write_text(text)
@@ -705,8 +841,8 @@ def _windows_argv(line: str) -> list[str]:
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="no PowerShell here")
-@pytest.mark.parametrize("client", ["claude-code", "codex"])
-def test_the_windows_script_runs_its_steps_and_prints_commands_that_parse(tmp_path, client):
+@pytest.mark.parametrize("client", ["antigravity", "claude-code", "codex", "cursor"])
+def test_the_windows_script_runs_its_steps_and_prints_relay_commands_that_parse(tmp_path, client):
     home = tmp_path / "home"
     home.mkdir()
     (tmp_path / "laptop.ps1").write_text(_windows(client))
@@ -733,16 +869,75 @@ iex ([IO.File]::ReadAllText($Script))
     assert (folder / f"root-{HOST}.pem").read_text().strip() == ROOT
     assert ROOT in (folder / "roots.pem").read_text()
     assert (folder / "nervus-headers.ps1").read_text().strip() == (TARGET / "nervus-headers.ps1").read_text().strip()
+    assert (folder / "nervus-relay.py").read_text().strip() == (TARGET / "nervus-relay").read_text().strip()
     kept = (folder / f"token-{HOST}-laptop").read_text()
     assert TOKEN not in kept and kept.strip()
     calls = (tmp_path / "curl.log").read_text().splitlines()
     assert calls[0] == f"-sSk --pinnedpubkey {PIN} -o NUL -w %{{http_code}} {URL}/windows"
     assert "--ssl-no-revoke --cacert" in calls[1] and calls[2].startswith(f"-sSk --pinnedpubkey {PIN} -X POST")
+    fwd = str(folder).replace("\\", "/")
+    expected_args = [f"{fwd}/nervus-relay.py", f"{ORIGIN}/mcp", "--cacert", f"{fwd}/root-{HOST}.pem",
+                     "--", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                     f"{fwd}/nervus-headers.ps1", f"{HOST}-laptop"]
     if client == "claude-code":
         call = "& (Get-Command claude -CommandType Application)[0].Source --% "
         [line] = [l.strip() for l in done.stdout.splitlines() if l.strip().startswith(call)]
         argv = _windows_argv(line[len(call):])
         assert argv[:5] == ["mcp", "add-json", "--scope", "user", "nervus"]
+        given = json.loads(argv[5])
+        assert given["type"] == "stdio" and given["args"] == expected_args
+        assert "NODE_EXTRA_CA_CERTS" not in done.stdout
+    elif client == "codex":
+        [line] = [l.strip() for l in done.stdout.splitlines() if "[IO.File]::AppendAllText(" in l]
+        toml_text = re.search(r'AppendAllText\(\'[^\']*\', "(.*)"\)$', line).group(1)
+        toml_text = toml_text.replace('""', '"').replace("`r", "\r").replace("`n", "\n")
+        import tomllib
+        server = tomllib.loads(toml_text)["mcp_servers"]["nervus"]
+        assert server["args"] == expected_args and "command" in server
+        assert "CODEX_CA_CERTIFICATE" not in done.stdout
+    else:
+        [line] = [l.strip() for l in done.stdout.splitlines() if "mcpServers" in l]
+        subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", line],
+                       env={**os.environ, "HOME": str(home)}, check=True, timeout=60)
+        rel = ".gemini/config/mcp_config.json" if client == "antigravity" else ".cursor/mcp.json"
+        saved = json.loads((home / rel).read_text())["mcpServers"]["nervus"]
+        assert saved["args"] == expected_args
+        if client == "antigravity":
+            assert saved["timeoutSeconds"] == 600
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="no PowerShell here")
+@pytest.mark.parametrize("client", ["claude-code", "codex"])
+def test_the_windows_script_without_python_falls_back_to_direct_https(tmp_path, client):
+    home = tmp_path / "home"
+    home.mkdir()
+    (tmp_path / "laptop.ps1").write_text(_windows(client))
+    (tmp_path / "send").write_text(TOKEN)
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(r'''param([string]$Script, [string]$Log, [string]$Send)
+function curl.exe {
+    Add-Content -Path $Log -Value ($args -join ' ')
+    $global:LASTEXITCODE = 0
+    if ($args -contains 'POST') { [IO.File]::ReadAllText($Send); ''; '200'; return }
+    if ($args -contains '--cacert') { return }
+    if ($args -contains 'NUL') { '200'; return }
+    $global:LASTEXITCODE = 2
+}
+iex ([IO.File]::ReadAllText($Script))
+''')
+    empty_bin = tmp_path / "emptybin"
+    empty_bin.mkdir()
+    done = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-File", str(harness),
+                           str(tmp_path / "laptop.ps1"), str(tmp_path / "curl.log"), str(tmp_path / "send")],
+                          capture_output=True, text=True,
+                          env={"HOME": str(home), "PATH": str(empty_bin)}, timeout=120)
+    out = done.stdout + done.stderr
+    assert done.returncode == 0 and "nervus: kept the token laptop in" in out, out
+    folder = home / ".config" / "nervus"
+    if client == "claude-code":
+        call = "& (Get-Command claude -CommandType Application)[0].Source --% "
+        [line] = [l.strip() for l in done.stdout.splitlines() if l.strip().startswith(call)]
+        argv = _windows_argv(line[len(call):])
         given = json.loads(argv[5])
         assert given["url"] == f"{ORIGIN}/mcp" and given["type"] == "http"
         assert given["headersHelper"] == (f'powershell -NoProfile -ExecutionPolicy Bypass -File '

@@ -1,6 +1,6 @@
 """nervus-container: nervus in its container image (ADR-0034).
 
-    nervus-container setup [--desktop [--offer <address>]] [--this-computer | --address <address>
+    nervus-container setup [--desktop] [--this-computer | --address <address>
                            [--name <name>]...] [--client-port <port>] [--ui-port <port>]
                            [--restore <backup>] [--yes]
     nervus-container start

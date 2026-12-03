@@ -666,3 +666,69 @@ async def test_the_check_after_a_report_signs_as_the_operator_under_its_record(w
     assert caller.key_id() == f"operator run={report['id']}"
     result = world.records[-1]
     assert result["id"] == report["id"] and result["ssh_ports"] == caller.ports and len(caller.ports) == 2
+
+
+# --- Direct push enrollment (ADR-0037) ----------------------------------------
+
+async def test_build_direct_script_and_report_direct_enrolls_machine(world):
+    from nervus.host_enrollment import Refused
+    value, code = world.make_with_login(level="standard")
+    script, marker = world.enrollment.build_direct_script(value)
+    assert "direct=yes" in script and f"marker={marker}\n" in script
+    assert value not in script and "url=''" in script and "pin=''" in script
+    assert world.codes.get(code.id).used_at is None  # building script does not spend the code
+
+    body = f"machine-id {MACHINE}\nnervus-made nervusagent\nnervus-made nervusagent-readonly\n{world.host_key}\n"
+    answer = await world.enrollment.report_direct(value, body)
+    assert "web is enrolled, standard" in answer
+    row = world.store.get("web")
+    assert row is not None and row.address == "127.0.0.1" and row.level == "standard"
+    assert world.codes.get(code.id).used_at is not None
+    # Audit records show push and report with from="login"
+    report_intents = [r for r in world.records if r.get("action") == "report" and r["phase"] == "intent"]
+    assert report_intents and report_intents[-1]["from"] == "login"
+    # Second direct report with the same spent code is refused.
+    with pytest.raises(Refused) as second:
+        await world.enrollment.report_direct(value, body)
+    assert second.value.status == 404
+
+
+async def test_report_direct_enforces_host_key_own_machine_address_and_size(world):
+    from nervus.host_enrollment import REPORT_BYTES, Refused
+
+    # Wrong login host key caught before SSH (ADR-0026 Q2)
+    other_key = asyncssh.generate_private_key("ssh-ed25519").export_public_key("openssh").decode().strip()
+    v1, _ = world.make_with_login(key=other_key, level="standard")
+    with pytest.raises(Refused) as wrong:
+        await world.enrollment.report_direct(v1, f"machine-id {MACHINE}\n{world.host_key}\n")
+    assert wrong.value.status == 409 and NOT_ITS_OWN.split("{")[0] in wrong.value.message
+    assert world.connects == []
+
+    # Full on nervus' own machine refused
+    v2, _ = world.make_with_login(level="full")
+    with pytest.raises(Refused) as own:
+        await world.enrollment.report_direct(v2, f"machine-id {OWN}\n{world.host_key}\n")
+    assert own.value.status == 403
+
+    # Empty address must never fall back to "login"
+    v3, _ = world.make(level="standard", address="")
+    with pytest.raises(Refused) as no_addr:
+        await world.enrollment.report_direct(v3, f"machine-id {MACHINE}\n{world.host_key}\n")
+    assert no_addr.value.status == 400 and world.connects == []
+
+    # Oversized report refused with 413
+    v4, _ = world.make_with_login(level="standard")
+    with pytest.raises(Refused) as big:
+        await world.enrollment.report_direct(v4, "x" * (REPORT_BYTES + 1))
+    assert big.value.status == 413
+
+    # Lockdown refuses both build_direct_script and report_direct
+    v5, _ = world.make_with_login(level="standard")
+    world.locked = True
+    with pytest.raises(Refused) as locked_build:
+        world.enrollment.build_direct_script(v5)
+    assert locked_build.value.status == 503
+    with pytest.raises(Refused) as locked_report:
+        await world.enrollment.report_direct(v5, f"machine-id {MACHINE}\n{world.host_key}\n")
+    assert locked_report.value.status == 503
+

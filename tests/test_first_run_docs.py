@@ -85,6 +85,14 @@ def test_the_readme_no_longer_says_there_is_no_first_run_setup():
     assert "first-run setup (ADR-0015)" in _section(README, "What works, and what does not yet")
 
 
+def test_the_readme_getting_started_offers_the_container_image_early():
+    text = README.read_text()
+    assert "waits for the container image" not in text.lower()
+    started = _section(README, "Getting started")
+    assert "container image" in started and "Docker Desktop" in started
+    assert text.index("## Getting started") < text.index("## What nervus does not defend against")
+
+
 def test_install_md_no_longer_says_there_is_no_first_run_setup():
     assert "no first-run setup" not in INSTALL.read_text().lower()
 

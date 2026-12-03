@@ -2955,18 +2955,27 @@ def test_a_switch_that_fails_after_the_copy_keeps_the_database_the_new_release_n
     assert database.stat().st_ino == inode and not _older_copies(database)
 
 
-@pytest.mark.parametrize("signal", ["HUP", "INT", "TERM"])
+@pytest.mark.parametrize("sig", ["HUP", "INT", "TERM"])
 @pytest.mark.parametrize("when", ["daemon-reload", '"start nervus"'], ids=["in-the-switch", "once-started"])
-def test_a_signal_goes_back_by_itself(upgradable, clone, tmp_path, signal, when):
+def test_a_signal_goes_back_by_itself(upgradable, clone, tmp_path, sig, when):
     # A dropped connection, or Ctrl-C while it seems slow.
+    import signal as _signal
+
     m = upgradable
     was, tree = _running(m), _newer(clone, tmp_path, "0.2.0", unit="--example-new-option on")
     new, in_place = _named(tree)[0], _in_place(m)
     # Ctrl-C reaches the whole foreground group: install.sh and the program it is waiting on. bash acts on an
     # INT that comes while it waits only if that program died of it too, so the stand-in takes it as well; sent
     # to install.sh alone, it was acted on or not by timing (the export's run of 2026-11-24).
-    _during(m, "systemctl", when, f"kill -{signal} $PPID" + ("; kill -INT $$" if signal == "INT" else ""))
-    done = m.run(tree, "--upgrade", "--yes")
+    _during(m, "systemctl", when, f"kill -{sig} $PPID" + ("; kill -INT $$" if sig == "INT" else ""))
+    # Background runners (xdist, nohup, agent shells) often start with SIGHUP ignored (SIG_IGN), which bash
+    # inherits and cannot trap. Restore the default handler while spawning install.sh so HUP is delivered.
+    prev_hup = _signal.signal(_signal.SIGHUP, _signal.SIG_DFL) if sig == "HUP" else None
+    try:
+        done = m.run(tree, "--upgrade", "--yes")
+    finally:
+        if prev_hup is not None:
+            _signal.signal(_signal.SIGHUP, prev_hup)
     _went_back(m, done, was, new, in_place, "this run was stopped by a signal")
 
 

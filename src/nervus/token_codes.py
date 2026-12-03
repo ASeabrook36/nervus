@@ -17,7 +17,9 @@ What it holds to:
   other is told the code was used, which is how a person learns someone got there first; they
   then revoke the token on the Clients page (question 5, "Which computer gets the token").
 - **The code knows the client application the token is for**, chosen from a list when it is
-  issued: Claude Code, Codex, or other. The script learns it from nervus, by the code.
+  issued: Antigravity, Claude Code, Codex, Cursor, or other. The script learns it from nervus,
+  by the code, along with whether macOS should prompt in the login Keychain on reconnect
+  (ADR-0038).
 - **A token whose code expired unused may be given a new one**; one whose value was handed over
   never gets another, nor does a token revoked meanwhile.
 """
@@ -34,9 +36,15 @@ from nervus.database import TOKEN_BYTES, Database
 CODE_SECONDS = 15 * 60
 CODE_BYTES = 24  # 192 random bits, in a URL
 ID_BYTES = 8
-# ADR-0032 question 5: the client applications a token is issued for, the value each is kept
-# as, and the words the page and the script use for it.
-CLIENTS = {"claude-code": "Claude Code", "codex": "Codex", "other": "another client"}
+# ADR-0032 question 5 and ADR-0038: the client applications a token is issued for, the value each
+# is kept as, and the words the page and the script use for it.
+CLIENTS = {
+    "antigravity": "Antigravity",
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "cursor": "Cursor",
+    "other": "another client",
+}
 
 
 @dataclass(frozen=True)
@@ -48,6 +56,7 @@ class TokenCode:
     expires_at: float
     used_at: float | None
     used_from: str | None
+    prompt: bool = True
 
     def waiting(self, now: float) -> bool:
         return self.used_at is None and self.expires_at > now
@@ -61,7 +70,15 @@ class CodeRefused(Exception):
         self.reason, self.message = reason, message
 
 
-_COLUMNS = "id, token_id, client, made_at, expires_at, used_at, used_from"
+_SELECT = (
+    "SELECT c.id, c.token_id, c.client, c.made_at, c.expires_at, c.used_at, c.used_from, "
+    "COALESCE(o.prompt, 1) "
+    "FROM token_code c LEFT JOIN token_code_options o ON o.code_id = c.id"
+)
+
+
+def _code(row: tuple) -> TokenCode:
+    return TokenCode(row[0], row[1], row[2], row[3], row[4], row[5], row[6], bool(row[7]))
 
 
 def _hash(value: str) -> str:
@@ -78,21 +95,23 @@ class TokenCodes:
 
     @staticmethod
     def _get(db, column: str, value: str) -> TokenCode | None:
-        row = db.execute(f"SELECT {_COLUMNS} FROM token_code WHERE {column} = ?", (value,)).fetchone()
-        return TokenCode(*row) if row else None
+        row = db.execute(f"{_SELECT} WHERE c.{column} = ?", (value,)).fetchone()
+        return _code(row) if row else None
 
-    def _insert(self, db, token_id: str, client: str, now: float) -> tuple[str, str]:
+    def _insert(self, db, token_id: str, client: str, now: float, prompt: bool = True) -> tuple[str, str]:
         value, code_id = secrets.token_urlsafe(CODE_BYTES), secrets.token_hex(ID_BYTES)
         db.execute("INSERT INTO token_code (id, hash, token_id, client, made_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
                    (code_id, _hash(value), token_id, client, now, now + CODE_SECONDS))
+        db.execute("INSERT INTO token_code_options (code_id, prompt) VALUES (?, ?)", (code_id, int(bool(prompt))))
         return value, code_id
 
     def issue(self, id: str, client_kind: str, client: str, project: str, hosts: list[str], now: float | None = None,
-              **issued) -> tuple[str, TokenCode]:
+              prompt: bool = True, **issued) -> tuple[str, TokenCode]:
         """Issue a token that waits for its code, and that code, in one transaction: the code's
         value, which exists only in what the caller shows, and its record. `client_kind` is one of
-        CLIENTS; `client` the name the token is kept with, as the audit log says it. The rest is
-        Database.issue_token's, which raises TokenRefused."""
+        CLIENTS; `client` the name the token is kept with, as the audit log says it. `prompt` says
+        whether macOS keeps the token in the login Keychain (-T "") or silently in a 0600 file
+        (ADR-0038). The rest is Database.issue_token's, which raises TokenRefused."""
         if client_kind not in CLIENTS:
             raise ValueError(f"not a client nervus knows: {client_kind!r}")
         now = _now(now)
@@ -100,8 +119,10 @@ class TokenCodes:
 
         def waiting(db) -> None:
             # A code left from an earlier token of this id never reaches this one (Database.revoke_token).
+            db.execute("DELETE FROM token_code_options WHERE code_id IN "
+                       "(SELECT id FROM token_code WHERE token_id = ?)", (id,))
             db.execute("DELETE FROM token_code WHERE token_id = ?", (id,))
-            made.append(self._insert(db, id, client_kind, now))
+            made.append(self._insert(db, id, client_kind, now, prompt=prompt))
         self.database.issue_token(id, client, project, hosts, now=now, waiting=waiting, **issued)
         value, code_id = made[0]
         with self.database.transaction(write=False) as db:
@@ -112,8 +133,8 @@ class TokenCodes:
         issued to wait has codes, and one whose value was handed over never gets another."""
         now = _now(now)
         with self.database.transaction() as db:
-            before = [TokenCode(*row) for row in db.execute(
-                f"SELECT {_COLUMNS} FROM token_code WHERE token_id = ? ORDER BY made_at, id", (token_id,)).fetchall()]
+            before = [_code(row) for row in db.execute(
+                f"{_SELECT} WHERE c.token_id = ? ORDER BY c.made_at, c.id", (token_id,)).fetchall()]
             if not before or not _token_exists(db, token_id):
                 raise ValueError(f"{token_id} is not a token issued here to wait for its line")
             if any(code.used_at is not None for code in before):
@@ -121,7 +142,7 @@ class TokenCodes:
                                  f"once")
             if any(code.waiting(now) for code in before):
                 raise ValueError(f"{token_id}'s line still works")
-            value, code_id = self._insert(db, token_id, before[-1].client, now)
+            value, code_id = self._insert(db, token_id, before[-1].client, now, prompt=before[-1].prompt)
             return value, self._get(db, "id", code_id)
 
     def find(self, value: str, now: float | None = None) -> TokenCode | None:
@@ -172,8 +193,8 @@ class TokenCodes:
     def of_tokens(self) -> dict[str, TokenCode]:
         """Each token's latest code, by token id, for the Clients page."""
         with self.database.transaction(write=False) as db:
-            rows = db.execute(f"SELECT {_COLUMNS} FROM token_code ORDER BY made_at, id").fetchall()
-        return {code.token_id: code for code in map(lambda row: TokenCode(*row), rows)}
+            rows = db.execute(f"{_SELECT} ORDER BY c.made_at, c.id").fetchall()
+        return {code.token_id: code for code in map(_code, rows)}
 
     def cancel(self, code_id: str, now: float | None = None) -> None:
         """The code expires now, unused: what the UI does when the record of its making cannot be written."""

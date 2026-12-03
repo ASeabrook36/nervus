@@ -599,8 +599,13 @@ def test_issuing_offers_the_hosts_it_is_given():
     page = _clients(_view())
     issue = next(f for f in _forms(page) if f["fields"].get("action") == ("hidden", "issue"))
     assert {"id", "client", "client-name", "project"} <= set(issue["fields"])
-    # ADR-0032 question 5: the client from a list, so the laptop's script can rely on it.
-    assert re.findall(r'<option value="([a-z-]+)"', page) == ["claude-code", "codex", "other"]
+    # ADR-0032 question 5 & ADR-0038: the client from a list, plus macOS prompt mode.
+    client_select = re.search(r'<select name="client">(.*?)</select>', page, re.S).group(1)
+    assert re.findall(r'<option value="([a-z-]+)"', client_select) == [
+        "antigravity", "claude-code", "codex", "cursor", "other",
+    ]
+    prompt_select = re.search(r'<select name="macos-prompt">(.*?)</select>', page, re.S).group(1)
+    assert re.findall(r'<option value="([a-z-]+)"', prompt_select) == ["auto", "always", "never"]
     boxes = [dict(attrs) for tag, attrs in Parsed(page).tags if tag == "input" and dict(attrs).get("type") == "checkbox"]
     assert [b["value"] for b in boxes] == ["node-a", "node-b", "hv"]
     assert all(b["name"] == "hosts" for b in boxes)
@@ -630,6 +635,11 @@ def test_an_issued_token_s_page_shows_nervus_s_key_first_then_its_lines_never_it
     assert "not as root or an administrator" in text
     assert _forms(page) == [f for f in _forms(page) if f["action"] == "signout"]
     assert "clients" in _links(page)
+    assert "login Keychain" in text
+    silent = pages.page_token_issued(token_id="laptop", client="Cursor", pin=pin, host="nervus.example",
+                                     line="curl … | sh\n", windows_line="iex (curl.exe … | Out-String)\n",
+                                     until=T0, form_token="tok", prompt=False)
+    assert "no Keychain prompt on reconnect" in silent and "for Cursor" in silent
 
 
 def test_over_plain_http_the_clients_page_says_the_token_will_be_shown_once():

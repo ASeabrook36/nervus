@@ -530,6 +530,22 @@ def test_a_client_not_on_the_list_is_refused_and_nothing_issued(managed, db):
     assert refused.status_code == 400 and "choose the client it is for" in refused.text and db.issued_tokens() == []
 
 
+@pytest.mark.parametrize("kind, label", [("antigravity", "Antigravity"), ("cursor", "Cursor")])
+def test_antigravity_and_cursor_are_first_class_clients(managed, db, kind, label):
+    client, _, _ = managed
+    page = _act(client, action="issue", id=f"tok-{kind}", client=kind, project="p", hosts=["node-a"])
+    assert page.status_code == 200 and f"for {label}" in page.text
+    code = TokenCodes(db).find(_line_code(page.text))
+    assert code.client == kind
+
+
+def test_an_unknown_macos_prompt_choice_is_refused(managed, db):
+    client, _, _ = managed
+    refused = _act(client, action="issue", id="laptop", client="codex", project="p", hosts=["node-a"],
+                   **{"macos-prompt": "maybe"})
+    assert refused.status_code == 400 and "when macOS prompts" in refused.text and db.issued_tokens() == []
+
+
 def test_over_plain_http_a_token_is_issued_and_shown_once(db, audit, tmp_path):
     # ADR-0032 question 13 a: no line can pin a key over plain HTTP, so the value is shown once, as before.
     switches = tmp_path / "switches.yaml"

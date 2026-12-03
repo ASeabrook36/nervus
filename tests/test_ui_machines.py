@@ -277,10 +277,12 @@ def test_where_nervus_is_on_this_computer_alone_the_page_says_the_line_works_on_
     world = World(tmp_path, nervus_host=alone, published_on=alone)
     said = _said(world.act(action="add", name="nas", confirm="nas", level="standard").text)
     assert (f"nervus is on this computer alone: Docker opens its ports on {alone}, which only the machine nervus runs "
-            "on can reach. This line works on that machine and on no other. To add another machine, first move "
-            "nervus to an address of this computer's that the machine can reach, in the folder its compose file is "
-            "in, with docker compose run --rm setup --new-address <that address> and then docker compose up -d "
-            "--wait, each after sudo where docker needs it (docs/install.md, The container image).") in said
+            "on can reach. This line works on that machine and on no other. To add another machine, use Connect on the "
+            "Machines page instead: it pushes setup over SSH, so the machine never needs to reach nervus. If you need "
+            "this line for a machine Connect cannot log in to, first move nervus to an address of this computer's that "
+            "the machine can reach, in the folder its compose file is in, with docker compose run --rm setup "
+            "--new-address <that address> and then docker compose up -d --wait, each after sudo where docker needs it "
+            "(docs/install.md, The container image).") in said
     assert "nervus' address now" not in said and "put that one in the line instead" not in said
     assert "one address alone" not in said
 

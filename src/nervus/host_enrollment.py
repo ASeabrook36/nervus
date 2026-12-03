@@ -105,6 +105,7 @@ import asyncio
 import errno
 import hashlib
 import re
+import secrets
 import shlex
 import socket
 import urllib.parse
@@ -131,6 +132,12 @@ APT_HOOK_PATH = "/etc/apt/apt.conf.d/99nervus-bwrap"
 
 # ADR-0031: a machine described by hand gains a read-only account alone (question 4).
 READONLY_ACCOUNT = accounts.READONLY_ACCOUNT_KIND
+
+# ADR-0037: markers framing direct-mode setup output over SSH.
+DIRECT_KEEP = "nervus-direct-keep"
+DIRECT_BEGIN = "nervus-direct-begin"
+DIRECT_END = "nervus-direct-end"
+_DIRECT_HEX = re.compile(r"[0-9a-f]{16,64}")
 
 _TAKEN_OFF = (
     f"#      Takes off nervus' copy of bwrap ({BWRAP_COPY_PATH}), its AppArmor\n"
@@ -177,7 +184,7 @@ _WHAT = {
 _HEAD = """#!/bin/sh
 # nervus: {doing}.
 #
-# nervus, at {origin}, wrote this for the machine you added in its web page.
+# {origin_line}
 # Run it as root. Nothing runs until all of it has arrived: below this comment,
 # everything is one group, {{ to the last line's }}, and the body one function in it.
 # It does exactly this, and nothing else:
@@ -185,8 +192,7 @@ _HEAD = """#!/bin/sh
 #      tmux for nervus' background jobs, if it is missing. An account already here is
 #      used as it is, its groups said, and its SSH keys replaced by nervus' line alone;
 {what}#   3. makes {trusting} trust nervus' certificate authority, and no other key;{off_line}
-#   4. sends this machine's SSH host keys and its machine id back to nervus over
-#      the same pinned connection, so nervus knows it is talking to this machine.
+#   4. {step4}
 # nervus then logs in as each account, checks it, and only then adds the machine.
 # If nervus does not add the machine, or this stops before it is done, it puts back
 # everything it changed here as it was, and deletes the accounts it made; the packages
@@ -202,6 +208,9 @@ pin={q_pin}
 key={q_key}
 plainkey={q_plainkey}
 own={q_own}
+direct={q_direct}
+marker={q_marker}
+own_salt={q_own_salt}
 """
 
 # The body is one function, called last in the group the script is (ADR-0032 question 7). Not indented: its
@@ -212,88 +221,14 @@ umask 022
 # Once this has begun to change the machine, a stop puts back everything it changed, as nervus not adding
 # the machine does (ADR-0031 question 12).
 changing=
-fail() { echo "nervus enrollment: $*" >&2; [ -z "$changing" ] || undo; exit 1; }
+keep_for_next=
+patterns=
+mode=${1:-}
+phase_keep=${2:-}
+fail() { keep_for_next=; echo "nervus enrollment: $*" >&2; [ -z "$changing" ] || undo; exit 1; }
 say() { echo "nervus enrollment: $*"; }
 
 [ "$(id -u)" = 0 ] || fail "run this as root: end nervus' line with | sudo sh, or with | sh in a root shell"
-[ -x "$root/usr/sbin/sshd" ] || fail "this machine has no SSH server: install openssh-server, then run this again"
-command -v curl >/dev/null 2>&1 || fail "curl is not installed"
-
-# This machine's id, sent to nervus; at full, checked first against the hash
-# of nervus' own with this code ($own), before anything here changes.
-machine_id=$(cat "$root/etc/machine-id" 2>/dev/null || cat "$root/var/lib/dbus/machine-id" 2>/dev/null)
-[ -n "$machine_id" ] || fail "this machine has no machine id (/etc/machine-id)"
-if [ "$level" = full ]; then
-  command -v sha256sum >/dev/null 2>&1 || fail "there is no sha256sum to check this is not nervus' own machine"
-  mine=$(printf '%s:%s' "${url##*/}" "$machine_id" | sha256sum | cut -d' ' -f1)
-  if [ "$mine" = "$own" ]; then
-    fail "this is the machine nervus runs on, and nervus never holds root there. In nervus' page, add it as standard or read-only instead. Nothing here was changed."
-  fi
-fi
-
-# Installs package $2 if command $1 is missing, with apt-get, or says what to install.
-need() {
-  command -v "$1" >/dev/null 2>&1 && return 0
-  command -v apt-get >/dev/null 2>&1 || fail "$1 is missing and there is no apt-get here: install $2, then run this again"
-  say "installing $2"
-  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null \
-    || fail "apt-get could not install $2"
-  command -v "$1" >/dev/null 2>&1 || fail "$2 is installed but there is still no $1"
-}
-# As need, for what only the read-only account needs: where it cannot be had,
-# says why in $why instead of stopping (ADR-0031 question 5).
-want() {
-  command -v "$1" >/dev/null 2>&1 && return 0
-  command -v apt-get >/dev/null 2>&1 || { why="$1 is missing and there is no apt-get here to install $2"; return 1; }
-  say "installing $2"
-  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null \
-    || { why="apt-get could not install $2"; return 1; }
-  command -v "$1" >/dev/null 2>&1 || { why="$2 is installed but there is still no $1"; return 1; }
-}
-
-# Is this script's code still good? One left in the folder by an earlier
-# fetch carries a spent code: it stops here, before changing anything.
-first=$(curl -sSk --pinnedpubkey "$pin" -o /dev/null -w '%{http_code}' "$url") \
-  || fail "could not reach nervus at $url. Nothing here was changed."
-[ "$first" = 200 ] || fail "this script's code is used or expired (nervus answered $first): make a new line in nervus' page. Nothing here was changed."
-
-# The accounts nervus' page named (ADR-0031 question 8): only an ordinary
-# account, never root or one of this machine's own system accounts: below
-# UID_MIN; above UID_MAX up to 65535, which a machine keeps for itself, nobody
-# (65534) among them, and systemd's dynamic users; or the last two uids, never
-# an account. From 65536, a directory's ordinary accounts (procedure 068,
-# section 13).
-uid_min=1000 uid_max=60000
-if [ -r "$root/etc/login.defs" ]; then
-  while read -r k v rest; do
-    case $k in UID_MIN) uid_min=$v ;; UID_MAX) uid_max=$v ;; esac
-  done < "$root/etc/login.defs"
-fi
-case $uid_min in ''|*[!0-9]*) uid_min=1000 ;; esac
-case $uid_max in ''|*[!0-9]*) uid_max=60000 ;; esac
-for u in $rw $ro; do
-  if getent passwd "$u" >/dev/null 2>&1; then
-    uid=$(id -u "$u" 2>/dev/null) || fail "cannot read the account $u"
-    case $uid in ''|*[!0-9]*) fail "cannot read the account $u's uid" ;; esac
-    if [ "$uid" -lt "$uid_min" ] || { [ "$uid" -gt "$uid_max" ] && [ "$uid" -le 65535 ]; } \
-        || [ "$uid" -ge 4294967294 ]; then
-      fail "$u is one of this machine's system accounts (uid $uid), which nervus never uses: in nervus' page, give another name. Nothing here was changed."
-    fi
-  fi
-done
-# Each account's line is written as the account, in its ~/.ssh; a link there would take it elsewhere.
-# Every account this script touches is looked at now, before anything changes (procedure 068, section 12).
-for u in $rw $ro $off; do
-  getent passwd "$u" >/dev/null 2>&1 || continue
-  h=$(getent passwd "$u" | cut -d: -f6)
-  if [ -L "$h/.ssh" ]; then
-    fail "$h/.ssh is a symbolic link; remove it, then run this again. Nothing here was changed."
-  fi
-done
-command -v su >/dev/null 2>&1 \
-  || fail "this machine has no su, which this uses to write each account's key as the account. Nothing here was changed."
 
 sudoers=$root/etc/sudoers.d
 lib=$root/usr/local/lib/nervus
@@ -311,38 +246,13 @@ unbwrap() {
 # nervus' keys, as any line of nervus' holds them: its certificate authority's, and its own, which a
 # machine given it by hand or enrolled before ADR-0025 holds (procedure 068, section 12). Each account
 # reads this, so it is in /tmp itself, whatever root's TMPDIR.
-patterns=$(mktemp /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary file. Nothing here was changed."
-trap 'rm -f "$patterns"' EXIT
-{
-  printf '%s\n' "$key" | cut -d' ' -f1-2
-  if [ -n "$plainkey" ]; then printf '%s\n' "$plainkey"; fi
-} > "$patterns" && chmod 644 "$patterns" || fail "cannot make a temporary file. Nothing here was changed."
-
-# What this will change, kept first, in a folder root's alone: each account's authorized_keys, read by the
-# account itself as trust reads it, and its sudoers file; nervus' read-only shell; and its copy of bwrap
-# with the profile and the hook. If nervus does not add the machine, or this stops before it is done, undo
-# puts each back as it was and deletes the accounts this made (ADR-0031 question 12).
-keep=$(mktemp -d /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary folder. Nothing here was changed."
-trap 'rm -f "$patterns"; rm -rf "$keep"' EXIT
-for u in $rw $ro; do
-  getent passwd "$u" >/dev/null 2>&1 || continue
-  h=$(getent passwd "$u" | cut -d: -f6)
-  if su -s /bin/sh -c "[ -f '$h/.ssh/authorized_keys' ]" "$u"; then
-    su -s /bin/sh -c "cat '$h/.ssh/authorized_keys'" "$u" > "$keep/keys-$u" \
-      || fail "cannot read $u's authorized_keys as $u. Nothing here was changed."
-  elif ! su -s /bin/sh -c "[ -d '$h/.ssh' ]" "$u"; then
-    : > "$keep/nossh-$u"
-  fi
-  if [ -e "$sudoers/nervus-$u" ]; then
-    cp -p "$sudoers/nervus-$u" "$keep/sudoers-$u" \
-      || fail "cannot keep a copy of $sudoers/nervus-$u. Nothing here was changed."
-  fi
-done
-for f in "$lib/readonly-shell" "$copy" "$apparmor" "$hook"; do
-  if [ -e "$f" ]; then cp -p "$f" "$keep/${f##*/}" || fail "cannot keep a copy of $f. Nothing here was changed."; fi
-done
-lib_was=
-[ -d "$lib" ] && lib_was=yes
+make_patterns() {
+  patterns=$(mktemp /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary file. Nothing here was changed."
+  {
+    printf '%s\n' "$key" | cut -d' ' -f1-2
+    if [ -n "$plainkey" ]; then printf '%s\n' "$plainkey"; fi
+  } > "$patterns" && chmod 644 "$patterns" || fail "cannot make a temporary file. Nothing here was changed."
+}
 
 # Account $1's authorized_keys put back as it was before this ran, by $1 itself: 0 when it is, 2 when it
 # cannot be. Never stops the script, as undo uses it.
@@ -376,8 +286,8 @@ undo() {
       rm -f "$sudoers/.nervus-$u"
       case " $made " in *" $u "*) rm -f "$sudoers/nervus-$u"; continue ;; esac  # it goes with the account
       if [ -e "$keep/sudoers-$u" ]; then
-        if cp -p "$keep/sudoers-$u" "$sudoers/nervus-$u"; then back="$back, $u's sudoers line"
-        else left="$left, $u's sudoers line"; fi
+        if cp -p "$keep/sudoers-$u" "$sudoers/.nervus-$u" && mv -f "$sudoers/.nervus-$u" "$sudoers/nervus-$u"; then back="$back, $u's sudoers line"
+        else rm -f "$sudoers/.nervus-$u"; left="$left, $u's sudoers line"; fi
       elif [ -e "$sudoers/nervus-$u" ]; then
         if rm -f "$sudoers/nervus-$u"; then back="$back, no sudoers line for $u"
         else left="$left, $u's sudoers line"; fi
@@ -415,6 +325,176 @@ undo() {
   echo "nervus enrollment: so this put back what was here before it ran${back:+:${back#,}}${gone:+; the accounts it made are deleted:$gone}" >&2
   [ -z "$left" ] || echo "nervus enrollment: it could NOT put back${left#,}: see to them by hand" >&2
 }
+
+# nervus' lines taken off account $1's authorized_keys, by $1 itself, every other line kept: 0 when
+# they are, 1 when it holds none, 2 when they cannot be. Never stops the script, so undo can use it.
+drop_lines() {
+  getent passwd "$1" >/dev/null 2>&1 || return 1
+  h=$(getent passwd "$1" | cut -d: -f6)
+  [ -L "$h/.ssh" ] && return 2
+  # Read by the account itself, as trust reads it.
+  held=$(su -s /bin/sh -c "if grep -q -F -f '$patterns' '$h/.ssh/authorized_keys' 2>/dev/null; then echo yes; else echo no; fi" "$1") \
+    || return 2
+  [ "$held" = yes ] || return 1
+  su -s /bin/sh -c "umask 077; { grep -v -F -f '$patterns' '$h/.ssh/authorized_keys' || true; } > '$h/.ssh/.authorized_keys.nervus' && mv -f '$h/.ssh/.authorized_keys.nervus' '$h/.ssh/authorized_keys'" "$1" \
+    || return 2
+}
+
+clean_off() {
+  left=
+  for u in $off; do
+    if [ -e "$sudoers/nervus-$u" ]; then
+      if rm -f "$sudoers/nervus-$u"; then say "removed $u's sudoers line, which nervus wrote here before"; else left="$left $u"; fi
+    fi
+    drop_lines "$u"
+    case $? in
+      0) say "took nervus' line off $u, which nervus used here before" ;;
+      2) left="$left $u" ;;
+    esac
+  done
+  [ -z "$left" ] || fail "nervus added this machine, but could not take its line or sudoers file off$left: take them off by hand"
+}
+
+if [ -n "$direct" ]; then
+  case "$mode" in
+    setup) ;;
+    commit)
+      keep=$phase_keep
+      [ -n "$keep" ] && [ -d "$keep" ] || fail "missing enrollment backup folder"
+      trap '[ -z "$patterns" ] || rm -f "$patterns"; rm -rf "$keep"' EXIT
+      if [ -n "$off" ]; then
+        make_patterns
+        clean_off
+      fi
+      return 0
+      ;;
+    undo)
+      keep=$phase_keep
+      [ -n "$keep" ] && [ -d "$keep" ] || fail "missing enrollment backup folder"
+      trap 'rm -rf "$keep"' EXIT
+      made=
+      [ -f "$keep/made" ] && made=$(cat "$keep/made")
+      lib_was=
+      [ -e "$keep/lib-was" ] && lib_was=yes
+      undo
+      return 0
+      ;;
+    *)
+      fail "direct mode expects setup, commit or undo"
+      ;;
+  esac
+fi
+
+[ -x "$root/usr/sbin/sshd" ] || fail "this machine has no SSH server: install openssh-server, then run this again"
+[ -n "$direct" ] || command -v curl >/dev/null 2>&1 || fail "curl is not installed"
+
+# This machine's id, sent to nervus; at full, checked first against the hash
+# of nervus' own with this code ($own), before anything here changes.
+machine_id=$(cat "$root/etc/machine-id" 2>/dev/null || cat "$root/var/lib/dbus/machine-id" 2>/dev/null)
+[ -n "$machine_id" ] || fail "this machine has no machine id (/etc/machine-id)"
+if [ "$level" = full ]; then
+  command -v sha256sum >/dev/null 2>&1 || fail "there is no sha256sum to check this is not nervus' own machine"
+  salt=${own_salt:-${url##*/}}
+  mine=$(printf '%s:%s' "$salt" "$machine_id" | sha256sum | cut -d' ' -f1)
+  if [ "$mine" = "$own" ]; then
+    fail "this is the machine nervus runs on, and nervus never holds root there. In nervus' page, add it as standard or read-only instead. Nothing here was changed."
+  fi
+fi
+
+# Installs package $2 if command $1 is missing, with apt-get, or says what to install.
+need() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  command -v apt-get >/dev/null 2>&1 || fail "$1 is missing and there is no apt-get here: install $2, then run this again"
+  say "installing $2"
+  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null \
+    || fail "apt-get could not install $2"
+  command -v "$1" >/dev/null 2>&1 || fail "$2 is installed but there is still no $1"
+}
+# As need, for what only the read-only account needs: where it cannot be had,
+# says why in $why instead of stopping (ADR-0031 question 5).
+want() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  command -v apt-get >/dev/null 2>&1 || { why="$1 is missing and there is no apt-get here to install $2"; return 1; }
+  say "installing $2"
+  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null \
+    || { why="apt-get could not install $2"; return 1; }
+  command -v "$1" >/dev/null 2>&1 || { why="$2 is installed but there is still no $1"; return 1; }
+}
+
+# Is this script's code still good? One left in the folder by an earlier
+# fetch carries a spent code: it stops here, before changing anything.
+if [ -z "$direct" ]; then
+  first=$(curl -sSk --pinnedpubkey "$pin" -o /dev/null -w '%{http_code}' "$url") \
+    || fail "could not reach nervus at $url. Nothing here was changed."
+  [ "$first" = 200 ] || fail "this script's code is used or expired (nervus answered $first): make a new line in nervus' page. Nothing here was changed."
+fi
+
+# The accounts nervus' page named (ADR-0031 question 8): only an ordinary
+# account, never root or one of this machine's own system accounts: below
+# UID_MIN; above UID_MAX up to 65535, which a machine keeps for itself, nobody
+# (65534) among them, and systemd's dynamic users; or the last two uids, never
+# an account. From 65536, a directory's ordinary accounts (procedure 068,
+# section 13).
+uid_min=1000 uid_max=60000
+if [ -r "$root/etc/login.defs" ]; then
+  while read -r k v rest; do
+    case $k in UID_MIN) uid_min=$v ;; UID_MAX) uid_max=$v ;; esac
+  done < "$root/etc/login.defs"
+fi
+case $uid_min in ''|*[!0-9]*) uid_min=1000 ;; esac
+case $uid_max in ''|*[!0-9]*) uid_max=60000 ;; esac
+for u in $rw $ro; do
+  if getent passwd "$u" >/dev/null 2>&1; then
+    uid=$(id -u "$u" 2>/dev/null) || fail "cannot read the account $u"
+    case $uid in ''|*[!0-9]*) fail "cannot read the account $u's uid" ;; esac
+    if [ "$uid" -lt "$uid_min" ] || { [ "$uid" -gt "$uid_max" ] && [ "$uid" -le 65535 ]; } \
+        || [ "$uid" -ge 4294967294 ]; then
+      fail "$u is one of this machine's system accounts (uid $uid), which nervus never uses: in nervus' page, give another name. Nothing here was changed."
+    fi
+  fi
+done
+# Each account's line is written as the account, in its ~/.ssh; a link there would take it elsewhere.
+# Every account this script touches is looked at now, before anything changes (procedure 068, section 12).
+for u in $rw $ro $off; do
+  getent passwd "$u" >/dev/null 2>&1 || continue
+  h=$(getent passwd "$u" | cut -d: -f6)
+  if [ -L "$h/.ssh" ]; then
+    fail "$h/.ssh is a symbolic link; remove it, then run this again. Nothing here was changed."
+  fi
+done
+command -v su >/dev/null 2>&1 \
+  || fail "this machine has no su, which this uses to write each account's key as the account. Nothing here was changed."
+
+make_patterns
+trap '[ -z "$patterns" ] || rm -f "$patterns"' EXIT
+
+# What this will change, kept first, in a folder root's alone: each account's authorized_keys, read by the
+# account itself as trust reads it, and its sudoers file; nervus' read-only shell; and its copy of bwrap
+# with the profile and the hook. If nervus does not add the machine, or this stops before it is done, undo
+# puts each back as it was and deletes the accounts this made (ADR-0031 question 12).
+keep=$(mktemp -d /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary folder. Nothing here was changed."
+trap '[ -z "$patterns" ] || rm -f "$patterns"; [ -n "$keep_for_next" ] || rm -rf "$keep"' EXIT
+for u in $rw $ro; do
+  getent passwd "$u" >/dev/null 2>&1 || continue
+  h=$(getent passwd "$u" | cut -d: -f6)
+  if su -s /bin/sh -c "[ -f '$h/.ssh/authorized_keys' ]" "$u"; then
+    su -s /bin/sh -c "cat '$h/.ssh/authorized_keys'" "$u" > "$keep/keys-$u" \
+      || fail "cannot read $u's authorized_keys as $u. Nothing here was changed."
+  elif ! su -s /bin/sh -c "[ -d '$h/.ssh' ]" "$u"; then
+    : > "$keep/nossh-$u"
+  fi
+  if [ -e "$sudoers/nervus-$u" ]; then
+    cp -p "$sudoers/nervus-$u" "$keep/sudoers-$u" \
+      || fail "cannot keep a copy of $sudoers/nervus-$u. Nothing here was changed."
+  fi
+done
+for f in "$lib/readonly-shell" "$copy" "$apparmor" "$hook"; do
+  if [ -e "$f" ]; then cp -p "$f" "$keep/${f##*/}" || fail "cannot keep a copy of $f. Nothing here was changed."; fi
+done
+lib_was=
+[ -d "$lib" ] && lib_was=yes
 
 # 1. The accounts, and tmux for nervus' background jobs. Those this script makes are named in its report,
 # so that removing the machine deletes only the accounts nervus made (ADR-0031 question 9).
@@ -579,19 +659,6 @@ trust() {  # $1 the account, $2 its line, which replaces every line it had
   rm -f "$line_file"
   [ "$own_keys" = yes ] && say "$1's own SSH keys are replaced by nervus' line: whoever logged in to $1 with a key can no longer"
 }
-# nervus' lines taken off account $1's authorized_keys, by $1 itself, every other line kept: 0 when
-# they are, 1 when it holds none, 2 when they cannot be. Never stops the script, so undo can use it.
-drop_lines() {
-  getent passwd "$1" >/dev/null 2>&1 || return 1
-  h=$(getent passwd "$1" | cut -d: -f6)
-  [ -L "$h/.ssh" ] && return 2
-  # Read by the account itself, as trust reads it.
-  held=$(su -s /bin/sh -c "if grep -q -F -f '$patterns' '$h/.ssh/authorized_keys' 2>/dev/null; then echo yes; else echo no; fi" "$1") \
-    || return 2
-  [ "$held" = yes ] || return 1
-  su -s /bin/sh -c "umask 077; { grep -v -F -f '$patterns' '$h/.ssh/authorized_keys' || true; } > '$h/.ssh/.authorized_keys.nervus' && mv -f '$h/.ssh/.authorized_keys.nervus' '$h/.ssh/authorized_keys'" "$1" \
-    || return 2
-}
 untrust() {  # $1 an account nervus used here before: nervus' line taken off it, its other lines kept
   drop_lines "$1"
   case $? in
@@ -625,13 +692,25 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 ls "$root"/etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1 || fail "the SSH server has no host keys in /etc/ssh"
 report=$(mktemp) && answer=$(mktemp) || fail "cannot make a temporary file"
-trap 'rm -f "$patterns" "$report" "$answer"; rm -rf "$keep"' EXIT
+trap '[ -z "$patterns" ] || rm -f "$patterns"; rm -f "$report" "$answer"; [ -n "$keep_for_next" ] || rm -rf "$keep"' EXIT
 {
   echo "machine-id $machine_id"
   [ $readonly = no ] && echo "nervus-readonly-none $why"
   for u in $made; do echo "nervus-made $u"; done
   cat "$root"/etc/ssh/ssh_host_*_key.pub
 } > "$report"
+if [ -n "$direct" ]; then
+  printf '%s\n' "$made" > "$keep/made" || fail "cannot record created accounts for rollback"
+  [ -n "$lib_was" ] && { : > "$keep/lib-was" || fail "cannot record pre-existing folder state for rollback"; }
+  changing=
+  trap - HUP INT TERM
+  keep_for_next=yes
+  printf 'nervus-direct-keep %s %s\n' "$marker" "$keep"
+  printf 'nervus-direct-begin %s\n' "$marker"
+  cat "$report"
+  printf 'nervus-direct-end %s\n' "$marker"
+  return 0
+fi
 say "asking nervus to check and add this machine"
 if ! status=$(curl -sSk --pinnedpubkey "$pin" -H 'Content-Type: text/plain' --data-binary "@$report" \
   -o "$answer" -w '%{http_code}' "$url"); then
@@ -645,23 +724,12 @@ cat "$answer"
 # nervus refuses, or cannot hear, leaves them as they were.
 changing=
 trap - HUP INT TERM
-left=
-for u in $off; do
-  if [ -e "$sudoers/nervus-$u" ]; then
-    if rm -f "$sudoers/nervus-$u"; then say "removed $u's sudoers line, which nervus wrote here before"; else left="$left $u"; fi
-  fi
-  drop_lines "$u"
-  case $? in
-    0) say "took nervus' line off $u, which nervus used here before" ;;
-    2) left="$left $u" ;;
-  esac
-done
-[ -z "$left" ] || fail "nervus added this machine, but could not take its line or sudoers file off$left: take them off by hand"
+clean_off
 }
 
 # Only now, with every line of it here, does anything run; with nothing on its standard input, which a pipe
 # would otherwise be.
-nervus_enroll </dev/null
+{call}
 }
 """
 
@@ -676,15 +744,21 @@ def own_hash(code: str, machine_id: str) -> str:
     return hashlib.sha256(f"{code}:{machine_id}".encode()).hexdigest()
 
 
-def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key: str,
+def enroll_script(*, name: str, level: str, origin: str = "", url: str = "", pin: str = "", key: str,
                   own_hash: str | None = None, readonly_shell: str | None = None,
                   readwrite: str | None = None, readonly: str | None = None, off: Iterable[str] = (),
-                  kind: str = "machine", nervus_key: str | None = None) -> str:
+                  kind: str = "machine", nervus_key: str | None = None,
+                  direct: bool = False, direct_marker: str | None = None, own_salt: str | None = None) -> str:
     """The enrollment script for one code: machine `name` at `level`, its
     report sent to `url`, whose last part is the code, pinned to `pin`
     (`sha256//<base64>`), making the accounts trust nervus' certificate
     authority, whose public `key` this is. `origin` names nervus in the opening
     comment. A full script, and only a full one, takes `own_hash`, from own_hash().
+
+    With `direct=True` (ADR-0037), Connect pushes this script over SSH instead of
+    having the target fetch it with curl: `url` and `pin` are empty, `direct_marker`
+    frames setup's stdout protocol lines, and at `full` `own_salt` is hashed with
+    the machine id in place of the URL's code.
 
     The accounts (ADR-0031 question 8): `readwrite`, at standard or full, and
     `readonly`, always, nervus' names by default. `off` names the accounts
@@ -715,6 +789,18 @@ def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key
         raise ValueError("the read-write and the read-only accounts are two, and neither is one to take off")
     if (level == "full") != bool(own_hash) or (own_hash and not re.fullmatch(r"[0-9a-f]{64}", own_hash)):
         raise ValueError("a full script, and only a full one, takes nervus' machine id hashed with the code")
+    if direct:
+        if not direct_marker or not _DIRECT_HEX.fullmatch(direct_marker):
+            raise ValueError("direct mode requires a hex direct_marker")
+        if url or pin:
+            raise ValueError("direct mode takes no url or pin")
+        if (level == "full") != bool(own_salt) or (own_salt and not _DIRECT_HEX.fullmatch(own_salt)):
+            raise ValueError("direct mode at full, and only at full, takes a hex own_salt")
+    else:
+        if direct_marker is not None or own_salt is not None:
+            raise ValueError("direct_marker and own_salt are for direct mode alone")
+        if not origin or not url or not pin:
+            raise ValueError("origin, url and pin are required outside direct mode")
     if any(c in text for text in (name, origin, url, pin, key) for c in "\r\n\0"):
         raise ValueError("a value for the script holds a line break")
     # The script finds nervus' lines by these words, so neither may be empty or other than a key's.
@@ -725,17 +811,27 @@ def enroll_script(*, name: str, level: str, origin: str, url: str, pin: str, key
     if not shell.endswith("\n") or _END in shell.splitlines():
         raise ValueError("the read-only shell cannot be carried in the script as it is")
     both = [a for a in (readwrite, readonly) if a]
+    origin_line = ("nervus pushed this over SSH for the machine you added in its web page." if direct
+                   else f"nervus, at {origin}, wrote this for the machine you added in its web page.")
+    step4 = ("prints this machine's SSH host keys and its machine id back to nervus over\n"
+             "#      the open SSH connection, so nervus knows it is talking to this machine." if direct
+             else "sends this machine's SSH host keys and its machine id back to nervus over\n"
+                  "#      the same pinned connection, so nervus knows it is talking to this machine.")
     head = _HEAD.format(
         doing=(f"give {name} the read-only account {readonly}" if kind == READONLY_ACCOUNT
                else f"enroll this machine as {name}, {level}"),
-        origin=origin, plural="s" if len(both) > 1 else "", accounts=" and ".join(both),
+        origin_line=origin_line, plural="s" if len(both) > 1 else "", accounts=" and ".join(both),
         what=_WHAT[level].format(rw=readwrite, ro=readonly), trusting=" and ".join(both),
         off_line=(f"\n#      once nervus has added this machine, takes nervus' line and sudoers file off\n"
                   f"#      {', '.join(off)}, which nervus used here before;" if off else ""),
+        step4=step4,
         q_name=shlex.quote(name), q_level=shlex.quote(level), q_kind=shlex.quote(kind),
         q_rw=shlex.quote(readwrite or ""), q_ro=shlex.quote(readonly), q_off=shlex.quote(" ".join(off)),
-        q_url=shlex.quote(url), q_pin=shlex.quote(pin), q_key=shlex.quote(key), q_plainkey=shlex.quote(plainkey), q_own=shlex.quote(own_hash or ""))
-    return head + _BODY.replace("{readonly_shell}", shell)
+        q_url=shlex.quote(url), q_pin=shlex.quote(pin), q_key=shlex.quote(key), q_plainkey=shlex.quote(plainkey),
+        q_own=shlex.quote(own_hash or ""), q_direct=shlex.quote("yes" if direct else ""),
+        q_marker=shlex.quote(direct_marker or ""), q_own_salt=shlex.quote(own_salt or ""))
+    call = 'nervus_enroll "$@" </dev/null' if direct else "nervus_enroll </dev/null"
+    return head + _BODY.replace("{readonly_shell}", shell).replace("{call}", call)
 
 
 def _line_off(account: str, keys: Iterable[str]) -> str:
@@ -1009,6 +1105,39 @@ class HostEnrollment:
                              key=self.key(), own_hash=own, readwrite=made.readwrite, readonly=made.readonly,
                              off=made.off, kind=made.kind, nervus_key=self.nervus_key())
 
+    def _write_direct(self, code) -> tuple[str, str]:
+        """The direct-mode script and its stdout marker for Connect (ADR-0037)."""
+        made = self.codes.accounts_of(code.id)
+        if made is None:
+            raise Refused(409, OLDER_CODE)
+        marker = secrets.token_hex(16)
+        salt = None
+        own = None
+        if code.level == "full":
+            if self.own_machine_id is None:
+                raise Refused(403, FULL_UNKNOWN)
+            salt = secrets.token_hex(16)
+            own = own_hash(salt, self.own_machine_id)
+        script_text = enroll_script(
+            name=code.name, level=code.level, key=self.key(), own_hash=own,
+            readwrite=made.readwrite, readonly=made.readonly, off=made.off,
+            kind=made.kind, nervus_key=self.nervus_key(),
+            direct=True, direct_marker=marker, own_salt=salt,
+        )
+        return script_text, marker
+
+    def build_direct_script(self, value: str) -> tuple[str, str]:
+        """Build a direct-mode script for Connect to push over SSH (ADR-0037),
+        audited under the code's id without spending the code."""
+        code, run_id = self._open(value, "push", "login")
+        try:
+            text, marker = self._write_direct(code)
+        except Refused as exc:
+            self.audit.record_result(run_id, TOOL, {"failure_message": exc.message})
+            raise
+        self.audit.record_result(run_id, TOOL, {"pushed": True})
+        return text, marker
+
     def script(self, value: str, url: str, origin: str, client: str) -> str:
         code, run_id = self._open(value, "fetch", client)
         try:
@@ -1042,6 +1171,16 @@ class HostEnrollment:
             return None, f"nervus could not write the script ({type(exc).__name__})"
 
     async def report(self, value: str, body: str, client: str) -> str:
+        return await self._report_body(value, body, client=client, allow_client_address=True)
+
+    async def report_direct(self, value: str, body: str) -> str:
+        """Accept a machine's report gathered directly over SSH by Connect (ADR-0037),
+        using the exact same checks, SSH verification, DB commit, and audit log."""
+        if len(body.encode("utf-8", "replace")) > REPORT_BYTES:
+            raise Refused(413, "the report is too large")
+        return await self._report_body(value, body, client="login", allow_client_address=False)
+
+    async def _report_body(self, value: str, body: str, *, client: str, allow_client_address: bool) -> str:
         code, run_id = self._open(value, "report", client)
         if self.codes.spend(value) is None:
             self.audit.record_result(run_id, TOOL, {"failure_code": "spent"})
@@ -1071,9 +1210,9 @@ class HostEnrollment:
                 return said
             # Where the machine is: the address its code was made with, or else the one its report came from,
             # which in Docker Desktop is Docker's own for every caller (seen at procedure 077's third trial).
+            fallback = client if (allow_client_address and self.callers_seen) else ""
             enrolled, replaced, groups = await self._enroll(
-                code, code.address or (client if self.callers_seen else ""), machine_id, lines, made, why_none,
-                made_here)
+                code, code.address or fallback, machine_id, lines, made, why_none, made_here)
         except Refused as exc:
             self.codes.finish(code.id, f"refused: {exc.message}")
             self.audit.record_result(run_id, TOOL, {"failure_message": exc.message, "machine_id": machine_id,

@@ -389,9 +389,8 @@ def test_the_login_makes_a_code_with_the_account_and_key_records_it_starts_the_r
         "alice", fingerprint(KEY), ADDRESS, [])
     started, = world.login.started
     assert (started["login"], started["password"], started["host_key"], started["pin"]) == ("alice", PASSWORD, KEY, PIN)
-    value = started["url"].rsplit("/", 1)[1]
-    assert started["url"] == f"https://nervus.example:8000/enroll/{value}" and world.codes.find(value).id == code.id
-    assert started["shown"] == "https://nervus.example:8000/enroll/<code>" and started["code"].id == code.id
+    value = started["code_value"]
+    assert world.codes.find(value).id == code.id and started["code"].id == code.id
     assert value not in world.audit.path.read_text() and value not in done.text
 
 
@@ -511,7 +510,11 @@ def test_an_empty_password_is_asked_for_again_and_nothing_is_made(world):
     assert world.nothing_made()
 
 
-@pytest.mark.parametrize("key", ["", "not a key", f"{KEY}\n{OTHER}", f"\n{KEY}\n{OTHER}\n"])
+@pytest.mark.parametrize(
+    "key",
+    ["", "not a key", f"{KEY}\n{OTHER}", f"\n{KEY}\n{OTHER}\n"],
+    ids=["empty", "not-a-key", "two-keys", "two-keys-padded"],
+)
 def test_a_host_key_that_is_not_one_key_is_refused_and_nothing_is_made(world, key):
     page = world.log_in(host_key=key)
     assert page.status_code == 400 and "Not connected" in page.text and "Add a machine" in page.text

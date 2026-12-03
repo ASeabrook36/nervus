@@ -7,6 +7,52 @@ exported; until then it says "Not yet exported.", and what is still being built.
 heads: what you will see, what each client must do, and what the upgrade does on nervus'
 machine. An ADR named beside a change is the decision record behind it, in `decisions/`.
 
+## 0.7.0
+
+Exported 2026-12-03.
+
+**What you will see:**
+
+- **Connect pushes enrollment directly over SSH — no `curl` or reverse HTTP callback** (ADR-0037).
+  Adding a Linux machine through **Connect** now uploads the enrollment script and reads its report
+  directly over the open SSH connection in two phases (`setup`, then `commit` on accept or `undo` on
+  refusal or timeout). Target machines no longer need `curl` installed and no longer need a network
+  path back to nervus' port. The manual **Advanced** one-liner remains available for key-only
+  machines when nervus listens on a network address.
+- **Docker Desktop listens on this computer alone (`127.0.0.1`) by default** (ADR-0037). Because
+  Connect no longer needs a reverse callback, `setup --desktop` on a Mac or Windows now defaults to
+  `127.0.0.1` with no address prompt, no OS-specific IP-sniffing commands (`--offer` retired), and
+  no Windows Firewall prompt. Moving Wi-Fi networks or getting a new DHCP lease no longer stops
+  nervus from starting. `--desktop --address <address>` and `setup --new-address <address>` stay
+  available whenever you deliberately want nervus reachable on the local network.
+- **First-class `nervus-relay` client bridge for five AI clients** (ADR-0038). The Clients page now
+  lists **Antigravity**, **Claude Code**, **Codex**, **Cursor**, and **Another client**. The
+  one-line laptop setup installs `nervus-relay` beside `nervus-headers` (`nervus-relay.py` beside
+  `nervus-headers.ps1` on Windows). Whenever a working Python 3.9 or newer is on `PATH` (including
+  macOS' built-in `/usr/bin/python3`), every client uses `nervus-relay` over stdio—pinning only this
+  nervus server's root certificate, eliminating `NODE_EXTRA_CA_CERTS`, `CODEX_CA_CERTIFICATE`, and
+  `launchctl setenv` hacks, and automatically renewing the MCP session after a nervus restart. When
+  Python 3.9+ is absent, Claude Code, Codex, and other clients fall back automatically to direct
+  HTTPS.
+- **Scoped macOS Keychain prompts** (ADR-0038). On a Mac, issuing a token on the Clients page now
+  defaults to **Automatic**: tokens that grant read-write access to a `full` (root) machine or a
+  hand-configured `hosts.yaml` machine stay in the login Keychain (`-T ""`, prompting before each
+  reconnect), while `read-only` and `standard` tokens store silently in `~/.config/nervus/token-<name>`
+  (`0600`), matching Linux. An explicit override on the Clients page (**Always** / **Never**) lets
+  you force either mode for any token. Existing Keychain tokens keep working untouched.
+- **Agent tool diagnostics:** `job` now detects and marks dead or externally killed background jobs
+  as `exited` instead of reporting `running` indefinitely, and calls naming an unknown host list the
+  token's allowed hosts in the error message.
+
+**What each client must do:** nothing. Existing direct-HTTPS clients and macOS Keychain tokens keep
+working unchanged. To move an existing client onto `nervus-relay` (or silent macOS storage for a
+non-root token), issue a new token on the Clients page and run its line.
+
+**What the upgrade does:** for a nervus installed by `install.sh`, run `sudo ./install.sh --upgrade`
+from this release's folder. For Docker, replace `compose.yaml` with this release's copy and run
+`docker compose pull && docker compose up -d --wait`. Adds one companion table (`token_code_options`)
+without changing the database schema version (`1`), so rolling back to `0.6.0` still starts cleanly.
+
 ## 0.6.0
 
 Exported 2026-11-30.

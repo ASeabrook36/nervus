@@ -270,9 +270,16 @@ def docs_only(out: Path, previous: Path) -> str:
 
 
 def run_tests(out: Path) -> str:
+    import importlib.util
+
     env = {**os.environ, "PYTHONPATH": str(out / "src")}
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "--no-header", "-p", "no:cacheprovider", "tests"],
-                          cwd=out, env=env, capture_output=True, text=True, check=False)
+    cmd = [sys.executable, "-m", "pytest", "-q", "--no-header", "-p", "no:cacheprovider"]
+    pyproject = out / "pyproject.toml"
+    supports_xdist = pyproject.is_file() and "pytest-xdist" in pyproject.read_text(encoding="utf-8", errors="replace")
+    if supports_xdist and importlib.util.find_spec("xdist") is not None and len(list((out / "tests").glob("test_*.py"))) > 5:
+        cmd.extend(["-n", "auto"])
+    cmd.append("tests")
+    done = subprocess.run(cmd, cwd=out, env=env, capture_output=True, text=True, check=False)
     last = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr.strip()
     if done.returncode:
         raise Stop(f"tests/ failed on the preview: {last}\n" + done.stdout[-4000:])
