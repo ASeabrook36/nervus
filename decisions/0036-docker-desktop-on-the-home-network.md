@@ -12,6 +12,10 @@ follows are under "Decided again, after the third trial"; the order of work's st
 3 and 7 to 10 on a Mac, a Mac refusing Docker its network among them, and 6 on Linux; 4 at the third
 trial (section 23). 5, a Windows computer, waits for its visit, and with it this record's acceptance,
 at the operator's word.
+**Amended 2026-12-03 by ADR-0037** (Accepted, procedure 078): because Connect now pushes over SSH with no
+reverse callback, Docker Desktop returns to opening nervus' ports on `127.0.0.1` ("this computer alone")
+by default, and `--offer` and the Mac/Windows LAN IP-detection snippets in the release lines are retired;
+`--desktop --address <address>`, `setup --new-address <address>`, and the macOS Local Network hint stay.
 **Date:** 2026-11-30
 **Raised by:** the release candidate's second trial of 0.6.0 (procedure 077 section 19). In Docker
 Desktop on a Mac, setup and nervus worked: the line stepped around a taken port, nervus came up, and

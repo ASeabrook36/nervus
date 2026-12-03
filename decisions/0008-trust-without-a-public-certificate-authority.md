@@ -10,6 +10,9 @@ What a connector pins, and a user compares, is nervus' public key, not its certi
 where this ADR still says "pinned certificate", read the key.
 **Amended 2026-10-17** by ADR-0021, decided by the operator: the Context's account of Claude
 Code, decision 8's v1 paths, and the first alternative. Each is marked where it stands.
+**Amended 2026-12-03** by ADR-0038 (Accepted, procedure 078): `nervus-relay` (pure Python 3.9+ stdlib
+stdio-to-HTTPS bridge, pinning nervus' root alone) solves private-CA trust immediately for every
+stdio-capable MCP client without touching system trust stores, ahead of the OAuth sign-in connector.
 **Date:** 2026-09-18
 **Extends:** ADR-0006 decision 6 (transport), which required HTTPS off loopback and left
 certificates to deployment; ADR-0007 decision 2 (deployment tiers), whose recommended

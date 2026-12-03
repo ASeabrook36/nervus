@@ -12,6 +12,9 @@ by procedure 040's trial, and **decided by the operator the same day, as recomme
 step of the order of work done; deployed 2026-10-24 (procedure 041).
 **Question 10 added 2026-11-15**, from a finding of procedure 040's trial left open since, and **decided by the
 operator the same day, as recommended** ("Install curl itself (Recommended)").
+**Amended 2026-12-03 by ADR-0037** (Accepted, procedure 078): Connect pushes the enrollment script and
+receives its report directly over the open SSH connection in two phases (`setup`, then `commit` or `undo`),
+requiring neither `curl` on the target nor a reverse HTTP callback (superseding question 10).
 **Date:** 2026-10-22
 **Asked for by:** the operator, 2026-10-22: from nervus' web page, give a machine's "IP address or
 the host name … and nervus would just reach out to that machine and attempt to make a connection

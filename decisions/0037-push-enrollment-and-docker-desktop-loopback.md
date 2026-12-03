@@ -1,7 +1,9 @@
 # ADR-0037: push enrollment over SSH in Connect, and Docker Desktop on this computer alone
 
-**Status:** Proposed 2026-12-02. **Decided by the operator on 2026-12-02** (question 1: a; question 2: a).
-**Every question is answered.** The record stays Proposed until its verification is observed.
+**Status:** **Accepted 2026-12-03, at the operator's word** ("i accep the adrs"): verification items 1 to
+6 observed in automated tests and on a throwaway Debian 13 machine and Docker Desktop on a Mac
+(procedure 078). Its amendments to ADR-0026 and ADR-0036 are marked there. **Decided by the operator on
+2026-12-02** (question 1: a; question 2: a).
 **Date:** 2026-12-02
 **Raised by:** post-0.6.0 review of first-run friction in Docker Desktop (Mac and Windows) and of how Connect
 (`src/nervus/host_login.py`) sets up target machines.
@@ -11,7 +13,7 @@ undo on refusal, taking old accounts off only once nervus accepts); ADR-0034 (th
 `setup --desktop`, `setup --new-address`); ADR-0035 (port checking where Docker opens them); ADR-0036 (why
 Docker Desktop moved to the home network when Connect needed a callback, and the macOS Local Network hint
 for outbound SSH).
-**Amends, once Accepted, to be marked there:**
+**Amends (marked there, 2026-12-03):**
 - **ADR-0026:** Connect no longer runs `curl` on the target machine to fetch the script or post the report,
   and no longer installs `curl` on the target (superseding question 10). It pushes the script and receives
   the report over the admin SSH connection it already opened.

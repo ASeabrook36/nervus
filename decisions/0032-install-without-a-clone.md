@@ -27,6 +27,12 @@ but verification 5's Windows part.
 write the instructions"): it needs no installer download, and the line runs there as an ordinary
 account, as a person would run it. Whether later releases' trials use a VM, as question 11 planned,
 is not decided.
+**Amended 2026-12-03 by ADR-0038** (Accepted, procedure 078): question 5's client list expands to
+Antigravity, Claude Code, Codex, Cursor, and another client; the laptop script installs `nervus-relay`
+beside `nervus-headers` and prints stdio relay commands by default whenever Python 3.9+ is present (falling
+back to direct HTTPS when absent); and on macOS, login Keychain per-read prompts (`-T ""`) apply by default
+only to tokens granting read-write access to `full` or unverified by-hand machines, with `read-only` and
+`standard` tokens stored silently in `~/.config/nervus/token-<name>` (`0600`) and a Clients page override.
 **Date:** 2026-11-24
 **Asked for by:** the operator, 2026-11-24: "asking people to clone a GitHub repo is too much …
 somebody could have a very straightforward path for getting nervus up and running".

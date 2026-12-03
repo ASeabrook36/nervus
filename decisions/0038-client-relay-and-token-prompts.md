@@ -1,7 +1,9 @@
 # ADR-0038: first-class client relay (`nervus-relay`) and scoped macOS Keychain prompts
 
-**Status:** Proposed 2026-12-03. **Decided by the operator on 2026-12-02** (question 1: a; question 2: a).
-**Every question is answered.** The record stays Proposed until its verification is observed.
+**Status:** **Accepted 2026-12-03, at the operator's word** ("i accep the adrs"): verification items 1 to
+5 observed in automated tests and live against 0.7.0 in Docker Desktop on a Mac and a throwaway Debian 13
+machine (procedure 078). Its amendments to ADR-0008, ADR-0009, and ADR-0032 are marked there. **Decided
+by the operator on 2026-12-02** (question 1: a; question 2: a).
 **Date:** 2026-12-03
 **Raised by:** post-0.6.0 review of AI client onboarding friction across Claude Code, Codex, Antigravity,
 Cursor, and other MCP clients, and of macOS Keychain prompt fatigue for non-root tokens.
@@ -12,7 +14,7 @@ compatible with rollback to the previous release); ADR-0021 (nervus' own root CA
 client machine); ADR-0030 (one token per client application); ADR-0031 (per-machine read-only vs
 read-write token grants); ADR-0032 (one-line laptop setup, one-time token codes, header helper, printed
 client commands, macOS/Linux/Windows support).
-**Amends, once Accepted, each to be marked there:**
+**Amends (marked there, 2026-12-03):**
 - **ADR-0032:**
   - Question 5's client list expands from `Claude Code, Codex, or other` to **Antigravity, Claude Code,
     Codex, Cursor, or another client**.

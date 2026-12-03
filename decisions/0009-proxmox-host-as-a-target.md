@@ -7,6 +7,8 @@ token-confinement research) and on 2026-09-30 (after step 6's verification, proc
 amendments are folded into the decisions below. **Amended 2026-11-29** (decisions 3, 5, 7 and 8),
 decided by the operator: the full level may go to more than one token, and a client that cannot run
 a header helper gets its token through a relay.
+**Amended 2026-12-03 by ADR-0038** (Accepted, procedure 078): decision 5's `nervus-relay` is promoted
+into a public, first-class part of nervus installed on every client machine by the laptop setup line.
 **Rewritten:** 2026-10-16, under ADR-0019 F and the operator's choice that day to split it, as
 ADR-0001 was: every decision keeps its number and its meaning, stated for any Proxmox host. The
 operator's original, written for their own host, is kept whole in the deployment record
