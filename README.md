@@ -1,10 +1,10 @@
 # nervus — an early preview
 
-nervus gives AI agents (Claude Code, Codex, Cursor) a way to do real work on your own machines
-over SSH, without handing any of them an SSH key. It runs as one small service on a machine of
-its own and holds the only key. Each client gets its own token, with a list of the machines it may
-reach, and every call is written to an audit log before it runs and after: who ran what, where, and
-how it ended.
+nervus gives AI agents (Antigravity, Claude Code, Codex, Cursor, and other MCP clients) a way to
+do real work on your own machines over SSH, without handing any of them an SSH key. It runs as one
+small service on a machine of its own and holds the only key. Each client gets its own token, with
+a list of the machines it may reach, and every call is written to an audit log before it runs and
+after: who ran what, where, and how it ended.
 
 **This is an early preview, public so that anyone can try it and say how they get on with it.** It
 runs every day on its author's own machines. Expect rough edges, and please say where you hit them
@@ -65,9 +65,10 @@ the one key, checks what each token may reach, and writes every call down.
 %%{init: {"flowchart": {"diagramPadding": 200, "wrappingWidth": 400, "padding": 20}}}%%
 flowchart LR
     subgraph clients["Where your agents run"]
-        c1["Claude Code"]
-        c2["Codex"]
-        c3["Cursor"]
+        c1["Antigravity"]
+        c2["Claude Code"]
+        c3["Codex"]
+        c4["Cursor"]
     end
     you(["You, in a browser"])
     n["nervus,<br/>on a small machine of its own:<br/>checks each token,<br/>holds the only SSH key,<br/>writes every call<br/>to its audit log"]
@@ -77,9 +78,10 @@ flowchart LR
         px["A Proxmox host and its VMs,<br/>if you have one"]
     end
 
-    c1 -- "a token of its own,<br/>over HTTPS" --> n
+    c1 -- "a token of its own,<br/>via nervus-relay over HTTPS" --> n
     c2 --> n
     c3 --> n
+    c4 --> n
     you -- "web UI: off switch,<br/>audit log, clients, machines" --> n
     n -- "SSH, as an account<br/>the machine gave it" --> m1
     n --> m2
@@ -108,23 +110,20 @@ sequenceDiagram
 
 ## What works, and what does not yet
 
-**Works:** everything in the table, running as a **container image** on Linux (Docker Engine 28+, Intel/AMD and 64-bit ARM) or in Docker Desktop on a Mac (ADR-0034, ADR-0037), a backup of nervus once a day that only you can open, restored with
+**Works:** everything in the table, running as a **container image** on Linux (Docker Engine 28+, Intel/AMD and 64-bit ARM) or in Docker Desktop on a Mac on `127.0.0.1` by default (ADR-0034, ADR-0037), a backup of nervus once a day that only you can open, restored with
 one command (ADR-0027; shown by tests and on throwaway machines), the web UI with passkey or link sign-in (ADR-0033) and first-run setup (ADR-0015), the off
 switch, client tokens issued from the UI, downloads and uploads (ADR-0016, ADR-0020), VMs made from a template on Proxmox and
 used by their id, enrolled by nervus on the first call (ADR-0022), machines added from the web UI
-by an admin login given once, or with one line run on them, at the level their owner chooses:
-read-only, standard or full (ADR-0024, ADR-0026), a client read-only on a machine other clients may change, chosen
+by an admin login given once, or with one line run on them (Connect pushes directly over SSH with no `curl` or callback required, ADR-0026, ADR-0037), at the level their owner chooses:
+read-only, standard or full (ADR-0024), a client read-only on a machine other clients may change, chosen
 for each machine as its token is issued (ADR-0031), nervus installed by one line from a release, checked by its SHA-256, with
-nothing cloned (ADR-0032), each client's computer, macOS or Linux, set up by one line from nervus' web UI, which saves the
-root Claude Code and Codex trust nervus by (ADR-0021) and fetches the client's token by a one-time code, the token never shown and
-kept where only you can read it (ADR-0032), and upgrading to a newer release with one line, which keeps everything of yours and goes
+nothing cloned (ADR-0032), each client's computer (macOS or Linux) set up by one line from nervus' web UI—installing `nervus-relay` (a zero-dependency Python 3.9+ stdio-to-HTTPS bridge for Antigravity, Claude Code, Codex, Cursor, and other MCP clients that pins this nervus' root alone, removes TLS environment-variable workarounds, and automatically renews sessions across nervus restarts, with direct-HTTPS fallback when Python 3 is absent) and keeping tokens where only you can read them, with macOS Keychain per-reconnect prompts scoped by default to `full` (root) tokens (ADR-0021, ADR-0032, ADR-0038), and upgrading to a newer release with one line, which keeps everything of yours and goes
 back by itself if the new release does not come up (ADR-0029; shown by tests and on throwaway machines).
 
 **Not yet:**
-- **Windows has not yet been tried on a real Windows computer.** Both the Windows Docker Desktop line and the Windows client setup line (`docs/clients.md`) are built and pass their tests, but neither has been run on real Windows yet. If you try either, please say how it went (Feedback, below).
+- **Windows has not yet been tried on a real Windows computer.** Both the Windows Docker Desktop line and the Windows client setup line (`docs/clients.md`) are built and pass their tests (including PowerShell parsing and execution checks), but neither has been run on real Windows yet. If you try either, please say how it went (Feedback, below).
 - **Podman is not tried** for the container image (`docs/install.md` covers Docker Engine 28+ and Docker Desktop).
-- **Cursor is not yet tested** over HTTPS with nervus' root, and the connector that would remove
-  even the one-file step for every client is later work (ADR-0008).
+- **Cursor's generated `~/.cursor/mcp.json` entry passes automated and live `nervus-relay` tests**, but has not yet been clicked through inside the Cursor desktop app itself; and OAuth client sign-in (ADR-0006, ADR-0008) is later work.
 - **The machines nervus reaches must be Linux.** A Mac or Windows target is not covered yet. Read-only is tried on
   Debian 13, Ubuntu 24.04 and Ubuntu 26.04, not yet on Ubuntu's other releases.
 
