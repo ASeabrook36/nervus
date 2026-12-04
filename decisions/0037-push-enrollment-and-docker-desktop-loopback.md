@@ -2,8 +2,12 @@
 
 **Status:** **Accepted 2026-12-03, at the operator's word** ("i accep the adrs"): verification items 1 to
 6 observed in automated tests and on a throwaway Debian 13 machine and Docker Desktop on a Mac
-(procedure 078). Its amendments to ADR-0026 and ADR-0036 are marked there. **Decided by the operator on
-2026-12-02** (question 1: a; question 2: a).
+(procedure 078). Its amendments to ADR-0026 and ADR-0036 are marked there. **Amended 2026-12-04**
+(single root process over one SSH channel, root-owned script upload, and self-rollback on dropped
+connection) — **2026-12-04 amendment Accepted 2026-12-04, at the operator's word**: verified by 434
+automated tests across `sh`, `dash`, and `bash` and live against Debian OpenSSH + `sudo` (`Defaults
+use_pty`, no `curl`) in procedure 082. **Decided by the operator on 2026-12-02** (question 1: a;
+question 2: a).
 **Date:** 2026-12-02
 **Raised by:** post-0.6.0 review of first-run friction in Docker Desktop (Mac and Windows) and of how Connect
 (`src/nervus/host_login.py`) sets up target machines.
@@ -67,13 +71,21 @@ back to nervus over HTTPS. If the target is on another subnet, lacks `curl` on a
 nervus runs on `127.0.0.1` in Docker Desktop, Connect fails even though nervus is already logged in as
 root on the target.
 
-- **a. Push directly over the open SSH connection, in two phases:** nervus writes the enrollment script
-  to a private temporary file over the SSH connection it already opened, runs Phase 1 (`setup`) as root
-  to configure the accounts and print the report back on standard output, verifies the machine over SSH
-  and commits it in nervus' database, and then runs Phase 2 (`commit` to clean up old accounts, or `undo`
-  to roll back every change on refusal or error) over the same connection. No `curl` on the target, no
+- **a. Push directly over the open SSH connection, in one single root process (amended 2026-12-04):**
+  nervus starts root (`sudo -S` or `root` shell) first over the open SSH connection with a tiny inline
+  bootstrap, streams the enrollment script directly to a `root`-owned `0700` temporary folder so the
+  non-root admin account never owns or touches the file, runs setup as root to configure the accounts
+  and print the report back on standard output, keeps that same root process alive waiting on a dedicated
+  descriptor while nervus verifies the machine over SSH and commits it in nervus' database, and then sends
+  `commit` (to clean up old accounts) or `undo` (to roll back every change). If the SSH connection drops
+  (EOF or `SIGHUP`) or a bounded wait watchdog expires before `commit` arrives, the root process on the
+  target rolls itself back automatically without needing nervus to reconnect. No `curl` on the target, no
   reverse HTTP callback. The manual **Advanced** one-liner stays as it is for key-only machines when
   nervus listens on a network address.
+  *(Originally built in 0.7.0 as a non-root upload followed by two separate root commands; amended
+  2026-12-04 after review identified two regressions from 0.6.0: root executed a temporary script owned by
+  the non-root admin user, and a dropped SSH connection after Phase 1 exited left newly created accounts
+  behind with nothing in nervus' UI.)*
 - **b. Keep the reverse `curl` callback in Connect.**
 
 *Recommended: a.* **Decided 2026-12-02: a.**
@@ -107,50 +119,61 @@ key-only machines can still pass `--address <address>` or run `setup --new-addre
    - For `full` access, instead of hashing `${url##*/}:$machine_id`, nervus passes a per-run random hex
      salt (`own_salt`) alongside `own_hash(own_salt, own_machine_id)`, keeping nervus' own machine id
      undisclosed on the target (ADR-0024 decision 6).
-   - A per-run random hex `marker` frames machine-readable protocol lines on standard output so stray
-     output cannot be mistaken for protocol data:
-     - `nervus-direct-keep <marker> <keep_dir>`
-     - `nervus-direct-begin <marker>` … report lines … `nervus-direct-end <marker>`
-   - The script accepts a subcommand (`setup`, `commit <keep_dir>`, or `undo <keep_dir>`), keeping the
-     existing outer `{ ... }` grouping and `nervus_enroll "$@" </dev/null` guard.
+   - A per-run random hex `marker` frames machine-readable protocol lines over the single SSH channel so
+     stray output or unread `sudo` stdin cannot be mistaken for protocol data:
+     - Target -> nervus: `nervus-direct-ready <marker>`, then `nervus-direct-begin <marker>` … report
+       lines … `nervus-direct-end <marker>`
+     - Nervus -> target: `nervus-direct-script-begin <marker>` … script body …
+       `nervus-direct-script-end <marker>`, then `nervus-direct-commit <marker>` or
+       `nervus-direct-undo <marker>`
+   - Keeps the existing outer `{ ... }` grouping and `nervus_enroll </dev/null` guard with no separate
+     subcommand modes.
 
-2. **Uploading the script without SFTP.**
+2. **Root-owned bootstrap and script streaming without SFTP (amended 2026-12-04).**
    After authenticating to the target (pinned to the shown SSH host key) and verifying root or `sudo`,
-   `LoginEnrollment` uploads the direct script over the open SSH exec channel without requiring SFTP:
-   `umask 077; t=$(mktemp /tmp/nervus-enroll-script.XXXXXX) && cat > "$t" && printf 'nervus-direct-script %s\n' "$t"`
-   with the script body supplied on standard input. No password or one-time enrollment code appears on any
-   SSH command line or inside the uploaded script. The returned path is validated before use and always
-   removed (`rm -f`) in `finally:` before the SSH connection closes.
+   `LoginEnrollment` opens one root command (`sudo -S -p '' sh -c '<bootstrap>'` or `sh -c '<bootstrap>'`
+   when already root). No password, one-time enrollment code, or enrollment script appears on any SSH
+   command line:
+   - As `root`, the bootstrap sets `umask 077`, creates a private `0700` directory in `/tmp`
+     (`mktemp -d /tmp/nervus-enroll-run.XXXXXX`, never trusting caller `TMPDIR`), moves stdin to file
+     descriptor 9 (`exec 9<&0 </dev/null`), prints `nervus-direct-ready <marker>`, skips any unread line
+     (such as a password when `sudo` had `NOPASSWD` or a cached timestamp) until
+     `nervus-direct-script-begin <marker>`, writes the script to `$d/script` (`root:root`, mode `0600`)
+     up to `nervus-direct-script-end <marker>`, and executes `sh "$s" </dev/null` in the foreground.
+   - Because `root` creates and owns both `$d` (`0700`) and `$s` (`0600`) inside sticky `/tmp`, no
+     unprivileged process running as the admin account can read, overwrite, or swap the script before or
+     during execution.
+   - Traps on `EXIT`, `HUP`, `INT`, and `TERM` remove `$d` once the foreground script exits (and POSIX
+     foreground trap deferral ensures a `SIGHUP`/`SIGTERM` lets the script finish `undo()` before `$d` is
+     deleted).
 
-3. **Two-phase execution with exact ADR-0031 rollback and commit semantics.**
-   - **Phase 1 (`sh "$t" setup </dev/null` as root, via `sudo -S` if needed):** runs the exact same
-     pre-flight checks, backups into root-owned `$keep`, account creation/reuse, `tmux`, `sudoers`,
-     `bwrap`/`readonly-shell`/AppArmor setup, `authorized_keys`, `sshd` check, and report assembly as the
-     HTTP script. It writes `$made` (accounts created in this run) and `$lib_was` (whether
-     `/usr/local/lib/nervus` pre-existed) into `$keep`, sets a flag so the `EXIT` trap leaves `$keep`
-     intact on clean exit (while still deleting `$patterns` and `$report`), prints the `keep` path and
-     report lines framed by `<marker>`, and exits 0. If anything fails or receives a signal during Phase 1,
-     `fail()` calls `undo()` and cleans `$keep` immediately, identical to today.
-   - **Verification and commit inside nervus (`HostEnrollment.report_direct`):** `LoginEnrollment` extracts
-     the `<keep_dir>` (validated as an absolute path whose basename starts with `nervus-enroll.` and
-     contains no whitespace or control characters) and the report body (bounded to `REPORT_BYTES`), then
-     calls `HostEnrollment.report_direct(code_value, report_body)`. `report_direct` opens the audit intent
-     record, atomically spends the one-time code, and runs the exact same `_enroll(...)` checks:
-     `MACHINE_ID` format, `own_machine_id` guard at `full`, `pinned_keys`, `login.host_key in keys`
-     (catching MITM before SSH verification), SSH login verification as the read-write and read-only
-     accounts, SQLite transaction commit, code finish, and audit result.
-   - **Phase 2 (`commit` or `undo`, over the same still-open SSH connection):**
-     - If `report_direct` succeeds: `LoginEnrollment` records the success line and runs
-       `sh "$t" commit "$keep" </dev/null` as root. `commit` removes nervus' key lines and sudoers files
-       from any `$off` accounts nervus previously used on the machine (ADR-0031 question 11) and deletes
-       `$keep`.
-     - If `report_direct` refuses, raises an error, or times out: `LoginEnrollment` records the refusal
-       and, whenever Phase 1 returned `<keep_dir>`, runs `sh "$t" undo "$keep" </dev/null` as root. `undo`
-       reads `$made` and `$lib_was` from `$keep`, puts back every backed-up file, deletes accounts created
-       in Phase 1 (ADR-0031 question 12), and deletes `$keep`.
-   - **Stdin isolation:** every `sudo -S` invocation receives the password on stdin and redirects the
-     wrapped script's stdin from `/dev/null`, preserving ADR-0026's guarantee that nothing `sudo` leaves
-     unread can reach the script.
+3. **Single-process execution with automatic rollback on disconnect (amended 2026-12-04).**
+   - **Setup inside `sh "$s" </dev/null`:** runs the exact same pre-flight checks, backups into root-owned
+     `$keep`, account creation/reuse, `tmux`, `sudoers`, `bwrap`/`readonly-shell`/AppArmor setup,
+     `authorized_keys`, `sshd` check, and report assembly as the HTTP script (`apt-get` and `su` close
+     `9<&-` so no child touches the control pipe). It then emits `nervus-direct-begin <marker>`, the
+     report, and `nervus-direct-end <marker>` while keeping `changing=yes` and its `HUP`/`INT`/`TERM`
+     rollback traps armed.
+   - **Verification and commit inside nervus (`HostEnrollment.report_direct`):** `LoginEnrollment` reads
+     the framed report (bounded to `REPORT_BYTES`) while the target root process stays alive waiting on
+     fd 9, and calls `HostEnrollment.report_direct(code_value, report_body, before_commit=...)`.
+     `report_direct` runs the exact same `_enroll(...)` checks (`MACHINE_ID`, `own_machine_id` at `full`,
+     `pinned_keys`, `login.host_key in keys`, SSH login verification as read-write and read-only accounts)
+     and invokes `before_commit()` inside the database transaction immediately before committing: if the
+     admin SSH channel has already closed or exited, `report_direct` refuses and commits nothing.
+   - **Decision and automatic rollback on the target:**
+     - While waiting at `IFS= read -r decision <&9`, a bounded POSIX watchdog (`NERVUS_DIRECT_WAIT`,
+       default 120 seconds) stands ready to send `SIGTERM` to the shell in case a silent blackhole network
+       drop delivers neither TCP EOF nor `SIGHUP`.
+     - If the script receives `nervus-direct-commit <marker>`: it cancels the watchdog, disarms `changing`
+       and signal traps, runs `clean_off` to take nervus' lines and sudoers files off `$off` accounts
+       (ADR-0031 question 11), deletes `$keep` and `$patterns`, and exits 0.
+     - If the script receives `nervus-direct-undo <marker>`, hits EOF on fd 9 because the SSH connection
+       dropped, receives `SIGHUP`/`INT`/`TERM`, or times out via the watchdog: it cancels the watchdog,
+       runs `undo()` on the target machine itself (restoring every backed-up file and deleting accounts
+       created in this run, ADR-0031 question 12), deletes `$keep` and `$patterns`, and exits non-zero.
+   - **Stdin isolation:** `exec 9<&0 </dev/null` and `sh "$s" </dev/null` ensure nothing `sudo` leaves
+     unread—nor any protocol line—ever reaches fd 0 of the script or any command it runs.
 
 4. **What does not change in Connect.**
    - HTTPS is still required on nervus for enrollment (`can_enroll` still checks `pin is not None`), so an
@@ -221,25 +244,35 @@ Each step is its own commit, built test-first:
 
 Before marking this record Accepted:
 
-1. **Direct script tests (`test_host_enrollment_script.py`):** `setup` runs with no `curl` on `PATH`,
-   emits framed `keep` path and report, and leaves `$keep` for Phase 2; `commit` takes nervus' lines and
-   sudoers off `$off` accounts and removes `$keep`; `undo` puts back pre-existing keys/sudoers/bwrap/shell,
-   deletes newly created accounts, and removes `$keep`; `full` refuses nervus' own machine id via
-   `own_salt`/`own_hash` before changing anything; failures during `setup` roll back immediately.
+1. **Direct script tests (`test_host_enrollment_script.py`):** runs with no `curl` on `PATH` and emits
+   the framed report while waiting on fd 9; `nervus-direct-commit <marker>` takes nervus' lines and
+   sudoers off `$off` accounts and removes `$keep`; `nervus-direct-undo <marker>`, **EOF on fd 9**,
+   **`SIGHUP`/`SIGTERM`**, and **watchdog timeout (`NERVUS_DIRECT_WAIT`)** each put back pre-existing
+   keys/sudoers/bwrap/shell, delete newly created accounts, and remove `$keep`; `full` refuses nervus'
+   own machine id via `own_salt`/`own_hash` before changing anything; failures during setup roll back
+   immediately.
 2. **Direct report tests (`test_host_enrollment_route.py`):** `report_direct` enforces the same checks as
    HTTP `report` (`MACHINE_ID`, `own_machine_id` at `full`, `login.host_key in keys`, SSH verification of
-   read-write and read-only accounts, atomic one-time code spend, audit records).
+   read-write and read-only accounts, atomic one-time code spend, audit records), and a failing
+   `before_commit` check aborts before committing to SQLite.
 3. **Connect end-to-end tests (`test_host_login.py`, `test_ui_machines_login.py`):** Connect succeeds on a
-   target with no `curl` and no `apt-get`, pushes script over SSH without SFTP, runs `commit` on accept,
-   runs `undo` on refusal/error/timeout, removes the temporary script on every exit path, never puts any
-   code or password on an SSH command line, and scrubs the password from every output.
+   target with no `curl` and no `apt-get`, creates the temp folder (`0700`) and script (`0600`) inside
+   the single `sudo` (or root) session with no non-root file upload, handles both password and `NOPASSWD`
+   `sudo` without leaking the password, sends `commit` on accept and `undo` on refusal/error/timeout,
+   rolls back automatically on a dropped SSH connection mid-`report_direct` without committing to SQLite,
+   removes the temporary folder on every exit path, never puts any code or password on an SSH command
+   line, and scrubs the password from every output.
 4. **Container setup, release archive, and docs tests (`test_container_setup.py`, `test_release_archive.py`,
    `test_install_doc.py`):** `setup --desktop` defaults to `127.0.0.1` with no prompt and checks ports via
    `host.docker.internal`; `--desktop --address <lan-ip>` and `--new-address` work for both `127.0.0.1`
    and LAN addresses; Mac and Windows release lines contain no IP-sniffing or `--offer`.
-5. **Real Docker Desktop trial (Mac):** start nervus in Docker Desktop on `127.0.0.1` using the new Mac
-   install line, sign in, add a Linux machine over **Connect** (verifying no inbound access back to the Mac
-   is used), verify rollback on a refused Connect, and confirm an AI client on the Mac can reach the
-   enrolled machine through nervus.
+5. **Real Docker Desktop trial (Mac) and real Linux `sudo` trial (2026-12-04 amendment):** start nervus in
+   Docker Desktop on `127.0.0.1` using the new Mac install line, sign in, add a Linux machine over
+   **Connect** (verifying no inbound access back to the Mac is used), verify rollback on a refused
+   Connect, and confirm an AI client on the Mac can reach the enrolled machine through nervus (observed
+   in procedure 078). For the 2026-12-04 amendment: verify on a real Debian target with `sudo` (`Defaults
+   use_pty`) that Connect creates only a `root:root` `0700`/`0600` temp script, succeeds end-to-end, and
+   that severing the admin SSH connection while `report_direct` runs causes the target to roll back newly
+   created accounts and leave zero temporary files while nervus adds nothing.
 6. **Full suite and leak check:** `pytest -n auto` passes with zero failures, and both `secrets/preview-map.yaml`
    and `gitleaks` report no leaks.

@@ -734,6 +734,27 @@ async def test_report_direct_enforces_host_key_own_machine_address_and_size(worl
     assert locked_report.value.status == 503
 
 
+async def test_report_direct_before_commit_abort_leaves_db_and_tokens_untouched(world):
+    from nervus.host_enrollment import Refused
+    v_std, _ = world.make_with_login(level="standard")
+    body = f"machine-id {MACHINE}\nnervus-made nervusagent\nnervus-made nervusagent-readonly\n{world.host_key}\n"
+    await world.enrollment.report_direct(v_std, body)
+    tok_silent, _ = _issue_by_line(world.db, "t-silent", ["web"], prompt=False)
+    assert world.db.token(tok_silent) is not None
+
+    def lost_connection():
+        raise Refused(409, "lost connection to the machine before enrollment finished")
+
+    world.play("full")
+    v_full, code_full = world.make_with_login(level="full")
+    with pytest.raises(Refused) as aborted:
+        await world.enrollment.report_direct(v_full, body, before_commit=lost_connection)
+    assert aborted.value.status == 409 and "lost connection" in aborted.value.message
+    assert world.store.get("web").level == "standard"
+    assert world.db.token(tok_silent) is not None
+    assert "lost connection" in world.codes.get(code_full.id).outcome
+
+
 # --- Auto-revoking silent read-write tokens on transition to full (ADR-0038 Q3) ---
 
 def _issue_by_line(db, token_id, hosts, *, prompt, readonly=(), hand_over=True):

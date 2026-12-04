@@ -7,6 +7,38 @@ exported; until then it says "Not yet exported.", and what is still being built.
 heads: what you will see, what each client must do, and what the upgrade does on nervus'
 machine. An ADR named beside a change is the decision record behind it, in `decisions/`.
 
+## 0.7.2
+
+Exported 2026-12-04.
+
+**What you will see:**
+
+- **Connect creates and runs its temporary script as `root`, never as the non-root admin user**
+  (ADR-0037, amended 2026-12-04). Previously in `0.7.0` and `0.7.1`, Connect uploaded its setup
+  script to `/tmp` as the non-root admin account you typed and then ran that file as `root` via
+  `sudo`, which left a window where a hostile program running under that admin account could tamper
+  with the script and gain `root` without the password. Connect now escalates to `root` first in a
+  single session, creates a `root`-owned `0700` folder in `/tmp` (ignoring caller `TMPDIR`), and
+  streams the script into a `0600` file inside it over the open SSH channel, so the non-root admin
+  account can never read or modify the file.
+- **Connect rolls back automatically if the SSH connection drops mid-enrollment** (ADR-0037,
+  amended 2026-12-04). Instead of exiting after setup and opening a second `sudo` command later,
+  the single `root` process stays alive on the target waiting on a dedicated pipe (`fd 9`) while
+  nervus verifies the accounts over SSH. If nervus refuses, the SSH connection drops (EOF or
+  `SIGHUP`, even when stderr closes and raises `SIGPIPE`), or a 120-second safety watchdog expires,
+  the target rolls itself back automatically—restoring pre-existing files and deleting any newly
+  created accounts and temporary folders—without needing nervus to reconnect. Nervus also checks
+  that the admin SSH connection is still open inside the database transaction immediately before
+  committing, so a mid-check disconnect never leaves half-added accounts or a mismatched record.
+
+**What each client must do:** nothing. Existing clients, tokens, and enrolled machines keep working
+unchanged.
+
+**What the upgrade does:** for a nervus installed by `install.sh`, run `sudo ./install.sh --upgrade`
+from this release's folder. For Docker, replace `compose.yaml` with this release's copy and run
+`docker compose pull && docker compose up -d --wait`. No database schema changes (`SCHEMA_VERSION`
+stays `1`), so rolling back to `0.7.1`, `0.7.0`, or `0.6.0` still starts cleanly.
+
 ## 0.7.1
 
 Exported 2026-12-04.

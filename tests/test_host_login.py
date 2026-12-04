@@ -1,10 +1,12 @@
 """Enrolling by an admin login (ADR-0026, ADR-0037): nervus fetches a machine's
 host key to show, logs in pinned to exactly that key with an account and
-password its owner typed, becomes root there directly or by `sudo`, uploads the
-direct-mode enrollment script over SSH without SFTP or curl, runs Phase 1
-(`setup`), verifies and commits via `HostEnrollment.report_direct`, and runs
-Phase 2 (`commit` on accept, `undo` on refusal/error/timeout) before removing
-the temporary script. The password is held for one run and kept nowhere.
+password its owner typed, becomes root there directly or by `sudo`, starts a
+single root bootstrap over the open SSH connection that creates a `root`-owned
+`0700` temp folder, streams the direct-mode enrollment script into a `0600`
+file inside it, keeps the control pipe (fd 9) open while verifying and
+committing via `HostEnrollment.report_direct`, and sends `commit` or `undo`
+(with automatic target-side rollback on disconnect). The password is held for
+one run and kept nowhere.
 
 A real asyncssh server on loopback plays the machine: it takes one account and
 password (by `password` or `keyboard-interactive`), records every password and
@@ -33,11 +35,11 @@ from nervus.audit import AuditError, AuditLog
 from nervus.database import Database
 from nervus.enrollment_codes import EnrollmentCodes
 from nervus.enrollments import host_keys
-from nervus.host_enrollment import DIRECT_BEGIN, DIRECT_END, DIRECT_KEEP, REPORT_BYTES, Refused
+from nervus.host_enrollment import (DIRECT_BEGIN, DIRECT_COMMIT, DIRECT_END, DIRECT_READY, DIRECT_SCRIPT_BEGIN,
+                                    DIRECT_SCRIPT_END, DIRECT_UNDO, REPORT_BYTES, Refused)
 import nervus.host_login as host_login
-from nervus.host_login import (KEEP_SECONDS, LINE_CHARS, MAX_LINES, TAIL_LINES, UPLOAD_PREFIX, HideCodesInSSHLog,
-                               LoginEnrollment, LoginRefused, _lines, fingerprint, key_file, login_command,
-                               phase_command, upload_command)
+from nervus.host_login import (KEEP_SECONDS, LINE_CHARS, MAX_LINES, TAIL_LINES, HideCodesInSSHLog, LoginEnrollment,
+                               LoginRefused, _lines, bootstrap_command, fingerprint, key_file, login_command)
 
 PIN = "sha256//47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
 ACCOUNT = "alice"
@@ -54,6 +56,7 @@ class _Auth(asyncssh.SSHServer):
 
     def connection_made(self, conn):
         self.play.connections += 1
+        self.play.active_conns.append(conn)
         if self.play.watch is not None:
             self.play.seen_at_connect.append(self.play.watch())
 
@@ -96,6 +99,7 @@ class Playing:
                  more_key_types=()):
         self.account, self.password, self.methods = account, password, methods
         self.passwords, self.offered, self.usernames, self.commands = [], [], [], []
+        self.active_conns = []
         self.connections = self.closed = 0
         self.accepts = None  # a public key this machine would accept, if offered
         self.watch, self.seen_at_connect = None, []
@@ -112,6 +116,10 @@ class Playing:
     async def _process(self, process):
         self.commands.append(process.command)
         await _handle_process(process)
+
+    def close_all(self):
+        for conn in list(self.active_conns):
+            conn.close()
 
     async def stop(self):
         self.server.close()
@@ -174,30 +182,30 @@ class Standins:
         report = self.report_body
         emit = (
             f'keep=$(mktemp -d "${{TMPDIR:-/tmp}}/nervus-enroll.XXXXXX") || exit 1\n'
-            f'printf "{DIRECT_KEEP} {marker} %s\\n" "$keep"\n'
+            'trap \'rm -rf "$keep"\' EXIT\n'
             f'printf "{DIRECT_BEGIN} {marker}\\n"\n'
             f'cat <<\'NERVUS_TEST_REPORT\'\n{report}NERVUS_TEST_REPORT\n'
             f'printf "{DIRECT_END} {marker}\\n"\n'
+            'dec=\n'
+            'if ! IFS= read -r dec <&9; then\n'
+            f'  echo "undo-eof $keep" >> {log}\n'
+            '  echo "nervus enrollment: lost connection to nervus before it answered" >&2\n'
+            '  echo "nervus enrollment: so this put back what was here before it ran" >&2\n'
+            '  exit 1\n'
+            'fi\n'
+            f'if [ "$dec" = "{DIRECT_COMMIT} {marker}" ]; then\n'
+            f'  echo "commit $keep" >> {log}\n'
+            f'  exit {self.commit_exit}\n'
+            'fi\n'
+            f'echo "undo $keep" >> {log}\n'
+            'echo "nervus enrollment: so this put back what was here before it ran" >&2\n'
+            'exit 1\n'
         ) if self.emit_report else ""
         return (
             "#!/bin/sh\n"
-            f'echo "$1 ${{2:-}}" >> {log}\n'
-            'case "$1" in\n'
-            '  setup)\n'
+            f'echo "setup" >> {log}\n'
             f'{self.setup_extra}\n'
             f'{emit}'
-            '    ;;\n'
-            '  commit)\n'
-            '    [ -d "$2" ] && rm -rf "$2"\n'
-            f'    exit {self.commit_exit}\n'
-            '    ;;\n'
-            '  undo)\n'
-            '    [ -d "$2" ] && rm -rf "$2"\n'
-            '    echo "nervus enrollment: so this put back what was here before it ran" >&2\n'
-            '    exit 0\n'
-            '    ;;\n'
-            '  *) exit 2 ;;\n'
-            'esac\n'
         )
 
     def phases(self):
@@ -244,7 +252,7 @@ class FakeEnrollment:
             raise self.build_error
         return self.stand.build_script(self.marker), self.marker
 
-    async def report_direct(self, value: str, body: str) -> str:
+    async def report_direct(self, value: str, body: str, *, before_commit=None) -> str:
         self.reports.append((value, body))
         if self.report_hook is not None:
             await self.report_hook(value, body)
@@ -257,6 +265,12 @@ class FakeEnrollment:
         if self.refuse is not None:
             self.codes.finish(code.id, f"refused: {self.refuse}")
             raise Refused(422, self.refuse)
+        if before_commit is not None:
+            try:
+                before_commit()
+            except Refused as exc:
+                self.codes.finish(code.id, f"refused: {exc.message}")
+                raise
         if self.judged is not None:
             self.codes.finish(code.id, self.judged)
             return f"nervus: {self.judged}.\n"
@@ -281,6 +295,7 @@ class World:
         monkeypatch.setenv("PATH", self.stand.path)
         monkeypatch.setenv("HOME", str(self.home))
         monkeypatch.setenv("TMPDIR", str(self.stand.tmp_dir))
+        monkeypatch.setattr(host_login, "TMP_ROOT", str(self.stand.tmp_dir))
         monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
 
     def make(self, level="standard", name="web", login=ACCOUNT):
@@ -587,7 +602,7 @@ async def test_connect_runs_undo_on_refusal_and_deletes_temp_script(world):
 
 
 async def test_connect_runs_undo_on_timeout_during_report_and_deletes_temp_script(world):
-    # Generous budget so SSH connect + upload + setup finish before timeout even under parallel CPU load.
+    # Generous budget so SSH connect + bootstrap + setup finish before timeout even under parallel CPU load.
     world.enrollment.run_seconds = 3.0
 
     async def slow_report(value, body):
@@ -600,6 +615,62 @@ async def test_connect_runs_undo_on_timeout_during_report_and_deletes_temp_scrip
     assert len(phases) == 2 and phases[0].startswith("setup") and phases[1].startswith("undo ")
     assert list(world.stand.tmp_dir.iterdir()) == []
     assert world.codes.find(value) is None
+
+
+async def test_connect_never_writes_script_outside_root_and_ignores_caller_tmpdir(world, tmp_path, monkeypatch):
+    """ADR-0037 (2026-12-04): root creates the 0700 folder and 0600 script inside
+    the single sudo session using TMP_ROOT, never as the non-root admin user and
+    never trusting caller TMPDIR."""
+    hostile_tmp = tmp_path / "attacker-tmpdir"
+    hostile_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(hostile_tmp))
+    seen_modes = tmp_path / "modes.txt"
+    world.stand.script(
+        f'd=$(dirname "$0")\n'
+        f'python3 -c "import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode)), '
+        f'oct(stat.S_IMODE(os.stat(sys.argv[2]).st_mode)), sys.argv[1])" "$d" "$0" > {shlex.quote(str(seen_modes))}'
+    )
+    run, _, _ = await world.enroll(judged="enrolled web, standard")
+    assert run.enrolled, run.outcome
+    # Only id -u, sudo true, and ONE single sudo sh -c bootstrap command ever ran over SSH.
+    assert len(world.playing.commands) == 3
+    assert world.playing.commands[0] == "id -u"
+    assert world.playing.commands[1] == "sudo -S -p '' true"
+    assert world.playing.commands[2].startswith("sudo -S -p '' sh -c ")
+    # Folder is 0700, script is 0600, created under TMP_ROOT (NOT hostile TMPDIR), and cleaned up after.
+    d_mode, s_mode, d_path = seen_modes.read_text().strip().split(" ", 2)
+    assert d_mode == "0o700" and s_mode == "0o600"
+    assert Path(d_path).parent == world.stand.tmp_dir
+    assert list(hostile_tmp.iterdir()) == []
+    assert list(world.stand.tmp_dir.iterdir()) == []
+
+
+async def test_connect_dropped_ssh_connection_mid_report_rolls_back_target_and_commits_nothing(world):
+    """ADR-0037 (2026-12-04): if the admin SSH connection drops while report_direct
+    is verifying, the target root process receives EOF on fd 9 and rolls itself back
+    automatically, while before_commit aborts before committing to nervus."""
+    async def drop_connection(value, body):
+        world.playing.close_all()
+        # Give sshd_shell + asyncssh client a moment to observe the closed socket.
+        for _ in range(50):
+            if any(p.startswith("undo-eof ") for p in world.stand.phases()):
+                break
+            await asyncio.sleep(0.05)
+
+    world.host_enrollment.report_hook = drop_connection
+    run, value, code = await world.enroll(judged="enrolled web, standard")
+    assert not run.enrolled
+    assert "lost connection" in run.outcome
+    assert "lost connection" in world.codes.get(code.id).outcome
+    assert world.codes.find(value) is None
+    phases = world.stand.phases()
+    assert len(phases) == 2 and phases[0] == "setup" and phases[1].startswith("undo-eof ")
+    # Give target shell a brief beat to finish its EXIT trap if still closing.
+    for _ in range(40):
+        if list(world.stand.tmp_dir.iterdir()) == []:
+            break
+        await asyncio.sleep(0.05)
+    assert list(world.stand.tmp_dir.iterdir()) == []
 
 
 async def test_connect_end_to_end_with_real_host_enrollment_without_curl(tmp_path, ca_ssh_server, monkeypatch):
@@ -665,6 +736,7 @@ async def test_connect_end_to_end_with_real_host_enrollment_without_curl(tmp_pat
     monkeypatch.setenv("PATH", f"{check_bin}:{stand.minimal_path_without_curl_or_apt()}")
     monkeypatch.setenv("HOME", str(check_home))
     monkeypatch.setenv("TMPDIR", str(stand.tmp_dir))
+    monkeypatch.setattr(host_login, "TMP_ROOT", str(stand.tmp_dir))
     try:
         value, code = codes.make(name="web", address="127.0.0.1", level="standard", made_by="operator",
                                  login=ACCOUNT, host_key=playing.key_line)
@@ -693,10 +765,9 @@ async def test_an_account_with_sudo_runs_through_it_with_its_password_on_standar
     run, _, _ = await world.enroll(judged="enrolled web, standard")
     assert run.enrolled and f"{ACCOUNT} can use sudo" in run.lines, run.outcome
     calls = world.stand.sudo_calls()
-    # 1: sudo true check, 2: setup phase, 3: commit phase
-    assert len(calls) == 3
-    assert calls[1][:5] == ["-S", "-p", "", "sh", "-c"] and " setup </dev/null" in calls[1][5]
-    assert calls[2][:5] == ["-S", "-p", "", "sh", "-c"] and " commit " in calls[2][5]
+    # 1: sudo true check, 2: ONE single sudo sh -c bootstrap (no separate upload or phase 2 sudo)
+    assert len(calls) == 2
+    assert calls[1][:5] == ["-S", "-p", "", "sh", "-c"] and f"{DIRECT_READY} {MARKER}" in "\n".join(calls[1][5:])
 
 
 @pytest.mark.parametrize("sudo, play, says", [
@@ -1084,44 +1155,60 @@ async def test_a_run_that_is_still_going_is_kept_whatever_its_age(world):
     world.stand.gate.touch()
 
 
-# --- upload and phase commands in real shells ---------------------------------------------------
+# --- root bootstrap command in real shells ------------------------------------------------------
 
 SHELLS = [shell for shell in ("sh", "dash", "bash") if shutil.which(shell)]
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_upload_command_writes_private_file_with_exact_contents(tmp_path, shell):
-    payload = "#!/bin/sh\necho 'quoted \"x\" $y `z`'\n"
-    done = subprocess.run([shutil.which(shell), "-c", upload_command()], input=payload, capture_output=True, text=True,
-                          env={"PATH": os.environ["PATH"], "TMPDIR": str(tmp_path)}, timeout=30)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith(UPLOAD_PREFIX)
-    written = Path(done.stdout[len(UPLOAD_PREFIX):].strip())
-    assert written.parent == tmp_path and written.name.startswith("nervus-enroll-script.")
-    assert written.read_text() == payload
-    assert stat.S_IMODE(written.stat().st_mode) == 0o600
+def test_bootstrap_command_isolates_stdin_discards_unread_password_and_cleans_dir(tmp_path, shell):
+    payload = (
+        "#!/bin/sh\n"
+        "echo \"stdin=[$(cat)]\"\n"
+        "IFS= read -r dec <&9 && echo \"dec=[$dec]\" || { echo 'dec=EOF'; exit 1; }\n"
+    )
+    cmd = bootstrap_command(MARKER, tmp_root=str(tmp_path))
+    p = subprocess.Popen(
+        [shutil.which(shell), "-c", cmd],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={"PATH": os.environ["PATH"]},
+    )
+    # Simulate passwordless/cached sudo leaving the password unread on stdin before script markers.
+    p.stdin.write("secret-unread-password\n")
+    p.stdin.flush()
+    assert p.stdout.readline().strip() == f"{DIRECT_READY} {MARKER}"
+    p.stdin.write(f"{DIRECT_SCRIPT_BEGIN} {MARKER}\n{payload}{DIRECT_SCRIPT_END} {MARKER}\n")
+    p.stdin.flush()
+    assert p.stdout.readline().strip() == "stdin=[]"
+    p.stdin.write(f"{DIRECT_COMMIT} {MARKER}\n")
+    p.stdin.flush()
+    p.stdin.close()
+    rc = p.wait(timeout=10)
+    rest = p.stdout.read()
+    err = p.stderr.read()
+    assert rc == 0, err
+    assert f"dec=[{DIRECT_COMMIT} {MARKER}]" in rest
+    assert "secret-unread-password" not in rest and "secret-unread-password" not in err
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("status", [0, 1, 3])
-def test_phase_command_passes_exit_status_and_isolates_stdin(tmp_path, shell, status):
-    script = tmp_path / "s.sh"
-    script.write_text(f'#!/bin/sh\necho "args=$* stdin=[$(cat)]"\nexit {status}\n')
-    done = subprocess.run([shutil.which(shell), "-c", phase_command(str(script), "setup")],
-                          input="secret left on stdin\n", capture_output=True, text=True,
-                          env={"PATH": os.environ["PATH"]}, timeout=30)
-    assert done.returncode == status and done.stdout == "args=setup stdin=[]\n"
+def test_bootstrap_command_cleans_dir_on_premature_eof(tmp_path, shell):
+    cmd = bootstrap_command(MARKER, tmp_root=str(tmp_path))
+    p = subprocess.Popen(
+        [shutil.which(shell), "-c", cmd],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={"PATH": os.environ["PATH"]},
+    )
+    assert p.stdout.readline().strip() == f"{DIRECT_READY} {MARKER}"
+    p.stdin.write(f"{DIRECT_SCRIPT_BEGIN} {MARKER}\n#!/bin/sh\necho partial\n")
+    p.stdin.flush()
+    p.stdin.close()
+    rc = p.wait(timeout=10)
+    assert rc != 0
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_phase_and_login_command_shapes():
-    assert phase_command("/tmp/nervus-enroll-script.abc", "setup") == "sh /tmp/nervus-enroll-script.abc setup </dev/null"
-    assert phase_command("/tmp/nervus-enroll-script.abc", "commit", "/tmp/nervus-enroll.xyz") == (
-        "sh /tmp/nervus-enroll-script.abc commit /tmp/nervus-enroll.xyz </dev/null")
-    assert phase_command("/tmp/nervus-enroll-script.abc", "undo", "/tmp/nervus-enroll.xyz") == (
-        "sh /tmp/nervus-enroll-script.abc undo /tmp/nervus-enroll.xyz </dev/null")
-    with pytest.raises(ValueError):
-        phase_command("/tmp/s", "commit")
-    with pytest.raises(ValueError):
-        phase_command("/tmp/s", "bogus")
+def test_login_command_shapes():
     assert login_command("true", sudo=False) == "sh -c true"
     assert login_command("echo 'a b'", sudo=True) == "sudo -S -p '' sh -c 'echo '\"'\"'a b'\"'\"''"

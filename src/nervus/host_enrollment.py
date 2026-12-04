@@ -135,10 +135,14 @@ APT_HOOK_PATH = "/etc/apt/apt.conf.d/99nervus-bwrap"
 # ADR-0031: a machine described by hand gains a read-only account alone (question 4).
 READONLY_ACCOUNT = accounts.READONLY_ACCOUNT_KIND
 
-# ADR-0037: markers framing direct-mode setup output over SSH.
-DIRECT_KEEP = "nervus-direct-keep"
+# ADR-0037 (amended 2026-12-04): markers framing direct-mode streaming over SSH.
+DIRECT_READY = "nervus-direct-ready"
+DIRECT_SCRIPT_BEGIN = "nervus-direct-script-begin"
+DIRECT_SCRIPT_END = "nervus-direct-script-end"
 DIRECT_BEGIN = "nervus-direct-begin"
 DIRECT_END = "nervus-direct-end"
+DIRECT_COMMIT = "nervus-direct-commit"
+DIRECT_UNDO = "nervus-direct-undo"
 _DIRECT_HEX = re.compile(r"[0-9a-f]{16,64}")
 
 _TAKEN_OFF = (
@@ -223,11 +227,9 @@ umask 022
 # Once this has begun to change the machine, a stop puts back everything it changed, as nervus not adding
 # the machine does (ADR-0031 question 12).
 changing=
-keep_for_next=
+watchdog=
 patterns=
-mode=${1:-}
-phase_keep=${2:-}
-fail() { keep_for_next=; echo "nervus enrollment: $*" >&2; [ -z "$changing" ] || undo; exit 1; }
+fail() { trap '' PIPE; [ -z "$watchdog" ] || { kill "$watchdog" 2>/dev/null; watchdog=; }; echo "nervus enrollment: $*" >&2; [ -z "$changing" ] || undo; exit 1; }
 say() { echo "nervus enrollment: $*"; }
 
 [ "$(id -u)" = 0 ] || fail "run this as root: end nervus' line with | sudo sh, or with | sh in a root shell"
@@ -275,8 +277,10 @@ put_back() {
 # the hook; and the accounts this made, deleted. The packages it installed stay. Never stops; says what it
 # could not put back.
 undo() {
+  unset IFS
   changing=
-  trap '' HUP INT TERM
+  trap '' HUP INT TERM PIPE
+  [ -z "$watchdog" ] || { kill "$watchdog" 2>/dev/null; watchdog=; }
   back= left=
   for u in $rw $ro; do
     case " $made " in *" $u "*) continue ;; esac
@@ -357,36 +361,6 @@ clean_off() {
   [ -z "$left" ] || fail "nervus added this machine, but could not take its line or sudoers file off$left: take them off by hand"
 }
 
-if [ -n "$direct" ]; then
-  case "$mode" in
-    setup) ;;
-    commit)
-      keep=$phase_keep
-      [ -n "$keep" ] && [ -d "$keep" ] || fail "missing enrollment backup folder"
-      trap '[ -z "$patterns" ] || rm -f "$patterns"; rm -rf "$keep"' EXIT
-      if [ -n "$off" ]; then
-        make_patterns
-        clean_off
-      fi
-      return 0
-      ;;
-    undo)
-      keep=$phase_keep
-      [ -n "$keep" ] && [ -d "$keep" ] || fail "missing enrollment backup folder"
-      trap 'rm -rf "$keep"' EXIT
-      made=
-      [ -f "$keep/made" ] && made=$(cat "$keep/made")
-      lib_was=
-      [ -e "$keep/lib-was" ] && lib_was=yes
-      undo
-      return 0
-      ;;
-    *)
-      fail "direct mode expects setup, commit or undo"
-      ;;
-  esac
-fi
-
 [ -x "$root/usr/sbin/sshd" ] || fail "this machine has no SSH server: install openssh-server, then run this again"
 [ -n "$direct" ] || command -v curl >/dev/null 2>&1 || fail "curl is not installed"
 
@@ -408,8 +382,8 @@ need() {
   command -v "$1" >/dev/null 2>&1 && return 0
   command -v apt-get >/dev/null 2>&1 || fail "$1 is missing and there is no apt-get here: install $2, then run this again"
   say "installing $2"
-  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null \
+  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null 9<&- \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null 9<&- \
     || fail "apt-get could not install $2"
   command -v "$1" >/dev/null 2>&1 || fail "$2 is installed but there is still no $1"
 }
@@ -419,8 +393,8 @@ want() {
   command -v "$1" >/dev/null 2>&1 && return 0
   command -v apt-get >/dev/null 2>&1 || { why="$1 is missing and there is no apt-get here to install $2"; return 1; }
   say "installing $2"
-  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null \
+  DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null 9<&- \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$2" >/dev/null 9<&- \
     || { why="apt-get could not install $2"; return 1; }
   command -v "$1" >/dev/null 2>&1 || { why="$2 is installed but there is still no $1"; return 1; }
 }
@@ -477,7 +451,7 @@ trap '[ -z "$patterns" ] || rm -f "$patterns"' EXIT
 # with the profile and the hook. If nervus does not add the machine, or this stops before it is done, undo
 # puts each back as it was and deletes the accounts this made (ADR-0031 question 12).
 keep=$(mktemp -d /tmp/nervus-enroll.XXXXXX) || fail "cannot make a temporary folder. Nothing here was changed."
-trap '[ -z "$patterns" ] || rm -f "$patterns"; [ -n "$keep_for_next" ] || rm -rf "$keep"' EXIT
+trap '[ -z "$watchdog" ] || kill "$watchdog" 2>/dev/null; [ -z "$patterns" ] || rm -f "$patterns"; rm -rf "$keep"' EXIT
 for u in $rw $ro; do
   getent passwd "$u" >/dev/null 2>&1 || continue
   h=$(getent passwd "$u" | cut -d: -f6)
@@ -694,7 +668,7 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 ls "$root"/etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1 || fail "the SSH server has no host keys in /etc/ssh"
 report=$(mktemp) && answer=$(mktemp) || fail "cannot make a temporary file"
-trap '[ -z "$patterns" ] || rm -f "$patterns"; rm -f "$report" "$answer"; [ -n "$keep_for_next" ] || rm -rf "$keep"' EXIT
+trap '[ -z "$watchdog" ] || kill "$watchdog" 2>/dev/null; [ -z "$patterns" ] || rm -f "$patterns"; rm -f "$report" "$answer"; rm -rf "$keep"' EXIT
 {
   echo "machine-id $machine_id"
   [ $readonly = no ] && echo "nervus-readonly-none $why"
@@ -702,25 +676,35 @@ trap '[ -z "$patterns" ] || rm -f "$patterns"; rm -f "$report" "$answer"; [ -n "
   cat "$root"/etc/ssh/ssh_host_*_key.pub
 } > "$report"
 if [ -n "$direct" ]; then
-  printf '%s\n' "$made" > "$keep/made" || fail "cannot record created accounts for rollback"
-  [ -n "$lib_was" ] && { : > "$keep/lib-was" || fail "cannot record pre-existing folder state for rollback"; }
-  changing=
-  trap - HUP INT TERM
-  keep_for_next=yes
-  printf 'nervus-direct-keep %s %s\n' "$marker" "$keep"
+  trap '' PIPE
+  wait_secs=${NERVUS_DIRECT_WAIT:-120}
+  ( i=0; while [ "$i" -lt "$wait_secs" ]; do sleep 1; i=$((i + 1)); done; kill -TERM "$$" 2>/dev/null ) </dev/null >/dev/null 2>&1 9<&- &
+  watchdog=$!
   printf 'nervus-direct-begin %s\n' "$marker"
   cat "$report"
   printf 'nervus-direct-end %s\n' "$marker"
-  return 0
+  decision=
+  if IFS= read -r decision <&9; then
+    kill "$watchdog" 2>/dev/null
+    watchdog=
+  else
+    kill "$watchdog" 2>/dev/null
+    watchdog=
+    fail "lost connection to nervus before it answered"
+  fi
+  cr=$(printf '\r')
+  decision=${decision%"$cr"}
+  [ "$decision" = "nervus-direct-commit $marker" ] || fail "nervus did not add this machine"
+else
+  say "asking nervus to check and add this machine"
+  if ! status=$(curl -sSk --pinnedpubkey "$pin" -H 'Content-Type: text/plain' --data-binary "@$report" \
+    -o "$answer" -w '%{http_code}' "$url"); then
+    fail "could not reach nervus at $url"
+  fi
+  cat "$answer"
+  # What nervus does not accept is put back as it was (ADR-0031 question 12).
+  [ "$status" = 200 ] || fail "nervus did not add this machine"
 fi
-say "asking nervus to check and add this machine"
-if ! status=$(curl -sSk --pinnedpubkey "$pin" -H 'Content-Type: text/plain' --data-binary "@$report" \
-  -o "$answer" -w '%{http_code}' "$url"); then
-  fail "could not reach nervus at $url"
-fi
-cat "$answer"
-# What nervus does not accept is put back as it was (ADR-0031 question 12).
-[ "$status" = 200 ] || fail "nervus did not add this machine"
 # nervus has added the machine with its new accounts: nothing is put back from here. Only now do the
 # accounts nervus used here before lose nervus' line and sudoers file (ADR-0031 question 11), so a re-add
 # nervus refuses, or cannot hear, leaves them as they were.
@@ -832,7 +816,7 @@ def enroll_script(*, name: str, level: str, origin: str = "", url: str = "", pin
         q_url=shlex.quote(url), q_pin=shlex.quote(pin), q_key=shlex.quote(key), q_plainkey=shlex.quote(plainkey),
         q_own=shlex.quote(own_hash or ""), q_direct=shlex.quote("yes" if direct else ""),
         q_marker=shlex.quote(direct_marker or ""), q_own_salt=shlex.quote(own_salt or ""))
-    call = 'nervus_enroll "$@" </dev/null' if direct else "nervus_enroll </dev/null"
+    call = "nervus_enroll </dev/null"
     return head + _BODY.replace("{readonly_shell}", shell).replace("{call}", call)
 
 
@@ -1175,14 +1159,20 @@ class HostEnrollment:
     async def report(self, value: str, body: str, client: str) -> str:
         return await self._report_body(value, body, client=client, allow_client_address=True)
 
-    async def report_direct(self, value: str, body: str) -> str:
+    async def report_direct(self, value: str, body: str, *,
+                            before_commit: Callable[[], None] | None = None) -> str:
         """Accept a machine's report gathered directly over SSH by Connect (ADR-0037),
-        using the exact same checks, SSH verification, DB commit, and audit log."""
+        using the exact same checks, SSH verification, DB commit, and audit log.
+        `before_commit`, if given, runs inside the database transaction immediately
+        before committing and may raise `Refused` (for instance if the admin SSH
+        channel closed while nervus was verifying)."""
         if len(body.encode("utf-8", "replace")) > REPORT_BYTES:
             raise Refused(413, "the report is too large")
-        return await self._report_body(value, body, client="login", allow_client_address=False)
+        return await self._report_body(value, body, client="login", allow_client_address=False,
+                                       before_commit=before_commit)
 
-    async def _report_body(self, value: str, body: str, *, client: str, allow_client_address: bool) -> str:
+    async def _report_body(self, value: str, body: str, *, client: str, allow_client_address: bool,
+                           before_commit: Callable[[], None] | None = None) -> str:
         code, run_id = self._open(value, "report", client)
         if self.codes.spend(value) is None:
             self.audit.record_result(run_id, TOOL, {"failure_code": "spent"})
@@ -1205,7 +1195,8 @@ class HostEnrollment:
             lines = [line for line in lines if not line.startswith("nervus-")]
             if made.kind == READONLY_ACCOUNT:
                 said = await self._readonly_account(code, made, why_none, made_here,
-                                                    machine_id if MACHINE_ID.fullmatch(machine_id) else None)
+                                                    machine_id if MACHINE_ID.fullmatch(machine_id) else None,
+                                                    before_commit=before_commit)
                 self.codes.finish(code.id, f"{code.name} has the read-only account {made.readonly}")
                 self.audit.record_result(run_id, TOOL, {"readonly_account": made.readonly, "machine_id": machine_id,
                                                         **certs.ssh_ports()})
@@ -1214,7 +1205,8 @@ class HostEnrollment:
             # which in Docker Desktop is Docker's own for every caller (seen at procedure 077's third trial).
             fallback = client if (allow_client_address and self.callers_seen) else ""
             enrolled, replaced, groups, revoked = await self._enroll(
-                code, code.address or fallback, machine_id, lines, made, why_none, made_here)
+                code, code.address or fallback, machine_id, lines, made, why_none, made_here,
+                before_commit=before_commit)
         except Refused as exc:
             self.codes.finish(code.id, f"refused: {exc.message}")
             self.audit.record_result(run_id, TOOL, {"failure_message": exc.message, "machine_id": machine_id,
@@ -1268,7 +1260,7 @@ class HostEnrollment:
                 f"give a token this machine to let a client use it.\n")
 
     async def _enroll(self, code, address: str, machine_id: str, lines: list[str], made, why_none,
-                      made_here: Iterable[str] = ()):
+                      made_here: Iterable[str] = (), *, before_commit: Callable[[], None] | None = None):
         if not MACHINE_ID.fullmatch(machine_id):
             raise Refused(400, f"{machine_id[:40]!r} is not a machine id")
         if code.level == "full":
@@ -1307,6 +1299,8 @@ class HostEnrollment:
         revoked: list[str] = []
 
         def found(db, row, replaced) -> None:
+            if before_commit is not None:
+                before_commit()
             # What nervus found, tied to this enrollment (ADR-0031), kept with the machine in one
             # transaction: a machine kept without it reads as one from before this release, through
             # `agent` (procedure 068, section 12).
@@ -1322,6 +1316,8 @@ class HostEnrollment:
             enrolled, replaced = self.store.add(code.name, address=address, level=code.level, host_keys=keys,
                                                 machine_id=machine_id, enrolled_by=code.made_by,
                                                 reserved=self.reserved(), also=found)
+        except Refused:
+            raise
         except HostRefused as exc:
             raise Refused(409, exc.message) from None
         except Exception as exc:  # nothing was kept: the transaction is undone whole
@@ -1361,7 +1357,8 @@ class HostEnrollment:
         return check_failed("read-only", words, route.username), tuple(g for g in groups if g != route.username)
 
     async def _readonly_account(self, code, made, why_none, made_here: Iterable[str] = (),
-                                machine_id: str | None = None) -> str:
+                                machine_id: str | None = None, *,
+                                before_commit: Callable[[], None] | None = None) -> str:
         """A machine described by hand, given the read-only account alone
         (ADR-0031 question 4): checked as nervus will use it, with the
         known_hosts file's keys, and recorded."""
@@ -1400,8 +1397,12 @@ class HostEnrollment:
             raise Refused(422, f"nervus checked {code.name} and did not record it: {why}")
         groups = accounts.groups_shown(g for g in groups if g != made.readonly)
         try:
+            if before_commit is not None:
+                before_commit()
             self.machine_accounts.record(code.name, enrolled_at=None, readwrite=None, readonly=made.readonly,
                                          groups=groups, why_none=None, made=made_here, machine_id=machine_id)
+        except Refused:
+            raise
         except Exception as exc:  # nothing was recorded
             raise Refused(500, f"nervus could not record {code.name}'s read-only account ({type(exc).__name__}), "
                                f"so it did not add the machine's read-only account") from exc

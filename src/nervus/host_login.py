@@ -3,11 +3,16 @@
 nervus fetches the machine's SSH host key and shows it (`host_key`). The owner
 checks it and types an admin account and its password. This file logs in to the
 machine as that account, becomes root there (it is root, or uses `sudo` with
-that password), uploads ADR-0024's direct-mode enrollment script over the open
-SSH connection, runs Phase 1 (`setup`) as root, verifies and commits the machine
-through `HostEnrollment.report_direct`, and runs Phase 2 (`commit` on accept, or
-`undo` on refusal/error/timeout) over the same connection. Neither `curl` on the
-target nor an inbound connection back to nervus is needed.
+that password), starts one root bootstrap over the open SSH connection that
+creates a `root`-owned `0700` temporary folder in `/tmp`, streams ADR-0024's
+direct-mode enrollment script into a `0600` file inside that folder, runs setup
+in the foreground while keeping the control pipe (fd 9) open, verifies and
+commits the machine through `HostEnrollment.report_direct` (checking the admin
+SSH channel is still open right before committing), and then sends `commit` or
+`undo` over that same pipe. If the SSH connection drops before `commit` arrives,
+the root process on the target receives EOF/`SIGHUP` (or hits its bounded wait
+watchdog) and rolls itself back automatically. Neither `curl` on the target nor
+an inbound connection back to nervus is needed.
 
 This is the only code that ever holds an owner's admin password.
 
@@ -27,13 +32,19 @@ What it holds to:
   first, in case the machine echoes it. A line is read in pieces of bounded
   size, so a machine cannot fill nervus' memory with one.
 - **Whatever `sudo` leaves unread on standard input reaches nothing the
-  script runs.** Every phase runs with its standard input from `/dev/null`.
-- **No one-time code appears on any SSH command line or inside the uploaded
-  script** (ADR-0037); the SSH log filter stays as defence in depth.
+  script runs.** The root bootstrap discards every line before its framed
+  script marker, moves the control pipe to fd 9, and runs the script with
+  fd 0 from `/dev/null`.
+- **Root never executes a file owned by the non-root admin user** (ADR-0037,
+  amended 2026-12-04): `sudo` escalates first, and root itself creates the
+  `0700` folder under `/tmp` and writes the `0600` script inside it.
+- **No one-time code or enrollment script appears on any SSH command line**
+  (ADR-0037); the SSH log filter stays as defence in depth.
 - **The code works for nothing once a run ends, however it ends**: after an
   enrollment, a refusal, a timeout, or a failure of nervus' own.
-- **The temporary script is removed on every exit path**, and if Phase 1
-  succeeded without a commit, Phase 2 `undo` puts the target back as it was.
+- **The temporary folder is removed on every exit path**, and if setup ran
+  without a commit—including when the SSH connection drops mid-check—the
+  target's single root process rolls itself back automatically.
 - **Nothing is attempted in lockdown, without an HTTPS key to pin, or
   without the audit record of the login:** the intent is written before
   nervus connects to anything.
@@ -62,8 +73,8 @@ from nervus.audit import AuditError, AuditLog
 from nervus.enroller import pinned_known_hosts
 from nervus.enrollment_codes import EnrollmentCode, EnrollmentCodes
 from nervus.enrollments import host_keys
-from nervus.host_enrollment import (DIRECT_BEGIN, DIRECT_END, DIRECT_KEEP, REPORT_BYTES, HostEnrollment, Refused,
-                                    unreached)
+from nervus.host_enrollment import (DIRECT_BEGIN, DIRECT_COMMIT, DIRECT_END, DIRECT_READY, DIRECT_SCRIPT_BEGIN,
+                                    DIRECT_SCRIPT_END, DIRECT_UNDO, REPORT_BYTES, HostEnrollment, Refused, unreached)
 
 # The route's tool name, so the audit viewer shows a login and its report together.
 TOOL = "enroll"
@@ -79,7 +90,8 @@ TAIL_LINES = 20
 SUDO_CHECK = "sudo -S -p '' true"
 PIN = re.compile(r"sha256//[A-Za-z0-9+/]{43}=")
 SCRUBBED = "<password>"
-UPLOAD_PREFIX = "nervus-direct-script "
+# Hardcoded sticky /tmp in production (never trusting caller TMPDIR); monkeypatched in unit tests.
+TMP_ROOT = "/tmp"
 # The server's host key types nervus asks for, in order: ed25519 first (question 9), then every other plain key
 # type, so a machine without one still answers. asyncssh's own order puts RSA first.
 HOST_KEY_ALGS = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-ed448",
@@ -102,38 +114,47 @@ def key_file(host_key: str) -> str:
     return f"/etc/ssh/ssh_host_{stem}_key.pub"
 
 
-def _valid_temp_path(path: str, prefix: str) -> bool:
-    """Validate a temporary path printed by the remote shell before passing it
-    back to a later phase or cleanup command."""
-    if not path or len(path) > LINE_CHARS or not path.startswith("/"):
-        return False
-    if any(c in path for c in "\r\n\0"):
-        return False
-    parts = Path(path).parts
-    if ".." in parts:
-        return False
-    name = Path(path).name
-    return name.startswith(prefix) and len(name) > len(prefix)
-
-
-def upload_command() -> str:
-    """Write the enrollment script supplied on standard input to a private
-    temporary file (mode 0600) and print its path framed by UPLOAD_PREFIX.
-    Uses only POSIX shell, mktemp and cat, requiring no SFTP subsystem."""
-    return ('umask 077 && t=$(mktemp "${TMPDIR:-/tmp}/nervus-enroll-script.XXXXXX") '
-            '&& { cat > "$t" || { rm -f "$t"; exit 1; }; } '
-            f'&& printf \'{UPLOAD_PREFIX}%s\\n\' "$t"')
-
-
-def phase_command(script_path: str, mode: str, keep_path: str | None = None) -> str:
-    """Run one phase (`setup`, `commit`, or `undo`) of the uploaded direct
-    enrollment script with standard input from `/dev/null` so nothing `sudo`
-    leaves unread can reach the script."""
-    if mode == "setup":
-        return f"sh {shlex.quote(script_path)} setup </dev/null"
-    if mode in ("commit", "undo") and keep_path:
-        return f"sh {shlex.quote(script_path)} {mode} {shlex.quote(keep_path)} </dev/null"
-    raise ValueError(f"invalid direct enrollment phase: {mode!r}")
+def bootstrap_command(marker: str, *, tmp_root: str | None = None) -> str:
+    """Root bootstrap run inside the single SSH root/sudo session (ADR-0037,
+    amended 2026-12-04): create a root-owned 0700 folder under `/tmp`, move
+    stdin to fd 9 so the script's fd 0 is `/dev/null`, signal readiness, skip
+    any unread line (such as a sudo password on NOPASSWD/cached sudo), write
+    the framed script to a 0600 file inside that folder, run it in the
+    foreground with fd 9 open for commit/undo, and remove the folder on exit or
+    signal."""
+    root = TMP_ROOT if tmp_root is None else tmp_root
+    prefix = root.rstrip("/")
+    q_tpl = shlex.quote(f"{prefix}/nervus-enroll-run.XXXXXX")
+    q_ready = shlex.quote(f"{DIRECT_READY} {marker}")
+    q_begin = shlex.quote(f"{DIRECT_SCRIPT_BEGIN} {marker}")
+    q_end = shlex.quote(f"{DIRECT_SCRIPT_END} {marker}")
+    return (
+        "umask 077\n"
+        f"d=$(mktemp -d {q_tpl}) || exit 1\n"
+        's="$d/script"\n'
+        'trap \'rm -rf "$d"\' EXIT\n'
+        'trap \'rm -rf "$d"; exit 1\' HUP INT TERM\n'
+        "exec 9<&0 </dev/null\n"
+        "cr=$(printf '\\r')\n"
+        f"printf '%s\\n' {q_ready}\n"
+        "found=\n"
+        "while IFS= read -r line <&9; do\n"
+        '  line=${line%"$cr"}\n'
+        f'  if [ "$line" = {q_begin} ]; then found=yes; break; fi\n'
+        "done\n"
+        '[ -n "$found" ] || exit 1\n'
+        "ended=\n"
+        "while IFS= read -r line <&9; do\n"
+        '  line=${line%"$cr"}\n'
+        f'  if [ "$line" = {q_end} ]; then ended=yes; break; fi\n'
+        '  printf \'%s\\n\' "$line"\n'
+        'done > "$s"\n'
+        '[ -n "$ended" ] || exit 1\n'
+        'sh "$s" </dev/null\n'
+        "rc=$?\n"
+        'rm -rf "$d"\n'
+        'exit "$rc"'
+    )
 
 
 def login_command(root: str, *, sudo: bool) -> str:
@@ -302,7 +323,8 @@ class LoginEnrollment:
         scrub = lambda text: _scrubbed(text, password)  # noqa: E731
         tail: deque[str] = deque(maxlen=TAIL_LINES)
         state = {"run_id": None, "conn": None, "status": None, "last_error_step": None,
-                 "script_path": None, "keep_path": None, "sudo": False}
+                 "process": None, "marker": None, "readers": None,
+                 "awaiting_decision": False, "decision_sent": False}
         outcome: str | None = None
         try:
             async with asyncio.timeout(self.run_seconds) as limit:
@@ -324,7 +346,7 @@ class LoginEnrollment:
             print(scrub(f"nervus: a login enrollment failed: {type(exc).__name__}: {exc}"), file=sys.stderr,
                   flush=True)
         finally:
-            await self._cleanup(run, state, tail, scrub, password=password)
+            await self._cleanup(run, state)
             self._end(run, state, scrub(outcome or "nervus stopped before it finished"))
             password = ""  # nothing of it stays beyond the run
 
@@ -341,31 +363,35 @@ class LoginEnrollment:
             return tail[-1]
         return f"the script ended with status {status}"
 
-    async def _cleanup(self, run: LoginRun, state: dict, tail: deque, scrub: Callable[[str], str], *,
-                       password: str) -> None:
-        """Before closing the connection: roll back an uncommitted Phase 1 setup
-        (for instance after a timeout or unexpected error), then always remove
-        the uploaded temporary script."""
-        conn = state["conn"]
-        if conn is None:
-            return
-        script_path, keep_path = state["script_path"], state["keep_path"]
+    async def _cleanup(self, run: LoginRun, state: dict) -> None:
+        """Before closing the connection: if the target root process is waiting
+        on fd 9 without a decision yet (for instance after a timeout or error
+        during verification), send undo and wait briefly for rollback; otherwise
+        close stdin and signal it so Phase 1's trap rolls back."""
+        process = state["process"]
+        readers = state["readers"]
+        marker = state["marker"]
         try:
-            async with asyncio.timeout(CHECK_SECONDS):
-                if keep_path and script_path and not run.enrolled:
-                    state["keep_path"] = None
+            if process is not None and not state["decision_sent"]:
+                if state["awaiting_decision"] and marker and not run.enrolled:
                     with contextlib.suppress(Exception):
-                        await self._run_phase(
-                            conn, run, state, tail, scrub,
-                            command=login_command(phase_command(script_path, "undo", keep_path), sudo=state["sudo"]),
-                            password=password, sudo=state["sudo"], record_status=False,
-                        )
-                if script_path:
-                    state["script_path"] = None
+                        async with asyncio.timeout(CHECK_SECONDS):
+                            await self._send_decision(process, f"{DIRECT_UNDO} {marker}", state)
+                            await self._finish_process(process, readers, state, send_eof=False, record_status=False)
+                else:
                     with contextlib.suppress(Exception):
-                        await conn.run(f"rm -f {shlex.quote(script_path)}", check=False, timeout=CHECK_SECONDS)
-        except TimeoutError:
-            pass
+                        process.stdin.write_eof()
+                    with contextlib.suppress(Exception):
+                        process.terminate()
+        finally:
+            if readers is not None:
+                for task in readers:
+                    if not task.done():
+                        task.cancel()
+                with contextlib.suppress(Exception):
+                    await asyncio.gather(*readers, return_exceptions=True)
+                state["readers"] = None
+            state["process"] = None
 
     def _end(self, run: LoginRun, state: dict, outcome: str) -> None:
         """However the run ended: close the connection, make the code work for
@@ -425,36 +451,120 @@ class LoginEnrollment:
         self._step(run, f"logged in as {login}", scrub)
 
         root = await self._become_root(conn, login, password, scrub, run)
-        state["sudo"] = not root
-        script_path = await self._upload(conn, script_text)
-        state["script_path"] = script_path
-
+        state["marker"] = marker
         self._step(run, f"pushing and running nervus' enrollment script for {run.level} as root", scrub)
-        keep_path, report_body = await self._run_phase(
-            conn, run, state, tail, scrub,
-            command=login_command(phase_command(script_path, "setup"), sudo=not root),
-            password=password, sudo=not root, marker=marker,
+
+        process = await conn.create_process(
+            login_command(bootstrap_command(marker), sudo=not root),
+            encoding="utf-8", errors="replace",
         )
-        if state["status"] != 0:
-            # Phase 1 already ran undo() and deleted its own backup folder on failure.
+        state["process"] = process
+
+        ready_line = f"{DIRECT_READY} {marker}"
+        begin_line = f"{DIRECT_BEGIN} {marker}"
+        end_line = f"{DIRECT_END} {marker}"
+        ready_event, report_event, stdout_done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        parsed: dict[str, object] = {"in_report": False, "done": False, "lines": [], "bytes": 0, "oversized": False}
+
+        async def read_stream(reader, errors: bool) -> None:
+            limit = (REPORT_LINE_CHARS if not errors else LINE_CHARS) + len(password)
+            try:
+                async for raw in _lines(reader, limit):
+                    if not errors:
+                        if not ready_event.is_set() and raw == ready_line:
+                            ready_event.set()
+                            continue
+                        if parsed["in_report"]:
+                            if raw == end_line:
+                                parsed["in_report"] = False
+                                parsed["done"] = True
+                                report_event.set()
+                            elif not parsed["oversized"]:
+                                encoded = len(raw.encode("utf-8", "replace")) + 1
+                                if int(parsed["bytes"]) + encoded > REPORT_BYTES:
+                                    parsed["oversized"] = True
+                                else:
+                                    parsed["bytes"] = int(parsed["bytes"]) + encoded
+                                    parsed["lines"].append(raw)
+                            continue
+                        if raw == begin_line:
+                            parsed["in_report"] = True
+                            parsed["done"] = False
+                            parsed["lines"] = []
+                            parsed["bytes"] = 0
+                            parsed["oversized"] = False
+                            continue
+                    line = scrub(raw)[:LINE_CHARS]
+                    step = next((line[len(p):] for p in STEP_PREFIXES if line.startswith(p)), None)
+                    if step is None:
+                        tail.append(line)
+                        continue
+                    self._step(run, step, scrub)
+                    if errors:
+                        state["last_error_step"] = step
+            finally:
+                if not errors:
+                    stdout_done.set()
+
+        readers = (asyncio.create_task(read_stream(process.stdout, False)),
+                   asyncio.create_task(read_stream(process.stderr, True)))
+        state["readers"] = readers
+
+        if not root:
+            try:
+                process.stdin.write(password + "\n")
+                await process.stdin.drain()
+            except (OSError, asyncssh.Error):
+                pass  # the machine ended the command already; what it printed says why
+
+        try:
+            await self._wait_until(ready_event, stdout_done, timeout=CHECK_SECONDS)
+        except TimeoutError:
+            raise LoginRefused("the machine did not start nervus' enrollment bootstrap in time") from None
+        if not ready_event.is_set():
+            await self._finish_process(process, readers, state, send_eof=True)
+            if state["status"] == 0:
+                raise LoginRefused("the machine did not start nervus' enrollment bootstrap")
             return
-        if not keep_path or report_body is None:
-            if keep_path:
-                state["keep_path"] = keep_path
-            raise LoginRefused("the machine did not return a complete enrollment report")
-        state["keep_path"] = keep_path
+
+        end_marker = f"{DIRECT_SCRIPT_END} {marker}"
+        if end_marker in script_text:
+            raise RuntimeError("enrollment script unexpectedly contained stream terminator")
+        trailing = "" if script_text.endswith("\n") else "\n"
+        payload = f"{DIRECT_SCRIPT_BEGIN} {marker}\n{script_text}{trailing}{end_marker}\n"
+        try:
+            process.stdin.write(payload)
+            await process.stdin.drain()
+        except (OSError, asyncssh.Error):
+            await self._finish_process(process, readers, state, send_eof=False)
+            raise LoginRefused("lost connection while sending nervus' enrollment script") from None
+
+        await self._wait_until(report_event, stdout_done)
+        if not report_event.is_set():
+            await self._finish_process(process, readers, state, send_eof=True)
+            if state["status"] == 0:
+                raise LoginRefused("the machine did not return a complete enrollment report")
+            return
+
+        if parsed["oversized"]:
+            report_body = "x" * (REPORT_BYTES + 1)
+        else:
+            lines = parsed["lines"]
+            report_body = "\n".join(lines) + ("\n" if lines else "")
+
+        state["awaiting_decision"] = True
+
+        def ensure_alive() -> None:
+            if stdout_done.is_set() or conn.is_closed() or process.is_closing():
+                raise Refused(409, "lost connection to the machine before enrollment finished")
 
         self._step(run, "asking nervus to check and add this machine", scrub)
         try:
-            answer = await self.enrollment.report_direct(code_value, report_body)
+            answer = await self.enrollment.report_direct(code_value, report_body, before_commit=ensure_alive)
         except Refused as exc:
             self._step(run, exc.message, scrub)
-            state["keep_path"] = None
-            await self._run_phase(
-                conn, run, state, tail, scrub,
-                command=login_command(phase_command(script_path, "undo", keep_path), sudo=not root),
-                password=password, sudo=not root, record_status=False,
-            )
+            await self._send_decision(process, f"{DIRECT_UNDO} {marker}", state)
+            await self._finish_process(process, readers, state, send_eof=False)
             state["status"] = 1
             return
         except AuditError:
@@ -465,12 +575,8 @@ class LoginEnrollment:
             if step:
                 self._step(run, step, scrub)
 
-        state["keep_path"] = None
-        await self._run_phase(
-            conn, run, state, tail, scrub,
-            command=login_command(phase_command(script_path, "commit", keep_path), sudo=not root),
-            password=password, sudo=not root,
-        )
+        await self._send_decision(process, f"{DIRECT_COMMIT} {marker}", state)
+        await self._finish_process(process, readers, state, send_eof=False)
 
     def _refusal(self, fields: dict, reason: str) -> None:
         try:
@@ -542,93 +648,54 @@ class LoginEnrollment:
         except (OSError, asyncssh.Error) as exc:
             raise LoginRefused(f"the machine did not answer `{command.split()[0]}` ({type(exc).__name__})") from None
 
-    async def _upload(self, conn, script_text: str) -> str:
-        """Send the direct enrollment script over the open SSH channel to a
-        mode-0600 temp file and return its validated path."""
+    async def _wait_until(self, target: asyncio.Event, closed: asyncio.Event, *,
+                          timeout: float | None = None) -> None:
+        """Wait until either `target` is set or stdout reaches EOF (`closed`)."""
+        if target.is_set() or closed.is_set():
+            return
+        t_target = asyncio.create_task(target.wait())
+        t_closed = asyncio.create_task(closed.wait())
         try:
-            done = await conn.run(upload_command(), input=script_text, check=False, timeout=CHECK_SECONDS)
-        except (OSError, asyncssh.Error) as exc:
-            raise LoginRefused(f"could not send the enrollment script to the machine ({type(exc).__name__})") from None
-        if done.exit_status != 0:
-            said = [line for line in str(done.stderr or "").splitlines() if line.strip()]
-            why = said[-1][:LINE_CHARS] if said else f"exit {done.exit_status}"
-            raise LoginRefused(f"could not write the temporary enrollment script on the machine ({why})")
-        for raw in str(done.stdout or "").splitlines():
-            if raw.startswith(UPLOAD_PREFIX):
-                path = raw[len(UPLOAD_PREFIX):].strip()
-                if _valid_temp_path(path, "nervus-enroll-script."):
-                    return path
-        raise LoginRefused("the machine did not return a valid temporary script path")
+            done, pending = await asyncio.wait((t_target, t_closed), timeout=timeout,
+                                               return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            with contextlib.suppress(Exception):
+                await asyncio.gather(*pending, return_exceptions=True)
+            if not done:
+                raise TimeoutError()
+        except asyncio.CancelledError:
+            for task in (t_target, t_closed):
+                if not task.done():
+                    task.cancel()
+            with contextlib.suppress(Exception):
+                await asyncio.gather(t_target, t_closed, return_exceptions=True)
+            raise
 
-    async def _run_phase(self, conn, run: LoginRun, state: dict, tail: deque, scrub, *, command: str,
-                         password: str, sudo: bool, marker: str | None = None,
-                         record_status: bool = True) -> tuple[str | None, str | None]:
-        """Run one phase command over SSH, streaming step lines into `run.lines`.
-        When `marker` is given (Phase 1 `setup`), also parse and return the
-        framed `(keep_path, report_body)` without exposing protocol lines to the
-        UI or tail."""
-        process = await conn.create_process(command, encoding="utf-8", errors="replace")
-        try:
-            if sudo:
-                process.stdin.write(password + "\n")
+    async def _send_decision(self, process, line: str, state: dict) -> None:
+        """Send `commit` or `undo` on the open stdin pipe and close it."""
+        state["decision_sent"] = True
+        state["awaiting_decision"] = False
+        with contextlib.suppress(OSError, asyncssh.Error):
+            process.stdin.write(line + "\n")
+            await process.stdin.drain()
+        with contextlib.suppress(OSError, asyncssh.Error):
             process.stdin.write_eof()
+
+    async def _finish_process(self, process, readers, state: dict, *, send_eof: bool,
+                              record_status: bool = True) -> None:
+        """Wait for stdout/stderr readers and remote process exit, recording its status."""
+        if send_eof:
+            with contextlib.suppress(OSError, asyncssh.Error):
+                process.stdin.write_eof()
+        await asyncio.gather(*readers, return_exceptions=True)
+        state["readers"] = None
+        try:
+            done = await process.wait()
+            status = done.exit_status if done.exit_status is not None else -1
         except (OSError, asyncssh.Error):
-            pass  # the machine ended the command already; what it printed says why
-
-        keep_prefix = f"{DIRECT_KEEP} {marker} " if marker else ""
-        begin_line = f"{DIRECT_BEGIN} {marker}" if marker else ""
-        end_line = f"{DIRECT_END} {marker}" if marker else ""
-        parsed: dict[str, object] = {"keep": None, "in_report": False, "done": False,
-                                     "lines": [], "bytes": 0, "oversized": False}
-
-        async def read(reader, errors: bool) -> None:
-            limit = (REPORT_LINE_CHARS if (marker and not errors) else LINE_CHARS) + len(password)
-            async for raw in _lines(reader, limit):
-                if marker and not errors:
-                    if parsed["in_report"]:
-                        if raw == end_line:
-                            parsed["in_report"] = False
-                            parsed["done"] = True
-                        elif not parsed["oversized"]:
-                            encoded = len(raw.encode("utf-8", "replace")) + 1
-                            if int(parsed["bytes"]) + encoded > REPORT_BYTES:
-                                parsed["oversized"] = True
-                            else:
-                                parsed["bytes"] = int(parsed["bytes"]) + encoded
-                                parsed["lines"].append(raw)
-                        continue
-                    if raw.startswith(keep_prefix):
-                        candidate = raw[len(keep_prefix):].strip()
-                        if _valid_temp_path(candidate, "nervus-enroll."):
-                            parsed["keep"] = candidate
-                        continue
-                    if raw == begin_line:
-                        parsed["in_report"] = True
-                        parsed["done"] = False
-                        parsed["lines"] = []
-                        parsed["bytes"] = 0
-                        parsed["oversized"] = False
-                        continue
-                line = scrub(raw)[:LINE_CHARS]
-                step = next((line[len(p):] for p in STEP_PREFIXES if line.startswith(p)), None)
-                if step is None:
-                    tail.append(line)
-                    continue
-                self._step(run, step, scrub)
-                if errors:
-                    state["last_error_step"] = step
-
-        await asyncio.gather(read(process.stdout, False), read(process.stderr, True))
-        done = await process.wait()
+            status = -1
+        state["process"] = None
+        state["awaiting_decision"] = False
         if record_status:
-            state["status"] = done.exit_status if done.exit_status is not None else -1
-        if not marker:
-            return None, None
-        if parsed["oversized"]:
-            body: str | None = "x" * (REPORT_BYTES + 1)
-        elif parsed["done"]:
-            lines = parsed["lines"]
-            body = "\n".join(lines) + ("\n" if lines else "")
-        else:
-            body = None
-        return parsed["keep"], body
+            state["status"] = status

@@ -41,7 +41,7 @@
 
 name: nervus
 
-x-image: &image "${NERVUS_IMAGE:?give NERVUS_IMAGE, the image's registry path, as the release page's line does}:${NERVUS_VERSION:-0.7.1}"
+x-image: &image "${NERVUS_IMAGE:?give NERVUS_IMAGE, the image's registry path, as the release page's line does}:${NERVUS_VERSION:-0.7.2}"
 
 # nervus' own log is Docker's (ADR-0028), kept in Docker's rotating store: its health check answers twice a
 # minute, and Docker's default log never stops growing (found by the first trial, procedure 074).

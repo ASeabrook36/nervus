@@ -11,9 +11,11 @@ under its folder, and its su fails as bwrap does there until nervus' profile
 is loaded. Procedure 036 tried the
 read-only shell itself on real machines; the trial in step 6 runs this."""
 
+import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -824,51 +826,55 @@ def _direct_script(level="standard", nervus_machine=ELSEWHERE, **extra):
     )
 
 
-def _run_direct(machine, script_text, *args, shell="sh", **env):
+def _start_direct(machine, script_text, *, shell="sh", reset_signals=False, **env):
+    """Run direct-mode script with fd 9 wired to stdin (as host_login's root bootstrap does)
+    and real `sleep` so the watchdog actually waits."""
     path = machine.w / "nervus-enroll-direct.sh"
     path.write_text(script_text)
     (machine.w / "tmp").mkdir(exist_ok=True)
+    # Replace the instant `true` sleep stand-in with real sleep so the watchdog works for real.
+    sleep_bin = machine.bin / "sleep"
+    if sleep_bin.exists() or sleep_bin.is_symlink():
+        sleep_bin.unlink()
+    sleep_bin.symlink_to(shutil.which("sleep"))
     base = {"PATH": str(machine.bin), "W": str(machine.w), "NERVUS_ENROLL_ROOT": str(machine.root), "LANG": "C",
             "TMPDIR": str(machine.w / "tmp")}
-    return subprocess.run([shutil.which(shell), str(path), *args], capture_output=True, text=True,
-                          env={**base, **env}, timeout=30)
+    exe = shutil.which(shell)
+
+    def _reset():
+        os.setsid()
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    return subprocess.Popen(
+        [exe, "-c", 'exec 9<&0 </dev/null; exec "$1" "$2" </dev/null', "_", exe, str(path)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**base, **env}, preexec_fn=_reset if reset_signals else None,
+    )
 
 
-def _extract_direct(stdout: str, marker: str = DIRECT_MARKER):
-    keep = None
+def _read_direct_report(proc, marker: str = DIRECT_MARKER):
     in_report = False
     report_lines = []
     ended = False
-    for line in stdout.splitlines():
-        if line.startswith(f"nervus-direct-keep {marker} "):
-            keep = line.split(" ", 2)[2]
-        elif line == f"nervus-direct-begin {marker}":
+    while True:
+        raw = proc.stdout.readline()
+        if not raw:
+            break
+        line = raw.rstrip("\r\n")
+        if line == f"nervus-direct-begin {marker}":
             in_report = True
         elif line == f"nervus-direct-end {marker}":
-            in_report = False
             ended = True
+            break
         elif in_report:
             report_lines.append(line)
-    return keep, "\n".join(report_lines) + ("\n" if report_lines else ""), ended
+    return "\n".join(report_lines) + ("\n" if report_lines else ""), ended
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_direct_setup_runs_without_curl_and_emits_framed_report_and_keep(machine, shell):
-    machine.without("curl")
-    script = _direct_script("standard")
-    done = _run_direct(machine, script, "setup", shell=shell)
-    assert done.returncode == 0, done.stderr
-    keep, report, ended = _extract_direct(done.stdout)
-    assert ended and keep is not None and Path(keep).is_dir()
-    assert f"machine-id {MACHINE}" in report
-    assert f"nervus-made {RW}" in report and f"nervus-made {RO}" in report
-    assert HOST_KEY in report
-    assert KEY in machine.keys_of(RW) and KEY in machine.keys_of(RO)
-    assert not any(entry.startswith("curl ") for entry in machine.log)
-
-
-@pytest.mark.parametrize("shell", SHELLS)
-def test_direct_commit_cleans_off_accounts_and_deletes_keep(machine, shell):
+def test_direct_commit_runs_without_curl_cleans_off_accounts_and_deletes_keep(machine, shell):
     machine.without("curl")
     other_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherUserKeyNotNervus0123456789abcdefghijk owner@laptop\n"
     machine.add_user("oldagent", keys=f"cert-authority {KEY}\n{other_key}")
@@ -876,22 +882,36 @@ def test_direct_commit_cleans_off_accounts_and_deletes_keep(machine, shell):
     old_sudo.write_text("oldagent ALL=(ALL) NOPASSWD: ALL\n")
 
     script = _direct_script("standard", off=("oldagent",))
-    setup = _run_direct(machine, script, "setup", shell=shell)
-    assert setup.returncode == 0, setup.stderr
-    keep, _, ended = _extract_direct(setup.stdout)
-    assert ended and Path(keep).is_dir()
-    # ADR-0031 Q11: old account is still untouched before commit.
-    assert KEY in machine.keys_of("oldagent") and old_sudo.exists()
+    proc = _start_direct(machine, script, shell=shell)
+    try:
+        report, ended = _read_direct_report(proc)
+        assert ended
+        assert f"machine-id {MACHINE}" in report
+        assert f"nervus-made {RW}" in report and f"nervus-made {RO}" in report
+        assert HOST_KEY in report
+        assert KEY in machine.keys_of(RW) and KEY in machine.keys_of(RO)
+        assert not any(entry.startswith("curl ") for entry in machine.log)
+        # ADR-0031 Q11: old account is still untouched while waiting for commit.
+        assert KEY in machine.keys_of("oldagent") and old_sudo.exists()
 
-    commit = _run_direct(machine, script, "commit", keep, shell=shell)
-    assert commit.returncode == 0, commit.stderr
-    assert not Path(keep).exists()
+        proc.stdin.write(f"nervus-direct-commit {DIRECT_MARKER}\n")
+        proc.stdin.flush()
+        proc.stdin.close()
+        rc = proc.wait(timeout=10)
+        err = proc.stderr.read()
+        assert rc == 0, err
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
     assert not old_sudo.exists()
     assert KEY not in machine.keys_of("oldagent") and other_key.strip() in machine.keys_of("oldagent")
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_direct_undo_restores_everything_and_deletes_new_accounts_and_keep(tmp_path, shell):
+@pytest.mark.parametrize("how", ["undo", "eof", "wrong-marker"])
+def test_direct_undo_eof_or_wrong_marker_restores_everything_and_deletes_new_accounts(tmp_path, shell, how):
     machine = Machine(tmp_path, restricted=True)
     machine.without("curl")
     prior_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPriorKeyForExistingUser0123456789abcdefgh prior@box\n"
@@ -899,29 +919,118 @@ def test_direct_undo_restores_everything_and_deletes_new_accounts_and_keep(tmp_p
     machine.sudoers.write_text("# pre-existing sudoers\n")
 
     script = _direct_script("full")
-    setup = _run_direct(machine, script, "setup", shell=shell, USERNS_RESTRICTED="1")
-    assert setup.returncode == 0, setup.stderr
-    keep, _, ended = _extract_direct(setup.stdout)
-    assert ended and Path(keep).is_dir()
-    assert machine.exists(RO) and KEY in machine.keys_of(RW) and machine.copy.exists() and machine.profile.exists()
+    proc = _start_direct(machine, script, shell=shell, USERNS_RESTRICTED="1")
+    try:
+        _, ended = _read_direct_report(proc)
+        assert ended
+        assert machine.exists(RO) and KEY in machine.keys_of(RW) and machine.copy.exists() and machine.profile.exists()
 
-    undone = _run_direct(machine, script, "undo", keep, shell=shell, USERNS_RESTRICTED="1")
-    assert undone.returncode == 0, undone.stderr
-    assert not Path(keep).exists()
+        if how == "undo":
+            proc.stdin.write(f"nervus-direct-undo {DIRECT_MARKER}\n")
+            proc.stdin.flush()
+        elif how == "wrong-marker":
+            proc.stdin.write("nervus-direct-commit 0000000000000000\n")
+            proc.stdin.flush()
+        proc.stdin.close()
+        rc = proc.wait(timeout=10)
+        err = proc.stderr.read()
+        assert rc != 0
+        if how == "eof":
+            assert "lost connection to nervus before it answered" in err
+        else:
+            assert "nervus did not add this machine" in err
+        assert "so this put back what was here before it ran" in err
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
     assert not machine.exists(RO)
     assert machine.exists(RW) and machine.keys_of(RW) == prior_key
     assert machine.sudoers.read_text() == "# pre-existing sudoers\n"
     assert not machine.copy.exists() and not machine.profile.exists() and not machine.hook.exists()
     assert not machine.shell.exists() and not machine.shell.parent.exists()
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_direct_dropped_connection_with_closed_stdout_stderr_rolls_back_despite_sigpipe(machine, shell):
+    """When sshd drops a connection, stdout/stderr pipes close along with stdin:
+    writing rollback messages to closed stderr must not kill the script with
+    SIGPIPE before undo() finishes."""
+    machine.without("curl")
+    script = _direct_script("standard")
+    proc = _start_direct(machine, script, shell=shell)
+    try:
+        _, ended = _read_direct_report(proc)
+        assert ended and machine.exists(RW) and machine.exists(RO)
+        # Close stdout and stderr first so any echo during fail()/undo() hits EPIPE/SIGPIPE,
+        # then close stdin (EOF on fd 9) exactly as sshd does on disconnect.
+        proc.stdout.close()
+        proc.stderr.close()
+        proc.stdin.close()
+        rc = proc.wait(timeout=10)
+        assert rc != 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    assert not machine.exists(RW) and not machine.exists(RO)
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_direct_sighup_while_waiting_rolls_back_automatically(machine, shell):
+    machine.without("curl")
+    script = _direct_script("standard")
+    proc = _start_direct(machine, script, shell=shell, reset_signals=True)
+    try:
+        _, ended = _read_direct_report(proc)
+        assert ended and machine.exists(RW) and machine.exists(RO)
+        # Keep stdin open and send SIGHUP as sshd does on disconnect.
+        os.killpg(proc.pid, signal.SIGHUP)
+        rc = proc.wait(timeout=10)
+        err = proc.stderr.read()
+        assert rc != 0 and "stopped before it finished" in err
+    finally:
+        proc.stdin.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    assert not machine.exists(RW) and not machine.exists(RO)
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_direct_watchdog_timeout_rolls_back_on_silent_blackhole(machine, shell):
+    machine.without("curl")
+    script = _direct_script("standard")
+    proc = _start_direct(machine, script, shell=shell, NERVUS_DIRECT_WAIT="1")
+    try:
+        _, ended = _read_direct_report(proc)
+        assert ended and machine.exists(RW) and machine.exists(RO)
+        # Keep stdin open with no signal: silent blackhole drop. Watchdog must roll back.
+        rc = proc.wait(timeout=5)
+        err = proc.stderr.read()
+        assert rc != 0 and "stopped before it finished" in err
+    finally:
+        proc.stdin.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    assert not machine.exists(RW) and not machine.exists(RO)
+    assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
 
 
 def test_direct_full_refuses_nervus_own_machine_via_own_salt(machine):
     machine.without("curl")
     script = _direct_script("full", nervus_machine=MACHINE)
     assert MACHINE not in script
-    done = _run_direct(machine, script, "setup")
-    assert done.returncode != 0
-    assert "nervus never holds root there" in done.stderr
+    proc = _start_direct(machine, script)
+    proc.stdin.close()
+    rc = proc.wait(timeout=10)
+    err = proc.stderr.read()
+    assert rc != 0
+    assert "nervus never holds root there" in err
     assert not machine.exists(RW) and not machine.exists(RO)
     assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
 
@@ -929,17 +1038,10 @@ def test_direct_full_refuses_nervus_own_machine_via_own_salt(machine):
 def test_direct_setup_failure_rolls_back_and_deletes_keep(machine):
     machine.without("curl")
     script = _direct_script("read-only")
-    done = _run_direct(machine, script, "setup", SU_FAILS="1")
-    assert done.returncode != 0
+    proc = _start_direct(machine, script, SU_FAILS="1")
+    proc.stdin.close()
+    rc = proc.wait(timeout=10)
+    assert rc != 0
     assert not machine.exists(RO)
     assert list((machine.w / "tmp").glob("nervus-enroll.*")) == []
-
-
-def test_direct_rejects_bad_subcommand_or_missing_keep(machine):
-    machine.without("curl")
-    script = _direct_script("standard")
-    bad = _run_direct(machine, script, "bogus")
-    assert bad.returncode != 0
-    missing = _run_direct(machine, script, "undo", str(machine.w / "tmp" / "nervus-enroll.missing"))
-    assert missing.returncode != 0
 
