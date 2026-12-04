@@ -199,9 +199,11 @@ def test_the_page_is_printed_and_written_with_its_title_tag_and_the_releases_cha
     assert page in done.stdout
     assert f"title        nervus {NUMBER}" in done.stdout
     assert f"tag          v{NUMBER}, on commit {sha}" in done.stdout
-    # The release's own section, below a heading of its own, and no other release's.
-    changes = page.split(f"## What {NUMBER} changes\n", 1)[1]
+    # The release's own section leads the page, ahead of the install/upgrade commands, with no other release's.
+    assert page.startswith(f"## What {NUMBER} changes\n")
+    changes = page.split(f"## What {NUMBER} changes\n", 1)[1].split("\n---\n", 1)[0]
     assert changes.startswith("\nExported 2026-11-20.\n") and "**What each client must do:** nothing." in changes
+    assert page.index(f"## What {NUMBER} changes") < page.index("## Install")
     assert "the one before" not in page and "## 0.6.0" not in page
     # The next step: the release, its tag on the export commit, the file attached, the description pasted.
     assert f"the tag v{NUMBER}, on commit {sha}, the export commit" in done.stdout

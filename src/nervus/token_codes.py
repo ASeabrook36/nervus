@@ -31,7 +31,7 @@ import secrets
 import time
 from dataclasses import dataclass
 
-from nervus.database import TOKEN_BYTES, Database
+from nervus.database import TOKEN_BYTES, Database, _assigned, _token, revoke_token_in
 
 CODE_SECONDS = 15 * 60
 CODE_BYTES = 24  # 192 random bits, in a URL
@@ -205,3 +205,37 @@ class TokenCodes:
 def _token_exists(db, token_id: str) -> bool:
     return db.execute("SELECT 1 FROM issued_token WHERE id = ? UNION SELECT 1 FROM assigned_token WHERE id = ?",
                       (token_id, token_id)).fetchone() is not None
+
+
+def silent_readwrite_tokens(db, machine: str) -> list[tuple[str, tuple[str, ...]]]:
+    """UI-issued tokens stored without a macOS Keychain prompt (`prompt=0`) that have
+    read-write access to `machine` (ADR-0038 question 3).
+
+    Returns sorted `(token_id, other_hosts)` pairs where `other_hosts` are any other
+    machines the token also reaches (for warning about collateral impact). Tokens
+    without a `token_code` row default to `prompt=True` and are excluded.
+    """
+    prompts = {
+        row[0]: bool(row[1])
+        for row in db.execute(
+            "SELECT c.token_id, COALESCE(o.prompt, 1) "
+            "FROM token_code c LEFT JOIN token_code_options o ON o.code_id = c.id "
+            "ORDER BY c.made_at, c.id"
+        ).fetchall()
+    }
+    plain = db.execute("SELECT id, client, project, hosts FROM issued_token").fetchall()
+    assigned = db.execute("SELECT id, client, project, levels FROM assigned_token").fetchall()
+    found: list[tuple[str, tuple[str, ...]]] = []
+    for token in [_token(row) for row in plain] + [_assigned(row) for row in assigned]:
+        if machine in token.hosts and machine not in token.readonly and prompts.get(token.id, True) is False:
+            found.append((token.id, tuple(sorted(token.hosts - {machine}))))
+    return sorted(found, key=lambda pair: pair[0])
+
+
+def revoke_silent_for_full(db, machine: str) -> list[str]:
+    """Atomically revoke every silent (`prompt=0`) read-write UI token naming `machine`
+    inside an open write transaction (ADR-0038 question 3). Returns revoked token ids."""
+    victims = [token_id for token_id, _ in silent_readwrite_tokens(db, machine)]
+    for token_id in victims:
+        revoke_token_in(db, token_id)
+    return victims

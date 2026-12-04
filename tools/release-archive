@@ -54,16 +54,15 @@ that fails:
      a nervus-<number>.tar.gz there is always one this tool made whole and checked. It prints the
      archive's name, size and SHA-256. Then the release page: its title, "nervus <number>", and its
      tag, "v<number>", on the commit, each a field of its own on the release form; and its
-     description, to paste, the text of nervus-<number>.release.md. The description holds the
-     install line, exactly ADR-0032 question 2's; the same line for a root shell, as on a fresh
-     container with no sudo; what a minimal machine with no curl installs first; the upgrade line,
-     and its root-shell form; the Docker lines (ADR-0034): on a separate Linux computer, the same
-     with sudo, on a Mac in Docker Desktop, and on Windows in PowerShell, each downloading and
-     checking the archive as the install line does and taking its compose.yaml alone out of it,
-     then setup and nervus started, the Docker Desktop lines finding the computer's address on its
-     home network first and handing it to setup (ADR-0036); their upgrade lines; and the line that runs the release before
-     again, the one below this in CHANGES.md, unless it is from before the image; what the SHA-256
-     proves; and the release's own section of CHANGES.md, read from the archive.
+     description, to paste, the text of nervus-<number>.release.md. The description leads with the release's
+     own section of CHANGES.md, read from the archive, followed by the install line (ADR-0032 question 2's),
+     the same line for a root shell, as on a fresh container with no sudo; what a minimal machine with no curl
+     installs first; the upgrade line, and its root-shell form; the Docker lines (ADR-0034): on a separate
+     Linux computer, the same with sudo, on a Mac in Docker Desktop, and on Windows in PowerShell, each
+     downloading and checking the archive as the install line does and taking its compose.yaml alone out of it,
+     then setup and nervus started, the Docker Desktop lines defaulting to 127.0.0.1 (ADR-0037); their upgrade
+     lines; the line that runs the release before again, the one below this in CHANGES.md, unless it is from
+     before the image; and what the SHA-256 proves.
   5. Says what the operator does next: create the release on the repository's release page, with
      the tag on the export commit, attach the file, and paste the description.
 
@@ -411,7 +410,7 @@ def composed(folder: Path, number: str) -> None:
 
 def page(url: str, digest: str, number: str, changes: list[str], image: str = "<the image>",
          previous: str | None = None) -> str:
-    """The release page's description: the lines to paste, what the SHA-256 proves, and the release's changes."""
+    """The release page's description: the release's changes first, followed by the install/upgrade lines and SHA-256 note."""
     name, top = f"nervus-{number}.tar.gz", f"nervus-{number}"
     fetch = (f"curl -fsSLO '{url}/{name}' && echo '{digest}  {name}' | sha256sum -c - && tar -xzf {name} "
              f"&& cd {top} && ")
@@ -475,6 +474,12 @@ def page(url: str, digest: str, number: str, changes: list[str], image: str = "<
                   f"line and setup's --new-address do, which starts {number} again.")
 
     return f"""\
+## What {number} changes
+
+{what_changed}
+
+---
+
 ## Install
 
 On the machine nervus will run on, Linux with systemd, paste this line. It downloads this
@@ -564,10 +569,6 @@ In PowerShell:
 one written in the line. That proves the file is whole, and is the one this page names. It does not
 protect against someone who controls the repository's account, who could change both the file and
 this page.
-
-## What {number} changes
-
-{what_changed}
 """
 
 

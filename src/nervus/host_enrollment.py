@@ -108,6 +108,7 @@ import re
 import secrets
 import shlex
 import socket
+import sys
 import urllib.parse
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -121,6 +122,7 @@ from nervus.audit import AuditError
 from nervus.enrolled_hosts import LEVELS, MACHINE_ID, HostRefused
 from nervus.enroller import CHECK_SECONDS, Connect
 from nervus.enrollments import EnrollmentRefused, host_keys as pinned_keys
+from nervus.token_codes import revoke_silent_for_full
 
 READONLY_SHELL = Path(__file__).resolve().parent / "target" / "readonly-shell"
 READONLY_SHELL_PATH = "/usr/local/lib/nervus/readonly-shell"
@@ -1211,13 +1213,31 @@ class HostEnrollment:
             # Where the machine is: the address its code was made with, or else the one its report came from,
             # which in Docker Desktop is Docker's own for every caller (seen at procedure 077's third trial).
             fallback = client if (allow_client_address and self.callers_seen) else ""
-            enrolled, replaced, groups = await self._enroll(
+            enrolled, replaced, groups, revoked = await self._enroll(
                 code, code.address or fallback, machine_id, lines, made, why_none, made_here)
         except Refused as exc:
             self.codes.finish(code.id, f"refused: {exc.message}")
             self.audit.record_result(run_id, TOOL, {"failure_message": exc.message, "machine_id": machine_id,
                                                     **certs.ssh_ports()})
             raise
+        for token_id in revoked:
+            try:
+                self.audit.record_operator(
+                    "revoke_token",
+                    {
+                        "target": token_id,
+                        "name": enrolled.name,
+                        "code_id": code.id,
+                        "reason": (f"{enrolled.name} became full (was {replaced.level})" if replaced
+                                   else f"{enrolled.name} added as full")
+                                  + "; silent macOS token revoked (ADR-0038)",
+                    },
+                    tool=TOOL,
+                )
+            except AuditError as exc:
+                # Revocation takes access away, so it stands without its record (as remove_machine does).
+                print(f"nervus: revoked silent token {token_id} as {enrolled.name} became full, "
+                      f"but could not write its audit record: {exc}", file=sys.stderr, flush=True)
         before = f" It was {replaced.level} before." if replaced and replaced.level != enrolled.level else ""
         readwrite = made.readwrite if enrolled.level != "read-only" else None
         if why_none is None:
@@ -1226,16 +1246,26 @@ class HostEnrollment:
         else:
             has = (f" It has no read-only account ({why_none}), so no client can be read-only there until it is "
                    f"added again; its read-write account is {readwrite}.")
+        revoked_short = f"; revoked silent tokens: {', '.join(revoked)}" if revoked else ""
+        revoked_note = (
+            f" Revoked silent read-write token{'s' if len(revoked) != 1 else ''} so "
+            f"{'they do' if len(revoked) != 1 else 'it does'} not gain unprompted root: "
+            f"{', '.join(revoked)} (issue {'new ones' if len(revoked) != 1 else 'a new one'} "
+            f"in Clients to reconnect)."
+            if revoked else ""
+        )
         self.codes.finish(code.id, f"enrolled {enrolled.name}, {enrolled.level}"
-                                   + (", read-write alone" if why_none else ""))
+                                   + (", read-write alone" if why_none else "")
+                                   + revoked_short)
         self.audit.record_result(run_id, TOOL, {"enrolled": True, "machine_id": machine_id, "address": enrolled.address,
                                                 "host_keys": list(enrolled.host_keys), "replaced": bool(replaced),
                                                 "readwrite": readwrite,
                                                 "readonly": None if why_none else made.readonly,
                                                 **({"readonly_none": why_none} if why_none else {}),
+                                                **({"revoked_tokens": revoked} if revoked else {}),
                                                 **certs.ssh_ports()})
-        return (f"nervus: {enrolled.name} is enrolled, {enrolled.level}.{before}{has} In nervus' page, give a "
-                f"token this machine to let a client use it.\n")
+        return (f"nervus: {enrolled.name} is enrolled, {enrolled.level}.{before}{has}{revoked_note} In nervus' page, "
+                f"give a token this machine to let a client use it.\n")
 
     async def _enroll(self, code, address: str, machine_id: str, lines: list[str], made, why_none,
                       made_here: Iterable[str] = ()):
@@ -1274,24 +1304,30 @@ class HostEnrollment:
         elif code.level == "read-only":
             raise Refused(422, f"nervus checked {address} and did not add it: {why_none}")
 
-        def found(db, row) -> None:
+        revoked: list[str] = []
+
+        def found(db, row, replaced) -> None:
             # What nervus found, tied to this enrollment (ADR-0031), kept with the machine in one
             # transaction: a machine kept without it reads as one from before this release, through
             # `agent` (procedure 068, section 12).
-            accounts.MachineAccounts.write(db, code.name, enrolled_at=row.enrolled_at, readwrite=readwrite,
-                                           readonly=None if why_none else made.readonly, groups=groups,
-                                           why_none=why_none, made=made_here, machine_id=machine_id)
+            if self.machine_accounts is not None:
+                accounts.MachineAccounts.write(db, code.name, enrolled_at=row.enrolled_at, readwrite=readwrite,
+                                               readonly=None if why_none else made.readonly, groups=groups,
+                                               why_none=why_none, made=made_here, machine_id=machine_id)
+            # ADR-0038 question 3: when a machine becomes full (raised from a lower level, or a removed
+            # name re-added at full), atomically revoke silent (prompt=0) read-write UI tokens naming it.
+            if row.level == "full" and (replaced is None or replaced.level != "full"):
+                revoked[:] = revoke_silent_for_full(db, code.name)
         try:
             enrolled, replaced = self.store.add(code.name, address=address, level=code.level, host_keys=keys,
                                                 machine_id=machine_id, enrolled_by=code.made_by,
-                                                reserved=self.reserved(),
-                                                also=found if self.machine_accounts is not None else None)
+                                                reserved=self.reserved(), also=found)
         except HostRefused as exc:
             raise Refused(409, exc.message) from None
         except Exception as exc:  # nothing was kept: the transaction is undone whole
             raise Refused(500, f"nervus could not keep what it found of {code.name} ({type(exc).__name__}), "
                                f"so it did not add the machine") from exc
-        return enrolled, replaced, accounts.groups_shown(groups)
+        return enrolled, replaced, accounts.groups_shown(groups), revoked
 
     async def _login(self, address: str, keys: tuple[str, ...], route, command: str):
         """Log in to `address` as `route` names, the keys pinned, and run

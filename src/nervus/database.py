@@ -560,12 +560,17 @@ class Database:
         code left behind could hand over a later token issued under the same
         id, and take its client's value away."""
         with self._transaction() as db:
-            gone = db.execute("DELETE FROM issued_token WHERE id = ?", (id,)).rowcount
-            gone += db.execute("DELETE FROM assigned_token WHERE id = ?", (id,)).rowcount
-            db.execute("DELETE FROM token_code_options WHERE code_id IN "
-                       "(SELECT id FROM token_code WHERE token_id = ?)", (id,))
-            db.execute("DELETE FROM token_code WHERE token_id = ?", (id,))
-            return gone > 0
+            return revoke_token_in(db, id)
+
+
+def revoke_token_in(db: sqlite3.Connection, id: str) -> bool:
+    """Delete an issued token and its one-time codes inside an open write transaction."""
+    gone = db.execute("DELETE FROM issued_token WHERE id = ?", (id,)).rowcount
+    gone += db.execute("DELETE FROM assigned_token WHERE id = ?", (id,)).rowcount
+    db.execute("DELETE FROM token_code_options WHERE code_id IN "
+               "(SELECT id FROM token_code WHERE token_id = ?)", (id,))
+    db.execute("DELETE FROM token_code WHERE token_id = ?", (id,))
+    return gone > 0
 
 
 def unknown_value_hash() -> str:

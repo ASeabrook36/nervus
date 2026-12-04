@@ -140,15 +140,17 @@ class EnrolledHostStore:
 
     def add(self, name: str, *, address: str, level: str, host_keys: Iterable[str], machine_id: str,
             enrolled_by: str, reserved: Iterable[str] = (), now: float | None = None,
-            also: Callable[[object, EnrolledHost], None] | None = None,
+            also: Callable[[object, EnrolledHost, EnrolledHost | None], None] | None = None,
             ) -> tuple[EnrolledHost, EnrolledHost | None]:
         """Keep machine `name`, replacing any row it had. `reserved` is the
         names hosts.yaml has, which are refused. Returns the new row and the
         one it replaced, or None.
 
-        `also(db, row)` writes, in the same transaction, what goes with the new
-        row: its accounts (ADR-0031). If it fails, the machine is not kept and
-        the row it had stays as it was (procedure 068, section 12)."""
+        `also(db, row, replaced)` writes, in the same transaction, what goes
+        with the new row: its accounts (ADR-0031) and any silent-token
+        revocations when the machine becomes full (ADR-0038 question 3). If it
+        fails, the machine is not kept and the row it had stays as it was
+        (procedure 068, section 12)."""
         name, address, level = check(name, _address(address), level, reserved)
         try:
             keys = pinned_keys(host_keys)
@@ -162,7 +164,7 @@ class EnrolledHostStore:
                        (name, address, level, json.dumps(keys), machine_id, _now(now), enrolled_by))
             row = self._get(db, name)
             if also is not None:
-                also(db, row)
+                also(db, row, replaced)
             return row, replaced
 
     def move(self, name: str, address: str) -> bool:

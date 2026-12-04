@@ -106,7 +106,7 @@ from nervus import webauthn
 from nervus.passkeys import CHALLENGE_SECONDS, CREATE, GET, Passkeys, SignInRefused, Site, label_of
 from nervus.script import SCRIPT
 from nervus.webauthn import Refused
-from nervus.token_codes import CLIENTS, TokenCodes
+from nervus.token_codes import CLIENTS, TokenCodes, silent_readwrite_tokens
 from nervus.host_login import LoginEnrollment, LoginRefused, LoginRun, fingerprint, key_file
 from nervus.pages import (
     PLAIN_HTTP,
@@ -832,6 +832,13 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         in_file = management.tokens.in_file() if management is not None else []
         return sorted({t.id for t in [*in_file, *issued] if name in t.hosts})
 
+    async def silent_for(name: str) -> list[tuple[str, tuple[str, ...]]]:
+        """Silent (prompt=False) read-write UI tokens naming `name`, with their other hosts (ADR-0038 Q3)."""
+        def read() -> list[tuple[str, tuple[str, ...]]]:
+            with database.transaction(write=False) as db:
+                return silent_readwrite_tokens(db, name)
+        return await anyio.to_thread.run_sync(read)
+
     async def ask_first(form, *, name: str, level: str, at: str, action: str, value: str, session: Session,
                         standing: Standing, confirmed_level: str | None = None,
                         carried: Markup = Markup("")) -> tuple[list[str], Response | None]:
@@ -841,7 +848,11 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
         the page asking if the name was not typed; `action` is what that page
         goes on with. `confirmed_level`, for a name typed on an earlier page, is
         the level it was typed at: above it, the name typed answers nothing
-        (ADR-0026 question 7)."""
+        (ADR-0026 question 7).
+
+        When moving to `full` from a lower level or a removed name (ADR-0038
+        question 3), also lists silent read-write tokens that will be
+        automatically revoked on commit along with any other machines they reach."""
         row = await anyio.to_thread.run_sync(machines.store.get, name)
         shown, reason = await naming(name), None
         if shown and row is None:
@@ -852,13 +863,20 @@ def build_ui(database: Database, audit: AuditLog, secure: bool, management: Mana
                       f"reach it at {level}")
         if reason is None:
             return [], None
+        will_revoke = await silent_for(name) if (level == "full" and (row is None or row.level != "full")) else []
+        if will_revoke and len(will_revoke) == len(shown):
+            if row is None:
+                reason = f"No machine has the name {name} now, and existing silent tokens still name it"
+            else:
+                reason = f"{name} goes from {row.level} to {level}"
         typed = str(form.get("confirm", "")) == name
         if typed and confirmed_level is not None:
             typed = confirmed_level in LEVELS and LEVELS.index(level) <= LEVELS.index(confirmed_level)
         if not typed:
             return shown, page(page_enroll_confirm(name=name, level=level, address=at, reason=reason, tokens=shown,
                                                    until=session.expires_at, form_token=form_token(value),
-                                                   standing=standing, action=action, carried=carried))
+                                                   standing=standing, action=action, carried=carried,
+                                                   will_revoke=will_revoke))
         return shown, None
 
     def account_names(form) -> tuple[str, str]:

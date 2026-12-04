@@ -572,3 +572,46 @@ def test_a_name_no_token_names_asks_nothing_whatever_it_had(world):
 def test_the_page_says_a_reinstall_is_adding_it_again_not_removing_it(world):
     shown = " ".join(world.browser.get("/machines").text.split())
     assert "To reinstall a machine, add it again under its name too, without removing it" in shown
+
+
+# --- silent token auto-revocation warning when moving to full (ADR-0038 question 3) -------
+
+def _issue_line(world, token_id, hosts, *, prompt, readonly=()):
+    TokenCodes(world.db).issue(token_id, "claude-code", "claude-code", "p", hosts,
+                               taken=world.tokens.file_ids(), readonly=readonly, prompt=prompt)
+
+
+def test_raising_to_full_warns_which_silent_tokens_will_be_revoked_and_names_collateral_hosts(world):
+    world.enroll(name="nas", level="standard")
+    world.enroll(name="other", level="standard", address="192.0.2.21")
+    _issue_line(world, "silent-only", ["nas"], prompt=False)
+    _issue_line(world, "silent-shared", ["nas", "other"], prompt=False)
+    _issue_line(world, "prompted-rw", ["nas"], prompt=True)
+    _issue_line(world, "silent-ro", ["nas", "other"], readonly=["nas"], prompt=False)
+
+    page = world.act(action="add", name="nas", level="full")
+    said = _said(page.text)
+    assert page.status_code == 200 and "Add nas?" in said
+    assert "automatically revoke" in said
+    assert "silent-only (reaches nas only)" in said
+    assert "silent-shared (will also lose access to: other)" in said
+    # Staying tokens stay listed in the regular access-level section, not in the revocation list.
+    assert "codex-anywhere" in said and "prompted-rw" in said and "silent-ro" in said
+    assert "prompted-rw (" not in said and "silent-ro (" not in said
+    # Nothing is revoked until the enrollment actually commits.
+    assert {i.token.id for i in world.db.issued_tokens()} == {"silent-only", "silent-shared", "prompted-rw", "silent-ro"}
+
+
+def test_reusing_removed_name_at_full_warns_about_silent_tokens_to_be_revoked(world):
+    world.enroll(name="box", level="standard")
+    _issue_line(world, "silent-box", ["box"], prompt=False)
+    assert world.act(action="remove", name="box", confirm="box").status_code == 200
+    # Removal alone does not revoke silent tokens (ADR-0024 Q8).
+    assert [i.token.id for i in world.db.issued_tokens()] == ["silent-box"]
+
+    page = world.act(action="add", name="box", level="full")
+    said = _said(page.text)
+    assert page.status_code == 200 and "Add box?" in said
+    assert "automatically revoke" in said and "silent-box (reaches box only)" in said
+    assert "No machine has the name box now" in said
+

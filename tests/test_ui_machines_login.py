@@ -669,3 +669,17 @@ def test_advanced_from_the_login_page_still_makes_the_two_lines(world):
 def test_a_name_typed_for_the_two_lines_still_asks_before_them(world):
     asked = world.act(action="add", name="nas", address=ADDRESS, level="standard")
     assert "Add nas?" in asked.text and _hidden(asked.text, "action") == ["add"] and ">Make the commands</button>" in asked.text
+
+
+def test_connect_raise_to_full_warns_about_silent_tokens_to_be_revoked(world):
+    from nervus.token_codes import TokenCodes
+    world.enroll(name="nas", level="standard")
+    world.enroll(name="peer", level="standard", address="192.0.2.21")
+    TokenCodes(world.db).issue("silent-connect", "codex", "codex", "p", ["nas", "peer"],
+                               taken=world.tokens.file_ids(), prompt=False)
+    asked = world.connect(name="nas", level="full")
+    plain = " ".join(html.unescape(re.sub(r"<[^>]+>", "", asked.text)).split())
+    assert asked.status_code == 200 and "Add nas?" in plain
+    assert "automatically revoke" in plain and "silent-connect (will also lose access to: peer)" in plain
+    assert _hidden(asked.text, "action") == ["connect"] and world.login.asked == []
+

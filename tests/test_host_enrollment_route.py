@@ -53,6 +53,7 @@ class World:
     def __init__(self, tmp_path, ssh_server, monkeypatch):
         db = Database(tmp_path / "nervus.db")
         db.open()
+        self.db = db
         self.codes, self.store = EnrollmentCodes(db), EnrolledHostStore(db)
         self.audit_path = tmp_path / "audit.jsonl"
         self.audit = AuditLog(path=self.audit_path)
@@ -731,4 +732,125 @@ async def test_report_direct_enforces_host_key_own_machine_address_and_size(worl
     with pytest.raises(Refused) as locked_report:
         await world.enrollment.report_direct(v5, f"machine-id {MACHINE}\n{world.host_key}\n")
     assert locked_report.value.status == 503
+
+
+# --- Auto-revoking silent read-write tokens on transition to full (ADR-0038 Q3) ---
+
+def _issue_by_line(db, token_id, hosts, *, prompt, readonly=(), hand_over=True):
+    from nervus.token_codes import TokenCodes
+    codes = TokenCodes(db)
+    code_value, _ = codes.issue(token_id, "claude-code", "claude-code", "p", hosts,
+                                readonly=readonly, prompt=prompt)
+    if hand_over:
+        token_value, _ = codes.hand_over(code_value, "127.0.0.1")
+        return token_value, code_value
+    return None, code_value
+
+
+async def test_raising_standard_to_full_revokes_only_silent_readwrite_tokens_and_audits(world):
+    from nervus.token_codes import CodeRefused, TokenCodes
+    world.play("standard")
+    v_std, _ = world.make("standard", name="web")
+    assert (await world.post(v_std)).status_code == 200
+    v_other, _ = world.make("standard", name="other")
+    assert (await world.post(v_other)).status_code == 200
+
+    tok_silent_rw, _ = _issue_by_line(world.db, "silent-rw", ["web"], prompt=False)
+    tok_silent_multi, _ = _issue_by_line(world.db, "silent-multi", ["web", "other"], prompt=False)
+    _, waiting_code = _issue_by_line(world.db, "silent-waiting", ["web"], prompt=False, hand_over=False)
+    tok_silent_ro, _ = _issue_by_line(world.db, "silent-ro", ["web", "other"], readonly=["web"], prompt=False)
+    tok_prompted_rw, _ = _issue_by_line(world.db, "prompted-rw", ["web"], prompt=True)
+    tok_shown_once = world.db.issue_token("shown-once", "codex", "p", ["web"])
+
+    world.play("full")
+    v_full, code_full = world.make("full", name="web")
+    answer = await world.post(v_full)
+    assert answer.status_code == 200, answer.text
+
+    expected_revoked = ["silent-multi", "silent-rw", "silent-waiting"]
+    for tid in expected_revoked:
+        assert tid in answer.text
+    assert "Revoked silent read-write tokens" in answer.text
+    assert "revoked silent tokens: silent-multi, silent-rw, silent-waiting" in world.codes.get(code_full.id).outcome
+
+    remaining = {i.token.id for i in world.db.issued_tokens()}
+    assert remaining == {"silent-ro", "prompted-rw", "shown-once"}
+    assert world.db.token(tok_silent_rw) is None
+    assert world.db.token(tok_silent_multi) is None
+    assert world.db.token(tok_silent_ro) is not None
+    assert world.db.token(tok_prompted_rw) is not None
+    assert world.db.token(tok_shown_once) is not None
+    # Waiting silent code was deleted too, so it cannot hand over a token later.
+    with pytest.raises(CodeRefused):
+        TokenCodes(world.db).hand_over(waiting_code, "127.0.0.1")
+
+    # Each auto-revocation has an operator audit record under tool="enroll" naming the machine,
+    # visible in the audit viewer when filtering by host, and the enrollment result lists them too.
+    rev_records = [r for r in world.records if r.get("phase") == "operator" and r.get("action") == "revoke_token"]
+    assert [r["target"] for r in rev_records] == expected_revoked
+    assert all(r["tool"] == "enroll" and r["name"] == "web" and r["code_id"] == code_full.id for r in rev_records)
+    from nervus.audit_view import Query, read_page
+    viewed = read_page(world.audit_path, Query(host="web", kind="operator")).rows
+    assert sorted(r.subject for r in viewed) == [f"revoke_token {tid}" for tid in expected_revoked]
+    result = [r for r in world.records if r.get("phase") == "result" and r.get("tool") == "enroll"][-1]
+    assert result["revoked_tokens"] == expected_revoked
+
+
+@pytest.mark.parametrize("prior", ["read-only", "removed"])
+async def test_readonly_to_full_and_removed_name_at_full_revoke_silent_readwrite_tokens(world, prior):
+    world.play("read-only" if prior == "read-only" else "standard")
+    v_init, _ = world.make("read-only" if prior == "read-only" else "standard", name="web")
+    assert (await world.post(v_init)).status_code == 200
+    tok_silent, _ = _issue_by_line(world.db, "silent-rw", ["web"], prompt=False)
+    if prior == "removed":
+        world.store.remove("web")
+        assert world.db.token(tok_silent) is not None  # removal alone does not revoke (ADR-0024 Q8)
+
+    world.play("full")
+    v_full, _ = world.make("full", name="web")
+    answer = await world.post(v_full)
+    assert answer.status_code == 200 and "silent-rw" in answer.text
+    assert world.db.token(tok_silent) is None
+
+
+async def test_reinstalling_already_full_machine_at_full_keeps_silent_tokens(world):
+    world.play("full")
+    v1, _ = world.make("full", name="web")
+    assert (await world.post(v1)).status_code == 200
+    # Operator explicitly chose macos-prompt=never on an already-full machine.
+    tok_never, _ = _issue_by_line(world.db, "explicit-never", ["web"], prompt=False)
+
+    v2, _ = world.make("full", name="web")
+    answer = await world.post(v2)
+    assert answer.status_code == 200 and "Revoked" not in answer.text
+    assert world.db.token(tok_never) is not None
+
+
+async def test_failed_upgrade_to_full_revokes_nothing(world):
+    world.play("standard")
+    v_std, _ = world.make("standard", name="web")
+    assert (await world.post(v_std)).status_code == 200
+    tok_silent, _ = _issue_by_line(world.db, "silent-rw", ["web"], prompt=False)
+
+    # Attempt upgrade to full while target lacks passwordless sudo -> refused (422)
+    world.play("full", sudo=False)
+    v_full, _ = world.make("full", name="web")
+    answer = await world.post(v_full)
+    assert answer.status_code == 422
+    assert world.store.get("web").level == "standard"
+    assert world.db.token(tok_silent) is not None
+
+
+async def test_report_direct_connect_raise_to_full_also_revokes_silent_tokens(world):
+    world.play("standard")
+    v_std, _ = world.make_with_login(level="standard", name="web")
+    await world.enrollment.report_direct(v_std, f"machine-id {MACHINE}\n{world.host_key}\n")
+    tok_silent, _ = _issue_by_line(world.db, "silent-rw", ["web"], prompt=False)
+
+    world.play("full")
+    v_full, _ = world.make_with_login(level="full", name="web")
+    answer = await world.enrollment.report_direct(v_full, f"machine-id {MACHINE}\n{world.host_key}\n")
+    assert "web is enrolled, full" in answer and "silent-rw" in answer
+    assert world.db.token(tok_silent) is None
+
 

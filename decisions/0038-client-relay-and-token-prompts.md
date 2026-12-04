@@ -1,9 +1,10 @@
 # ADR-0038: first-class client relay (`nervus-relay`) and scoped macOS Keychain prompts
 
-**Status:** **Accepted 2026-12-03, at the operator's word** ("i accep the adrs"): verification items 1 to
-5 observed in automated tests and live against 0.7.0 in Docker Desktop on a Mac and a throwaway Debian 13
-machine (procedure 078). Its amendments to ADR-0008, ADR-0009, and ADR-0032 are marked there. **Decided
-by the operator on 2026-12-02** (question 1: a; question 2: a).
+**Status:** **Accepted 2026-12-04 UTC, at the operator's word** (questions 1 and 2 decided 2026-12-02 and initially Accepted 2026-12-03; Question 3 decided 2026-12-03 and Accepted 2026-12-04 UTC): all five verification items observed across automated tests and live trials on throwaway Debian 13 machines and a Mac (`procedure 078`, `procedure 080`, with Antigravity observed in `procedure 076` and `procedure 079`). Amendments to ADR-0008, ADR-0009, ADR-0024 (question 8), and ADR-0032 are marked there.
+*Post-0.7.0 review (2026-12-03) resolved in `procedure 080`:*
+1. Verification item 4 had been only partially observed in `procedure 078` (Docker Desktop forbade `full` access, a stand-in `security` script stood in for Keychain, and Python's `mcp.Client` stood in for real apps). `procedure 080` observed a real `full` machine, real macOS login Keychain prompts (`-T ""`, no stand-in), and real Claude Code, Codex, and Cursor apps loading the printed setup and completing authenticated HTTPS handshakes + tool listings through `nervus-relay` without timing out (live `hosts`/`exec` tool calls through `nervus-relay` observed via `mcp.Client` in `procedure 080` and real Antigravity in `procedure 076`/`procedure 079`). Two real-world macOS GUI behaviors were noted: Cursor may respawn an MCP server ~1.4s into startup as settings settle (raising two Keychain prompts on app launch for a `full` token), and macOS Local Network privacy blocks a freshly updated GUI app from reaching a LAN nervus (`Errno 65`) until allowed in System Settings.
+2. Raising a machine from `read-only` or `standard` to `full` (or reusing a removed machine's name at `full`) let previously issued silent (`prompt=False`) read-write tokens gain root without a Keychain prompt — **Question 3 added and decided by the operator on 2026-12-03: a**, built and observed live in `procedure 080`.
+3. `nervus-relay`'s `_renew` cleared `self.session` before a replacement handshake succeeded, leaving a client permanently stuck on HTTP 400 if a single renewal attempt failed — fixed and observed live across a lockdown-plus-restart cycle in `procedure 080`.
 **Date:** 2026-12-03
 **Raised by:** post-0.6.0 review of AI client onboarding friction across Claude Code, Codex, Antigravity,
 Cursor, and other MCP clients, and of macOS Keychain prompt fatigue for non-root tokens.
@@ -14,7 +15,7 @@ compatible with rollback to the previous release); ADR-0021 (nervus' own root CA
 client machine); ADR-0030 (one token per client application); ADR-0031 (per-machine read-only vs
 read-write token grants); ADR-0032 (one-line laptop setup, one-time token codes, header helper, printed
 client commands, macOS/Linux/Windows support).
-**Amends (marked there, 2026-12-03):**
+**Amends (marked there, 2026-12-03 and 2026-12-04):**
 - **ADR-0032:**
   - Question 5's client list expands from `Claude Code, Codex, or other` to **Antigravity, Claude Code,
     Codex, Cursor, or another client**.
@@ -31,6 +32,11 @@ client commands, macOS/Linux/Windows support).
 - **ADR-0009 decision 5 (2026-11-29 amendment):** promotes `nervus-relay` from an installation-private
   tool built for one client that lacked a header helper into a public, first-class part of nervus shipped
   to every client machine by the laptop setup line.
+- **ADR-0024 question 8 (Question 3, marked there 2026-12-04):** tokens
+  still follow a machine's name on removal and routine re-enrollment, except that when a machine becomes
+  `full` (raised from `read-only` or `standard`, or a removed name re-added at `full`), any UI-issued
+  read-write token that was stored silently (`prompt=False`) is automatically revoked when the `full`
+  enrollment commits so no unprompted token silently gains root.
 - **ADR-0008 (Context):** while `nervus-relay` does not replace the future OAuth sign-in connector
   (ADR-0006 + ADR-0008), it solves the private-CA trust problem immediately for every stdio-capable MCP
   client using Python's standard library alone, with zero external dependencies and no change to system
@@ -125,6 +131,43 @@ already store those tokens silently per-user.
 
 *Recommended: a.* **Decided 2026-12-02: a.**
 
+### 3. What happens to silently stored tokens when a machine becomes `full`?
+
+*Added 2026-12-03, raised by post-0.7.0 review.* Whether a Mac prompts via Keychain is decided once, when
+a token is issued (Question 2). Under ADR-0024 question 8, tokens follow a machine's name. If a machine
+is enrolled at `standard` (so a read-write token issued with `macos-prompt=auto` is stored silently in a
+plain `0600` file on a Mac) and later raised to `full` — or removed and its name later re-added at `full`
+— that token would quietly gain passwordless root without ever prompting in the Keychain. Nervus cannot
+move an already-saved file into a Mac's Keychain remotely.
+
+- **a. Automatically revoke affected silent read-write tokens when a machine becomes `full`, warning
+  upfront on the confirmation screen; leave machine removal unchanged.** Whenever an enrollment moves a
+  machine to `full` from `read-only` or `standard`, or adds a `full` machine under a name that has no
+  enrolled row:
+  - The Machines confirmation page (ADR-0024 question 8) explicitly lists every UI-issued token that was
+    stored without a Mac Keychain prompt (`prompt=False`) and has read-write access to that machine, warns
+    that nervus will revoke them once the `full` enrollment finishes, and lists any other machines those
+    tokens will also lose access to.
+  - Revocation happens atomically inside the same database transaction that saves the machine at `full`, so
+    there is zero window where a silent token holds root, and a failed, refused, or cancelled enrollment
+    revokes nothing.
+  - Every auto-revoked token is recorded in the audit log (`revoke_token` naming the machine and reason)
+    and reported in the enrollment result message so the operator knows to issue fresh tokens on Clients.
+  - Tokens that are `read-only` on that machine (which stay confined to the read-only account), tokens
+    already issued with `prompt=True`, static file tokens, and reinstalls of an already-`full` machine at
+    `full` are left untouched. Removing a machine stays governed by ADR-0024 question 8 (no tokens revoked
+    on removal, since a removed machine already grants zero access and auto-revoking on removal would break
+    multi-machine tokens unnecessarily).
+- **b. Also auto-revoke tokens on removal of any `standard` or `full` machine** (amending ADR-0024
+  question 8). Cleanest slate on removal, at the cost of breaking multi-machine tokens (ADR-0030) whenever
+  one machine is retired.
+- **c. Refuse raising or adding a machine at `full` while any silent read-write token names it**, requiring
+  the operator to revoke those tokens by hand on Clients first.
+- **d. Warn only on the confirmation screen**, leaving silent tokens active with root unless the operator
+  revokes them manually.
+
+**Decided 2026-12-03: a.**
+
 ## Design
 
 ### 1. Public `nervus-relay` (`src/nervus/target/nervus-relay`)
@@ -147,8 +190,12 @@ already store those tokens silently per-user.
 - Speaks both MCP Streamable HTTP JSON responses and `text/event-stream` (SSE), supports both
   `Mcp-Session-Id` handshakes and MCP 2026-07-28 `Mcp-Method`/`Mcp-Name`/`MCP-Protocol-Version` headers,
   automatically renews a 404 expired session once (`_renew` replays `initialize` and
-  `notifications/initialized` and retries the unread call), never retries a call that might already have
-  executed, and sends `DELETE` on clean shutdown.
+  `notifications/initialized` and retries the unread call), preserves `self.session` until the replacement
+  `initialize` handshake succeeds (so a failed renewal — whether from a transient drop, double restart, or
+  lockdown/switched-off refusal across a restart — leaves the old session ID in place for the next call to
+  get HTTP 404 and renew again once nervus recovers, rather than getting permanently stuck sending
+  sessionless HTTP 400 requests), never retries a call that might already have executed, and sends
+  `DELETE` on clean shutdown.
 
 ### 2. Client list, macOS prompt policy, and rollback-safe persistence
 
@@ -231,6 +278,32 @@ already store those tokens silently per-user.
   - Probes for a working Python 3.9+ executable (`python`, `python3`, or `py -3`, verifying `ssl, http.client, json` and rejecting Windows' Microsoft Store alias stub) and resolves its real executable path via `sys.executable`.
   - When Python 3.9+ is found, prints clean stdio `nervus-relay.py` commands for `claude-code`, `codex`, `antigravity` (`$HOME\.gemini\config\mcp_config.json`), `cursor` (`$HOME\.cursor\mcp.json`), and `other`. When absent, falls back cleanly just as `laptop.sh` does.
 
+### 4. Auto-revoking silent read-write tokens when a machine becomes `full` (Question 3)
+
+- **Which tokens qualify:** UI-issued tokens (`issued_token` or `assigned_token`) that name the machine,
+  are read-write on that machine (`name not in token.readonly`), and whose latest code in `token_code` +
+  `token_code_options` has `prompt = 0` (`False`). Tokens without a code row (pre-ADR-0032 or shown-once)
+  default to `prompt = True` and are unaffected. Waiting (unused) codes for qualifying tokens are deleted
+  in the same revocation so an unused silent line cannot hand over a root token later.
+- **When revocation triggers:** only when a machine enrolls at `level == "full"` and either had no prior
+  enrolled row (`replaced is None`, reused name) or had a lower prior level (`replaced.level != "full"`,
+  raised from `read-only` or `standard`). Reinstalling an already-`full` machine at `full` does not revoke
+  any token.
+- **Atomic commit (`src/nervus/database.py`, `src/nervus/enrolled_hosts.py`, `src/nervus/host_enrollment.py`):**
+  `EnrolledHostStore.add` passes both the new row and the replaced row into its `also(db, row, replaced)`
+  transaction hook (backward-compatible with two-argument hooks), or invokes a database helper inside the
+  same `BEGIN IMMEDIATE` transaction that writes `enrolled_host` and `machine_account`. If the enrollment
+  fails SSH checks or is rolled back, `add` never runs and no token is revoked. After commit,
+  `HostEnrollment` audits one `revoke_token` operator record per revoked token (with machine name, code id,
+  and reason; as with `remove_machine`, a failed audit write is logged to stderr and never undoes a
+  revocation that already removed access), includes `"revoked_tokens"` in the enrollment result audit
+  record, and names the revoked tokens in the completion message shown to the operator.
+- **Upfront confirmation (`src/nervus/ui.py`, `src/nervus/pages.py`):** whenever `ask_first` is shown for
+  a transition to `full` (`row is None` or `row.level != "full"`), it separates affected tokens into those
+  that will remain active at `full` and those silent read-write tokens that will be automatically revoked
+  on commit, displaying beside each doomed token any other machines it also reaches so the operator sees
+  any collateral impact before typing the machine's name.
+
 ## Order of Work
 
 Each step is its own commit, built test-first:
@@ -260,12 +333,17 @@ Before marking this record Accepted:
 1. **Relay tests (`tests/test_relay.py`):** passes under both the project venv Python and macOS' built-in
    Python 3.9, verifying JSON and SSE responses, strict `--cacert` pinning (rejecting an untrusted CA),
    one-time token fetch and refusal caching, token scrubbing on helper errors, 404 automatic session
-   renewal, non-duplication on dropped connections, MCP 2026-07-28 headers, and `DELETE` on exit.
-2. **Database and UI tests (`tests/test_token_codes.py`, `tests/test_clients.py`, `tests/test_pages.py`,
-   `tests/test_ui*.py`):** `SCHEMA_VERSION` remains `1`; `revoke_token` cleans `token_code_options`;
-   `auto` sets `prompt=True` for `full` or by-hand read-write grants and `prompt=False` for `read-only`
-   and `standard` enrolled grants; `always` and `never` overrides work; `again()` preserves `prompt`;
-   all five clients appear and validate cleanly; strict CSP (zero inline JS) still passes.
+   renewal, recovery on a later call after a failed renewal attempt (including lockdown/refusal across a
+   restart), non-duplication on dropped connections, MCP 2026-07-28 headers, and `DELETE` on exit.
+2. **Database, enrollment, and UI tests (`tests/test_token_codes.py`, `tests/test_clients.py`,
+   `tests/test_pages.py`, `tests/test_ui*.py`, `tests/test_host_enrollment.py`):** `SCHEMA_VERSION` remains
+   `1`; `revoke_token` cleans `token_code_options`; `auto` sets `prompt=True` for `full` or by-hand
+   read-write grants and `prompt=False` for `read-only` and `standard` enrolled grants; `always` and `never`
+   overrides work; `again()` preserves `prompt`; all five clients appear and validate cleanly; strict CSP
+   (zero inline JS) still passes; and Question 3 holds — confirmation warns upfront with collateral hosts,
+   enrolling at `full` from `read-only`/`standard`/removed-name atomically revokes and audits qualifying
+   silent read-write tokens, while leaving read-only grants, `prompt=True` tokens, `full -> full`
+   reinstalls, and failed/refused enrollments untouched.
 3. **Laptop script and helper tests (`tests/test_laptop_script.py`, `tests/test_laptop_route.py`):**
    - `nervus-headers` on macOS reads a `0600` token file when present and falls back to Keychain when
      absent (preserving existing Keychain tokens).
@@ -278,9 +356,13 @@ Before marking this record Accepted:
      is absent.
    - Cut-partway safety, ASCII-only PowerShell output, and zero token leaks in argv/stdout/stderr all
      still hold.
-4. **Real client trials:** issue a `standard` token and a `full` token from nervus' Clients page, run
-   the one-line setup on a Mac, confirm the `standard` token connects silently via `nervus-relay` across
-   a nervus restart without prompting, and confirm the `full` token prompts once per relay start via the
-   Keychain.
+4. **Real client trials:** against a real nervus able to enroll a `full` machine (not Docker Desktop),
+   enroll a machine at `standard`, issue a `standard` token (`macos-prompt=auto`) and confirm it connects
+   silently via `nervus-relay` across a nervus restart without prompting; raise that machine to `full` and
+   confirm the silent read-write token is warned about upfront, automatically revoked on commit, and
+   audited; issue a `full` token (`macos-prompt=auto`) through the real macOS login Keychain (no stand-in
+   `security`), and verify real **Claude Code**, **Codex**, and **Cursor** applications each load the
+   printed setup, trigger one real Keychain prompt on relay start without timing out, and complete a live
+   call. (Real Antigravity + Keychain prompting already observed in `procedure 076` and `procedure 079`.)
 5. **Full suite and leak check:** `pytest -n auto` passes with zero failures, and both
    `secrets/preview-map.yaml` and `gitleaks` report no leaks.

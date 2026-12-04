@@ -149,6 +149,7 @@ def _arguments(page, text):
         # ADR-0031: a machine with both accounts, its pick; the names asked about; each machine's accounts.
         "frozenset[str]": frozenset({text}),
         "list[tuple[str, str]]": [(text, "typed_readwrite")],
+        "list[tuple[str, tuple[str, ...]]]": [(text, (text,)), (text, ())],
         "dict[str, str]": {"name": text, "readwrite": text},
         "list[tuple[str, str, str | None]] | None": [(text, text, text), (text, text, None)],
         "dict[str, MachineAccount] | None": {text: MachineAccount(text, T0, text, text, (text,), None, T0)},

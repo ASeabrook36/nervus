@@ -196,14 +196,22 @@ class Relay:
         with self._renewing:
             if self.session != ended:
                 return
-            self.session = None
+            # Leave self.session as `ended` until the new handshake succeeds: _request_headers
+            # already omits Mcp-Session-Id on `initialize`, and keeping `ended` on failure lets the
+            # next call get HTTP 404 and retry renewal instead of sending sessionless HTTP 400 calls.
             hello = dict(self._initialize, id="nervus-relay-renew")
             received = []
             _, session = self._post(hello, received.append)
             if not any("result" in r for r in received):
                 raise RelayError("nervus ended the session, and refused a new one")
             self.session = session
-            self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, lambda _: None)
+            try:
+                status, _ = self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, lambda _: None)
+                if status >= 400:
+                    raise RelayError(f"nervus ended the new session before it was ready (HTTP {status})")
+            except RelayError:
+                self.session = ended
+                raise
 
     def send(self, message: dict) -> None:
         """One message from the client: send it, and emit what comes back."""

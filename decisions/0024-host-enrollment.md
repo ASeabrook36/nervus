@@ -26,6 +26,11 @@ same night** (procedure 055).
 standard or full makes two accounts, the read-write one and a read-only one beside it, named on the form;
 a machine where the read-only account cannot start is added read-write alone, saying why; and a machine
 described by hand gains the read-only account by two lines from the Machines page.
+**Amended 2026-12-04** by ADR-0038 question 3, Accepted by the operator the same day: question 8's rule
+that tokens follow a machine's name stays unchanged on removal and routine re-enrollment, except that when
+a machine becomes `full` (raised from `read-only` or `standard`, or a removed name re-added at `full`),
+any UI-issued read-write token stored silently (`prompt=False`) is warned about upfront with its other
+machines and automatically revoked atomically when the `full` enrollment commits (`procedure 080`).
 **Date:** 2026-10-19
 **Asked for by:** the operator, item 2 of the order before friends are invited ("enrollment
 (ADR-0011 decision 3), with read-only access (ADR-0005 decision 5) if the design allows"); the half
@@ -247,6 +252,13 @@ offers a name nothing has.
 *Recommended: a.* It asks at the one moment the operator is there to answer, only when the answer
 matters, and keeps a reinstall to one step. A raised level is asked about for the same reason as a
 reused name: what the tokens reach changes without anything said.
+
+*Amended 2026-12-04 by ADR-0038 question 3:* when a machine becomes `full` (raised from `read-only` or
+`standard`, or a removed name re-added at `full`), the confirmation page additionally calls out any
+UI-issued read-write tokens stored without a macOS Keychain prompt (`prompt=False`) and any other
+machines they reach, and nervus automatically revokes and audits those tokens inside the same transaction
+when the `full` enrollment commits so no unprompted token gains root. Machine removal and `full`-to-`full`
+reinstalls remain unchanged.
 
 ### 9. Read-only where AppArmor keeps programs from making user namespaces
 

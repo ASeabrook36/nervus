@@ -57,8 +57,11 @@ class Nervus:
             self.port = s.getsockname()[1]
         self.url = f"https://127.0.0.1:{self.port}/mcp"
         self.audit = folder / "audit.jsonl"
+        self.switches = folder / "switches.yaml"
+        self.switches.write_text("lockdown: false\ndisabled: []\n")
         self.requests = 0
         self.deletes = 0
+        self.fault = None  # optional callable(method, path, headers, body) -> status | None
         self.start()
 
     def start(self):
@@ -67,7 +70,7 @@ class Nervus:
         settings = Settings(hosts={"testhost": host}, tokens_path=self.folder / "t",
                             known_hosts_path=self.folder / "k", ssh_key_path=self.folder / "s",
                             audit_log_path=self.audit, transfer_dir=self.folder,
-                            bind_host="127.0.0.1", bind_port=0)
+                            bind_host="127.0.0.1", bind_port=0, switches_path=self.switches)
         tokens = {TOKEN: Token(id="relayed", client="antigravity", project="unscoped",
                                hosts=frozenset({"testhost"}))}
         app = build_server(settings=settings, tokens=tokens, audit=AuditLog(path=self.audit)).streamable_http_app()
@@ -77,6 +80,31 @@ class Nervus:
                 self.requests += 1
                 if scope.get("method") == "DELETE":
                     self.deletes += 1
+                if self.fault is not None:
+                    chunks = []
+                    while True:
+                        event = await receive()
+                        chunks.append(event.get("body", b""))
+                        if not event.get("more_body"):
+                            break
+                    body = b"".join(chunks)
+                    hdrs = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", ())}
+                    status = self.fault(scope.get("method", ""), scope.get("path", ""), hdrs, body)
+                    if status is not None:
+                        await send({"type": "http.response.start", "status": status, "headers": []})
+                        await send({"type": "http.response.body", "body": b""})
+                        return
+                    sent = False
+
+                    async def replay():
+                        nonlocal sent
+                        if not sent:
+                            sent = True
+                            return {"type": "http.request", "body": body, "more_body": False}
+                        return await receive()
+
+                    await app(scope, replay, send)
+                    return
             await app(scope, receive, send)
 
         self.server = uvicorn.Server(uvicorn.Config(
@@ -182,6 +210,56 @@ async def test_while_nervus_is_down_a_call_says_nothing_was_sent(nervus, tmp_pat
             await client.call_tool("hosts", {})
         nervus.start()
         assert listed(await client.call_tool("hosts", {})) == ["testhost"]
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+async def test_failed_renewal_from_lockdown_recovers_once_unlocked(nervus, tmp_path, python):
+    """If nervus restarts while locked down (or with the token switched off), the first call gets
+    404 and _renew's initialize is refused. The relay must keep the old session id so the next call
+    after unlocking gets 404 again and renews cleanly instead of sending sessionless HTTP 400 calls."""
+    async with Client(stdio_client(params(nervus, helper(tmp_path), python=python)), mode="legacy") as client:
+        assert listed(await client.call_tool("hosts", {})) == ["testhost"]
+        nervus.stop()
+        nervus.switches.write_text("lockdown: true\ndisabled: []\n")
+        nervus.start()
+        with pytest.raises(Exception, match="refused a new one"):
+            await client.call_tool("hosts", {})
+        nervus.switches.write_text("lockdown: false\ndisabled: []\n")
+        assert listed(await client.call_tool("hosts", {})) == ["testhost"]
+    assert runs(tmp_path) == 1
+
+
+@pytest.mark.parametrize("fail_method, fail_status", [
+    ("initialize", 503),
+    ("notifications/initialized", 404),
+])
+async def test_failed_renewal_transient_fault_recovers_on_next_call(nervus, tmp_path, fail_method, fail_status):
+    """A transient failure during _renew (either on initialize or on notifications/initialized) must
+    not leave the relay wedged on subsequent calls once nervus answers normally again."""
+    fired = False
+
+    def fault(method, path, headers, body):
+        nonlocal fired
+        if not fired and method == "POST" and body:
+            try:
+                msg = json.loads(body)
+            except ValueError:
+                return None
+            if msg.get("method") == fail_method:
+                fired = True
+                return fail_status
+        return None
+
+    async with Client(stdio_client(params(nervus, helper(tmp_path))), mode="legacy") as client:
+        assert listed(await client.call_tool("hosts", {})) == ["testhost"]
+        nervus.stop()
+        nervus.fault = fault
+        nervus.start()
+        with pytest.raises(Exception):
+            await client.call_tool("hosts", {})
+        assert fired
+        assert listed(await client.call_tool("hosts", {})) == ["testhost"]
+    assert runs(tmp_path) == 1
 
 
 def speak(nervus, command: Path, *messages: dict, root: Path | None = None) -> subprocess.CompletedProcess:

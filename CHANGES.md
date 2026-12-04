@@ -7,6 +7,42 @@ exported; until then it says "Not yet exported.", and what is still being built.
 heads: what you will see, what each client must do, and what the upgrade does on nervus'
 machine. An ADR named beside a change is the decision record behind it, in `decisions/`.
 
+## 0.7.1
+
+Exported 2026-12-04.
+
+**What you will see:**
+
+- **Silent macOS tokens are automatically revoked when a machine becomes `full`** (ADR-0038
+  question 3). Raising a machine from `read-only` or `standard` to `full`—or adding a `full`
+  machine under a previously removed name—now warns upfront on the Machines confirmation screen
+  which read-write tokens were issued without a macOS Keychain prompt (`prompt=no`) and lists any
+  other machines each of those tokens will also lose. Once the `full` enrollment commits, nervus
+  atomically revokes those tokens (and any unused waiting setup lines) in the same database
+  transaction and records each revocation in the audit log, so no silently stored token ever gains
+  unprompted root. Read-only grants, Keychain-prompted tokens, `full`-to-`full` reinstalls, failed
+  enrollments, and machine removals are left untouched.
+- **`nervus-relay` recovers automatically after a failed session renewal** (ADR-0038). Previously,
+  when nervus restarted and ended an old MCP session, `nervus-relay` cleared its session ID before
+  opening the replacement session; if that one attempt failed (for example, during a transient drop
+  or a restart while locked down or switched off), every later call sent no session ID and failed
+  until the client was restarted. `nervus-relay` now keeps the old session ID until the replacement
+  handshake succeeds (and restores it if `notifications/initialized` fails), so the next call
+  renews cleanly once nervus answers again.
+- **Release notes lead with changes**, placing each release's changes at the top of the GitHub
+  release page ahead of the install and upgrade commands, and the `0.7.0` change notes below are
+  corrected to match what actually shipped.
+
+**What each client must do:** nothing. Existing clients and tokens keep working unchanged. To get
+the `nervus-relay` failed-renewal fix on a laptop that already ran a `0.7.0` setup line, issue a
+new token on the Clients page and run its line (or copy `src/nervus/target/nervus-relay` over
+`~/.config/nervus/nervus-relay`).
+
+**What the upgrade does:** for a nervus installed by `install.sh`, run `sudo ./install.sh --upgrade`
+from this release's folder. For Docker, replace `compose.yaml` with this release's copy and run
+`docker compose pull && docker compose up -d --wait`. No database schema changes (`SCHEMA_VERSION`
+stays `1`), so rolling back to `0.7.0` or `0.6.0` still starts cleanly.
+
 ## 0.7.0
 
 Exported 2026-12-03.
@@ -40,9 +76,13 @@ Exported 2026-12-03.
   reconnect), while `read-only` and `standard` tokens store silently in `~/.config/nervus/token-<name>`
   (`0600`), matching Linux. An explicit override on the Clients page (**Always** / **Never**) lets
   you force either mode for any token. Existing Keychain tokens keep working untouched.
-- **Agent tool diagnostics:** `job` now detects and marks dead or externally killed background jobs
-  as `exited` instead of reporting `running` indefinitely, and calls naming an unknown host list the
-  token's allowed hosts in the error message.
+- **Safer background jobs and cleaner MCP tool surface:** `job` now refuses an unknown `job_id`
+  with an error (in `status`, `logs`, and `kill`) instead of silently reporting `running: false` or
+  `killed: true`, and caps uncapped `logs` reads at 32 KiB by default (matching `exec`, with
+  `total_bytes`, `returned_bytes`, and `truncated`). Tokens that cannot reach a Proxmox host
+  read-write no longer see the `proxmox` tool in their tool list (direct calls are still refused and
+  audited). Tool parameters now carry descriptions, tools carry read-only/mutating MCP annotations,
+  and nervus reports its release version in MCP server info with self-contained instructions.
 
 **What each client must do:** nothing. Existing direct-HTTPS clients and macOS Keychain tokens keep
 working unchanged. To move an existing client onto `nervus-relay` (or silent macOS storage for a

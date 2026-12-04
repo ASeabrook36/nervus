@@ -1037,17 +1037,50 @@ which stays as it is; nervus then checks it and records it. Once it has one, a t
 
 def page_enroll_confirm(name: str, level: str, address: str, reason: str, tokens: list[str], until: float,
                         form_token: str, standing: Standing = NO_STANDING, action: str = "add",
-                        carried: Markup = Markup("")) -> Markup:
+                        carried: Markup = Markup(""),
+                        will_revoke: list[tuple[str, tuple[str, ...]]] = ()) -> Markup:
     """Before a code for a reused name or a raised level (ADR-0024 question
     8): which tokens reach what this changes, and the name typed to go on.
     The form carries what was asked for, so only the name is typed again, and
     goes on with `action`: `add`, the line, or `connect`, which shows the
-    machine's key and asks for the login again (ADR-0026)."""
+    machine's key and asks for the login again (ADR-0026).
+
+    When `will_revoke` is non-empty (ADR-0038 question 3: moving to `full` with
+    silent read-write tokens naming the machine), separates tokens that will
+    stay from those that will be automatically revoked on commit, naming any
+    other machines each doomed token also reaches."""
+    revoked_ids = {tid for tid, _ in will_revoke}
+    staying = [t for t in tokens if t not in revoked_ids]
+    if staying:
+        staying_block = render("<p>{reason}:</p>\n<p><code>{tokens}</code></p>\n",
+                               reason=reason, tokens=", ".join(staying))
+    else:
+        staying_block = render("<p>{reason}.</p>\n", reason=reason)
+    if will_revoke:
+        items = Markup("".join(
+            render(
+                "<li><code>{tid}</code> ({detail})</li>\n",
+                tid=tid,
+                detail=(render("will also lose access to: <code>{others}</code>", others=", ".join(others))
+                        if others else render("reaches {name} only", name=name)),
+            )
+            for tid, others in will_revoke
+        ))
+        revoke_block = render(
+            '<p class="notice">These tokens were issued without a macOS Keychain prompt and have read-write '
+            'access to <code>{name}</code>. Once <code>{name}</code> finishes enrolling at <code>full</code>, '
+            'nervus will <strong>automatically revoke</strong> them so no unprompted token gains root '
+            '(ADR-0038). Nothing is revoked if enrollment fails or is cancelled:</p>\n'
+            '<ul>\n{items}</ul>\n'
+            '<p>To keep using those clients afterward, issue new tokens in <a href="clients">Clients</a> '
+            '(which will prompt in the macOS Keychain).</p>\n',
+            name=name, items=items,
+        )
+    else:
+        revoke_block = Markup("")
     return _frame("nervus: add a machine", render(
         """<h1>Add {name}?</h1>
-<p>{reason}:</p>
-<p><code>{tokens}</code></p>
-<p>If that is what you want, type the name to make the commands. If not, revoke those tokens in
+{staying_block}{revoke_block}<p>If that is what you want, type the name to make the commands. If not, revoke those tokens in
 <a href="clients">Clients</a> first, or choose another name.</p>
 <form method="post" action="machines" class="enroll">
 <input type="hidden" name="form_token" value="{form_token}">
@@ -1059,8 +1092,9 @@ def page_enroll_confirm(name: str, level: str, address: str, reason: str, tokens
 <button type="submit">{button}</button>
 </form>
 <p><a href="machines">Back to machines</a></p>""",
-        name=name, level=level, address=address, reason=reason, tokens=", ".join(tokens), form_token=form_token,
-        action=action, button="Connect" if action == "connect" else "Make the commands", carried=carried,
+        name=name, level=level, address=address, staying_block=staying_block, revoke_block=revoke_block,
+        form_token=form_token, action=action, button="Connect" if action == "connect" else "Make the commands",
+        carried=carried,
     ), until, form_token, standing)
 
 
